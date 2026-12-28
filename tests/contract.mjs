@@ -13,7 +13,7 @@ let api,human;
 const calls=[],checked=[],spaces=[];
 let release;
 const held=new Promise(r=>{release=r});
-const check=async ({text,dir})=>{a.ok(dir);checked.push(text);return {ok:text.startsWith('def '),reason:'expected a function'}};
+const check=async ({text,dir,results})=>{a.ok(dir && results);checked.push(text);return {ok:text.startsWith('def '),reason:'expected a function'}};
 const workspace=async x=>{
   a.ok(x.effect && x.task && x.request);
   const dir=await mkdtemp(join(root,'space-'));
@@ -22,17 +22,20 @@ const workspace=async x=>{
 };
 const turn=async (x,signal,report)=>{
   calls.push(x);
-  a.ok(x.effect && x.session && x.model==='local' && x.system && 'dir' in x);
+  a.ok(x.effect && x.session && x.model==='local' && x.system && 'dir' in x && x.results && x.answers);
   if(x.request==='slow'){await held;report({note:'half'})}
   if(x.kind==='judge'){
     a.equal(x.worker,'lead');
     if(x.prompt.startsWith('The reader requested'))return {yes:x.previous==='revise'};
     if(x.prompt.startsWith('The reader accepted'))return {yes:x.previous==='accept'};
+    if(x.prompt.startsWith('The owner answered'))return {yes:x.prompt===`The owner answered ${x.answers.decision.text}.`};
     return {yes:true};
   }
   a.equal(x.kind,'work');
   if(x.worker==='author')return {text:x.request==='bad'?'invalid':x.previous==='revise'?'def f(): return 2':'def f(): return 1'};
   if(x.worker==='reader')return {text:x.previous.endsWith('2')?'accept':'revise'};
+  if(x.worker==='writer')return {text:'entry '+x.visit};
+  if(x.worker==='publisher')return {text:x.results.approve.answers.decision.text+' '+x.results.compose.text};
   return {text:x.stage};
 };
 turn.version=check.version=workspace.version='1';
@@ -126,6 +129,36 @@ try{
   a.equal(new Set(calls.map(x=>x.effect)).size,calls.length);
   a.equal(spaces.length,2);a.notEqual(spaces[0].dir,spaces[1].dir);
   console.log('ok: independent review, rework in one session, workspace, veto and human decision');
+  const l=await api.send(start('listing')),ask=await until(l.id,'waiting');
+  a.equal(ask.gate.outputs,'publish | revise');
+  const back={kind:'answer',key:'back',id:l.id,gate:ask.gate.id,text:'revise',note:'Shorter title'};
+  for(const text of ['no','publish | revise','publish '])await bad(api.send({...back,text},human),'answer');
+  await api.close();api=null;turn.version='2';
+  await boot();
+  const stuck=await api.read(l.id);
+  a.equal(stuck.status,'waiting');a.equal(stuck.seq,ask.seq);a.equal(stuck.error.code,'unbound');
+  await api.close();api=null;turn.version='1';
+  await boot();
+  a.deepEqual(await api.read(l.id),ask);
+  await api.send(back,human);
+  await bad(api.send({...back,note:'Longer title'},human),'conflict');
+  const again=await until(l.id,'waiting',ask.seq);
+  await api.send({kind:'answer',key:'publish',id:l.id,gate:again.gate.id,text:'publish'},human);
+  a.equal((await until(l.id,'completed')).output,'publish entry 3');
+  const jobs=calls.filter(x=>x.task===l.id && x.kind==='work');
+  a.deepEqual(jobs.map(x=>[x.visit,x.stage]),[[1,'compose'],[2,'approve'],[3,'compose'],[4,'approve'],[5,'publish']]);
+  a.equal(jobs[0].previous,null);a.deepEqual(jobs[0].answers,{});a.deepEqual(jobs[0].results,{});
+  const sentBack={decision:{text:'revise',note:'Shorter title'}},accepted={decision:{text:'publish',note:null}};
+  a.equal(jobs[2].previous,'approve');a.deepEqual(jobs[2].answers,sentBack);
+  a.deepEqual(jobs[2].results,{compose:{visit:1,text:'entry 1',answers:{}},approve:{visit:2,text:'approve',answers:sentBack}});
+  a.deepEqual(jobs[3].answers,{});
+  a.deepEqual(jobs[4].answers,accepted);
+  a.deepEqual(jobs[4].results,{compose:{visit:3,text:'entry 3',answers:{}},approve:{visit:4,text:'approve',answers:accepted}});
+  const log=[];
+  for await(const e of api.watch(l.id))log.push(e);
+  a.ok(log.some(e=>e.type==='returned' && e.data.stage==='compose' && e.data.visit===3 && e.data.text==='entry 3'));
+  a.deepEqual(log.filter(e=>e.type==='gate.answered').map(e=>[e.data.text,e.data.note]),[['revise','Shorter title'],['publish',null]]);
+  console.log('ok: several answers, a note, earlier results and a held binding');
   await mutate('wrong-version',s=>s.replace('0.2.0','0.1'),'unsupported');
   await mutate('missing-target',s=>s.replace('stage: priority','stage: absent'),'invalid');
   await mutate('bad-root',s=>s.replace('worker: lead','worker: nobody'),'invalid');
@@ -134,6 +167,11 @@ try{
   await mutate('hooks',s=>s+'\nhooks: [{format: cursor, path: /hooks, strict: false}]\n','unsupported');
   await mutate('deferred',s=>s.replace('repositories: []','repositories: [{owner: example, name: tools, deferred: true}]'),'unsupported');
   await mutate('unbound',s=>s.replace('prompt: Classify','x-ref: {check: ghost}\n      prompt: Classify'),'unbound');
+  const gate=(stage,words)=>s=>s.replace(stage,`gates: {go: {prompt: Go on?, outputs: ${words}}}\n      ${stage}`);
+  await mutate('prose-gate',gate('prompt: Classify','go or explain'),'unsupported');
+  await mutate('tight-words',gate('prompt: Classify','go|stop'),'unsupported');
+  await mutate('repeated-word',gate('prompt: Classify','go | go'),'unsupported');
+  await mutate('idle-answer',gate('prompt: Return urgent','go | stop'),'unsupported');
   console.log('ok: invalid and unsupported inputs refused before dispatch');
 }finally{
   clearTimeout(timeout);
