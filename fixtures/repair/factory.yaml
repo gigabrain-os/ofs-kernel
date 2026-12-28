@@ -1,0 +1,27 @@
+schemaVersion: "0.2.0"
+name: library
+repositories: [{owner: example, name: library}]
+workerDefaults: {model: local}
+blueprint:
+  worker: lead
+  start: {to: change}
+  stages:
+    change:
+      worker: author
+      prompt: Repair the Python function in the request. Use previous feedback if present.
+      outputs: Source text.
+      x-ref: {check: parses}
+      to: inspect
+    inspect:
+      worker: reader
+      inputs: The replacement source and request.
+      prompt: Judge the replacement against the example in the request.
+      to:
+        - {stage: change, when: The reader requested revision.}
+        - {stage: hold, when: The reader accepted the replacement.}
+    hold:
+      worker: lead
+      prompt: Report the proposed result to the owner.
+      gates:
+        consent: {prompt: Keep this result locally?, outputs: keep}
+      to: end

@@ -1,0 +1,26 @@
+schemaVersion: "0.2.0"
+name: equipment
+repositories: []
+workerDefaults: {model: local}
+blueprint:
+  worker: lead
+  start: {to: classify}
+  stages:
+    classify:
+      worker: lead
+      prompt: Classify the service ticket.
+      to:
+        - {stage: priority, when: The site is closed.}
+        - {stage: ordinary, when: The ticket needs service.}
+    priority:
+      worker: lead
+      prompt: Return urgent.
+      to: end
+    ordinary:
+      worker: lead
+      prompt: Return routine.
+      to: end
+    unused:
+      worker: lead
+      prompt: Optional direct entry for another system.
+      to: end
