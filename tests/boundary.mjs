@@ -1,6 +1,6 @@
 // Run from CI against all shipped source. Requires @babel/parser as a dev dependency for parsing.
 import {readFileSync,readdirSync,realpathSync} from 'node:fs';
-import {resolve,relative,dirname,join} from 'node:path';
+import {resolve,relative,dirname,join,sep} from 'node:path';
 import {createRequire} from 'node:module';
 const root=realpathSync(process.argv[2]||'.');
 const {parse}=createRequire(join(root,'package.json'))('@babel/parser');
@@ -12,9 +12,10 @@ const io={
  host:['node:fs','node:fs/promises','node:path','node:sqlite','node:crypto','node:events','node:timers/promises'],
  cli:['node:readline/promises','node:process','node:path','node:os','node:util']
 };
+const inside=path=>relative(src,path).split(sep).join('/');
 function scan(dir){
  for(const e of readdirSync(dir,{withFileTypes:true})){
-  const path=join(dir,e.name),name=relative(src,path),layer=name.split('/')[0];
+  const path=join(dir,e.name),name=inside(path),layer=name.split('/')[0];
   const fail=m=>problems.push(name+' '+m);
   if(e.isSymbolicLink() || !Object.hasOwn(edges,layer)){fail('outside declared layout');continue}
   if(e.isDirectory()){scan(path);continue}
@@ -30,7 +31,7 @@ function scan(dir){
     const dep=n.source.value;
     if(dep.startsWith('./')||dep.startsWith('../')){
      const target=resolve(dirname(path),dep);
-     const other=relative(src,target).split('/')[0];
+     const other=inside(target).split('/')[0];
      if(!dep.endsWith('.mjs')||/[?#%\\]/.test(dep)||!Object.hasOwn(edges,other)||
         (other!==layer&&!edges[layer].includes(other)))fail('forbidden edge '+dep);
     }else if(!io[layer].includes(dep))fail('disallowed import '+dep);
