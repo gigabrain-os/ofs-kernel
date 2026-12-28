@@ -14,7 +14,25 @@ BUILD.md asks for two independent use cases, a rejected simpler design and a com
 - **Rejected** Passing values forward in each stage's text, which depends on every model in between repeating them. A store inside the adapter, which is a second record of the task that replay cannot reproduce.
 - **Compatibility** results is an added input field. previous keeps its meaning. The plan does not change. The engine keeps at most one entry for each stage.
 
-## 3 · Points the contract left open
+## 3 · A command names its sender
+
+- **Use cases** Several people share one factory, and the record must show who approved. One factory starts a task in another, and the record must show where it came from.
+- **Rejected** A list of senders kept by the caller, which is a second record that can disagree with the journal. One human object for each person, which would put users and roles in the host. Passing by to functions, because a worker or check could then treat a name as permission.
+- **Compatibility** by is optional and the operations are unchanged. It replaces the word actor in the event list, which no command could supply.
+
+## 4 · One feed for the whole home
+
+- **Use cases** An inbox shows every task that waits for a person, whoever started it. A launcher that was down removes the workspaces of tasks that ended meanwhile.
+- **Rejected** A list operation, which is a fourth operation and leaves a gap between the list and the first watch. A feed of started tasks only, which works but makes each consumer keep a watcher and a cursor for every open task. A key list kept by the consumer, which misses tasks that another client started.
+- **Compatibility** watch takes null and events gain pos. watch(id) is unchanged. The order across tasks becomes part of the journal. One writer for each home already produces it.
+
+## 5 · The journal has a format version
+
+- **Use cases** A new host opens a home where tasks wait at a gate. An operator goes back to an older host after a newer one has written.
+- **Rejected** Guessing the format from the tables, which cannot show that the meaning of a record changed. Upgrade code now, because there is no older format.
+- **Compatibility** No released host exists, so the first journal has format 1. The change that first raises the number decides whether to upgrade old journals or refuse them.
+
+## 6 · Points the contract left open
 
 These add no operation, callback or command. Each fixes one reading of the existing text.
 
@@ -26,4 +44,4 @@ These add no operation, callback or command. Each fixes one reading of the exist
 
 ## Held back
 
-Listing tasks, starting at a named stage, settings for a stage in the factory file, a retry command and a version for each worker. A consumer that records its keys before it calls send, a factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.
+Starting at a named stage, settings for a stage in the factory file, a retry command and a version for each worker. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.

@@ -71,12 +71,16 @@ try{
   await cp(resolve(import.meta.dirname,'../fixtures'),fixtures,{recursive:true});
   await boot();
   await bad(api.send({kind:'publish',key:'unknown'},human),'invalid');
+  for(const by of ['',7,null,{name:'ana'}])await bad(api.send({...start('writing'),by}),'invalid');
+  for(const x of [undefined,'',7])await bad(api.watch(x).next(),'invalid');
+  await bad(api.watch('absent').next(),'missing');
   const cmd=start('writing'),{id}=await api.send(cmd);
   const s=await until(id,'waiting');a.equal(s.gate.name,'editor');
   a.equal((await api.send(cmd)).id,id);a.equal(calls.length,1);
   await bad(api.send({...cmd,request:'other'}),'conflict');
   const reply={kind:'answer',key:'editor',id,gate:s.gate.id,text:'approve'};
   await bad(api.send(reply,{}),'forbidden');
+  await bad(api.send({...reply,by:'owner'}),'forbidden');
   await bad(api.send({...reply,text:'no'},human),'answer');
   a.equal((await api.read(id)).seq,s.seq);
   await api.close();api=null;
@@ -95,6 +99,7 @@ try{
   await cp(resolve(import.meta.dirname,'../fixtures/writing'),join(fixtures,'slow'),{recursive:true});
   const slow=await api.send(start('slow','slow','slow'));
   let seen=0,last=0;
+  const whole=(async()=>{const got=[];for await(const e of api.watch(null)){got.push(e);if(e.id===slow.id && e.type==='gate.opened')return got}})();
   for await(const e of api.watch(slow.id)){
     a.equal(e.id,slow.id);
     if(e.type==='progress'){
@@ -105,6 +110,7 @@ try{
     if(e.type==='gate.opened')break;
   }
   a.equal(seen,1);a.equal((await api.read(slow.id)).seq,last);
+  a.ok((await whole).every(e=>e.type!=='progress'));
   console.log('ok: progress reaches a live watcher and stays out of the record');
   const m=await api.send(start('maintenance'));
   a.equal((await until(m.id,'completed')).output,'priority');
@@ -159,6 +165,40 @@ try{
   a.ok(log.some(e=>e.type==='returned' && e.data.stage==='compose' && e.data.visit===3 && e.data.text==='entry 3'));
   a.deepEqual(log.filter(e=>e.type==='gate.answered').map(e=>[e.data.text,e.data.note]),[['revise','Shorter title'],['publish',null]]);
   console.log('ok: several answers, a note, earlier results and a held binding');
+  const from={...start('writing','from-abroad'),dir:join(fixtures,'slow'),by:'factory:shop'};
+  const f=await api.send(from),open1=await until(f.id,'waiting');
+  a.equal((await api.send(from)).id,f.id);
+  await bad(api.send({...from,by:'factory:other'}),'conflict');
+  await api.send({kind:'answer',key:'by-ana',id:f.id,gate:open1.gate.id,text:'approve',by:'user:ana'},human);
+  await until(f.id,'waiting',open1.seq);
+  await api.send({kind:'cancel',key:'by-ben',id:f.id,by:'user:ben'},human);
+  await until(f.id,'cancelled');
+  const trail=[];
+  for await(const e of api.watch(f.id))trail.push(e);
+  a.equal(trail[0].type,'started');a.equal(trail[0].data.factory,from.dir);a.equal(trail[0].data.request,'test');
+  a.deepEqual(trail.filter(e=>'by' in e.data).map(e=>[e.type,e.data.by]),[['started','factory:shop'],['gate.answered','user:ana'],['cancelled','user:ben']]);
+  a.equal(log[0].data.by,null);a.ok(log.filter(e=>e.type==='gate.answered').every(e=>e.data.by===null));
+  a.ok(calls.concat(spaces).every(x=>!('by' in x)));
+  console.log('ok: a sender is recorded, passed to no function and gives no authority');
+  const ids=[id,slow.id,m.id,r.id,b.id,l.id,f.id];
+  let size=0;
+  for(const x of ids)size+=(await api.read(x)).seq;
+  const take=async (feed,n)=>{const got=[];while(got.length<n)got.push((await feed.next()).value);return got};
+  const feed=api.watch(null),all=await take(feed,size);
+  a.deepEqual([...new Set(all.map(e=>e.id))].sort(),[...ids].sort());
+  a.ok(all.every((e,i)=>Number.isInteger(e.pos) && e.pos>(all[i-1]?.pos??0)));
+  a.deepEqual(all.filter(e=>e.id===l.id),log);a.deepEqual(all.filter(e=>e.id===f.id),trail);
+  const live=feed.next(),late=await api.send(start('maintenance','late')),first=(await live).value;
+  a.equal(first.id,late.id);a.equal(first.type,'started');a.ok(first.pos>all.at(-1).pos);
+  await until(late.id,'completed');
+  await feed.return();
+  const idle=api.watch(null,Number.MAX_SAFE_INTEGER).next();
+  await api.close();api=null;a.equal((await idle).done,true);
+  await boot();
+  const rest=api.watch(null,all[size-3].pos);
+  a.deepEqual(await take(rest,3),[...all.slice(-2),first]);
+  await rest.return();
+  console.log('ok: one feed of every task, live after replay and resumed after a restart');
   await mutate('wrong-version',s=>s.replace('0.2.0','0.1'),'unsupported');
   await mutate('missing-target',s=>s.replace('stage: priority','stage: absent'),'invalid');
   await mutate('bad-root',s=>s.replace('worker: lead','worker: nobody'),'invalid');
