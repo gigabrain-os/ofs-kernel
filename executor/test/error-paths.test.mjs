@@ -248,7 +248,7 @@ await test("a turn receives its fields in one order, call after call", async (t)
   await api.send({ kind: "answer", key: "go", id, gate: gate?.id, text: "go" }, human);
   await until(api, id, first.length);
   const head =
-    "effect task request stage visit dir results kind worker model session system prompt previous answers";
+    "effect task request stage visit dir results kind worker model settings session system prompt previous answers";
   const orders = new Set(wired.calls.map((call) => `${call.kind}: ${Object.keys(call).join(" ")}`));
   assert.deepEqual([...orders].toSorted(), [`judge: ${head}`, `work: ${head} inputs outputs`]);
 });

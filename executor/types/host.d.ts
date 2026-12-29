@@ -6,7 +6,7 @@ type Versioned = { version: string };
 
 /** A function the operator wires at startup. The host checks what it returns before recording it. */
 type TrustedFunction = ((input: JsonObject, signal: AbortSignal, report: Report) => Promise<unknown>) &
-  Versioned;
+  Versioned & { /** On turn: the names of the settings it enforces. */ enforces?: unknown };
 
 type Limits = { stall: number; wall?: number };
 
@@ -22,6 +22,8 @@ type HostOptions = {
 type Bound = Required<Pick<HostOptions, "home" | "turn" | "checks" | "human">> & {
   workspace: TrustedFunction | undefined;
   limits: Limits;
+  /** The copy of turn.enforces made at open. */
+  enforces: string[];
 };
 
 type StartCommand = {

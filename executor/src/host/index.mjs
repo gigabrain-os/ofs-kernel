@@ -1,5 +1,5 @@
 import { fault } from "../engine/reduce.mjs";
-import { Runtime } from "./runtime.mjs";
+import { Runtime, SETTINGS } from "./runtime.mjs";
 
 const STALL = 600_000;
 const LONGEST_TIMER = 2 ** 31 - 1;
@@ -30,10 +30,17 @@ function bind(options) {
   /** @type {Record<string, TrustedFunction>} */
   const bound = {};
   for (const [name, fn] of Object.entries(checks)) bound[name] = trusted(fn, `checks.${name}`);
+  // The settings turn says it enforces are copied here, once: none when it names none.
+  const { enforces = [] } = trusted(turn, "turn");
+  const names = Array.isArray(enforces) ? [...enforces] : [null];
+  if (new Set(names).size !== names.length || names.some((name) => !SETTINGS.includes(name))) {
+    throw unwired(`turn.enforces lists distinct names of ${SETTINGS.join(", ")}`, "turn");
+  }
   return {
     home,
     human,
     turn: trusted(turn, "turn"),
+    enforces: names,
     checks: bound,
     workspace: workspace === undefined ? undefined : trusted(workspace, "workspace"),
     limits: bindLimits(limits),

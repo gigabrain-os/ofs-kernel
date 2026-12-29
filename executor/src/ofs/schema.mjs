@@ -32,7 +32,8 @@ async function load() {
   // The upstream schemas leave `type` implied beside `required` and `pattern`.
   const ajv = new Ajv2020({ strictTypes: false });
   addFormats.default(ajv);
-  ajv.addSchema(await schema("common"), "common.schema.json");
+  // The two schemas the others refer to, and that refer to each other.
+  for (const name of ["common", "import"]) ajv.addSchema(await schema(name), `${name}.schema.json`);
   return {
     factory: ajv.compile(await schema("factory")),
     worker: ajv.compile(await schema("worker")),

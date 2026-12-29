@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { refuse } from "./fault.mjs";
 import { supportedFactory, supportedWorker } from "./profile.mjs";
-import { readFactory, readPrompt, readWorkers } from "./read.mjs";
+import { isFile, readFactory, readPrompt, readWorkers } from "./read.mjs";
 import { validator } from "./schema.mjs";
 
 const VERSION = "0.2.0";
@@ -24,14 +24,21 @@ export async function compile(given) {
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
   const foremen = [];
+  const { runner } = factory.workerDefaults;
+  const runners = [{ runner, path: "factory.yaml.workerDefaults.runner" }];
   for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir))) {
     const label = `workers/${name}/worker.md`;
     validate("worker", frontmatter, label);
-    supportedWorker(frontmatter, label);
-    // A worker without a model of its own, or with null for it, runs on the factory's default.
-    const own = typeof frontmatter.model === "string" ? frontmatter.model : null;
-    workers[name] = { system: body, model: own ?? factory.workerDefaults.model };
+    const declares = /** @type {DeclaredSettings} */ (frontmatter);
+    workers[name] = { system: body, ...supportedWorker(declares, factory, label) };
+    runners.push({ runner: declares.runner, path: `${label}.runner` });
     if (frontmatter.workerRole === "foreman") foremen.push(name);
+  }
+  // A runner is only checked to be there, as a file of the tree: nothing reads it.
+  for (const { runner: named, path } of runners) {
+    if (typeof named === "string" && !(await isFile(dir, `runners/${named}.yaml`))) {
+      throw refuse("invalid", `runners/${named}.yaml is a regular file inside the factory`, path);
+    }
   }
   const { blueprint } = factory;
   if (foremen.length !== 1) {

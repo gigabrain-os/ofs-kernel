@@ -16,6 +16,19 @@ type Plan = { worker: string; start: Edge[]; stages: Record<string, Stage>; work
 
 type Repository = { owner: string; name: string };
 
-type WorkerBinding = { system: string; model: string };
+/** A harness as a factory wrote it, whole: reasoningLevel and auth are null when absent. */
+type Harness = { type: string; model: string; reasoningLevel: string | null; auth: JsonObject | null };
+
+/** The effective settings of a worker, after inheritance. The executor gives them no meaning. */
+type Settings = {
+  harness: Harness | null;
+  runner: string | null;
+  secrets: string[];
+  mcpServers: Record<string, JsonObject>;
+  hooks: JsonObject[];
+  networkPolicy: JsonObject | null;
+};
+
+type WorkerBinding = { system: string; model: string; settings: Settings };
 
 type Compiled = { plan: Plan; workers: Record<string, WorkerBinding>; repositories: Repository[] };

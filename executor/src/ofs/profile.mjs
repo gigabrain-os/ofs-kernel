@@ -1,11 +1,15 @@
 import { refuse } from "./fault.mjs";
 
 const FACTORY = "factory.yaml";
-const FACTORY_FIELDS = "schemaVersion name description repositories workerDefaults blueprint".split(
-  " ",
-);
+const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"];
+const SHARED = ["secrets", "mcpServers", "hooks", "networkPolicy"];
+const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", ...SHARED].concat([
+  "workerDefaults",
+  "blueprint",
+]);
 const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", "x-ref"];
-const WORKER_FIELDS = ["description", "workerRole", "model"];
+const WORKER_FIELDS = ["description", "workerRole", ...SETTINGS, "requiredRepos", "networkPolicy"];
+const HOOK_FIELDS = ["format", "path", "repository", "strict", "onAsk", "allowDeferred"];
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
 // As object keys, whole numbers move ahead of the others and __proto__ names the prototype, so a
 // stage or gate under such a name would lose its declared place.
@@ -23,7 +27,9 @@ export function supportedFactory(factory) {
   for (const [index, repository] of repositories.entries()) {
     only(repository, ["owner", "name"], `${FACTORY}.repositories.${index}`);
   }
-  only(workerDefaults, ["model"], `${FACTORY}.workerDefaults`);
+  only(workerDefaults, SETTINGS, `${FACTORY}.workerDefaults`);
+  supportedSettings(factory, FACTORY, repositories);
+  supportedSettings(workerDefaults, `${FACTORY}.workerDefaults`, repositories);
   const path = `${FACTORY}.blueprint`;
   only(blueprint, ["worker", "start", "stages"], path);
   only(blueprint.start, ["to"], `${path}.start`);
@@ -37,12 +43,77 @@ export function supportedFactory(factory) {
   const worker = localWorker(blueprint.worker, `${path}.worker`);
   // Each repository is held as owner, then name, however the file orders them.
   const held = repositories.map(({ owner, name }) => ({ owner, name }));
-  return { repositories: held, workerDefaults, blueprint: { worker, start, stages } };
+  return { ...factory, repositories: held, blueprint: { worker, start, stages } };
 }
 
-/** @param {Mapping} frontmatter @param {string} label */
-export function supportedWorker(frontmatter, label) {
-  only(frontmatter, WORKER_FIELDS, label);
+// The model binding and the effective settings of a worker. One rule serves every field: a
+// declared value replaces the level above whole, and an omitted or null one takes it.
+/** @param {DeclaredSettings} worker @param {FactoryFile} factory @param {string} label @returns {Omit<WorkerBinding, "system">} */
+export function supportedWorker(worker, factory, label) {
+  only(worker, WORKER_FIELDS, label);
+  supportedSettings(worker, label, factory.repositories);
+  const { workerDefaults: defaults } = factory;
+  // A worker that declares a model or a harness takes nothing of the default's choice.
+  const own = (worker.model ?? worker.harness) === undefined ? defaults : worker;
+  const harness = own.harness === undefined ? null : whole(own.harness, `${label}.harness`);
+  const model = own.model ?? harness?.model;
+  if (model === undefined) {
+    throw refuse("invalid", "no level declares a model or a harness for this worker", label);
+  }
+  const settings = {
+    harness,
+    runner: inherit(null, worker.runner, defaults.runner),
+    secrets: inherit([], worker.secrets, defaults.secrets, factory.secrets),
+    mcpServers: inherit({}, worker.mcpServers, defaults.mcpServers, factory.mcpServers),
+    hooks: [...inherit([], worker.hooks, defaults.hooks), ...inherit([], factory.hooks)],
+    networkPolicy: inherit(null, worker.networkPolicy, factory.networkPolicy),
+  };
+  return { model, settings };
+}
+
+/** @type {Inherit} */
+const inherit = (none, ...levels) => levels.find((value) => (value ?? null) !== null) ?? none;
+
+// A harness is handed on whole or not at all; the sparse override of OFS is left out.
+/** @param {DeclaredHarness} harness @param {string} path @returns {Harness} */
+function whole({ type, model, reasoningLevel = null, auth = null }, path) {
+  if (typeof type !== "string" || typeof model !== "string") {
+    throw refuse("unsupported", "a harness has a type and a model", path);
+  }
+  return { type, model, reasoningLevel, auth };
+}
+
+// What the profile adds to the schema for the settings written at one level, where they are
+// written: no reference outside the tree, no unknown extension, and only declared repositories.
+/** @param {DeclaredSettings} level @param {string} path @param {Repository[]} repositories */
+function supportedSettings(level, path, repositories) {
+  const { model, harness, runner, mcpServers = {}, hooks = [], requiredRepos = [] } = level;
+  if ([model, harness?.model].some((name) => name?.startsWith("router:"))) {
+    throw refuse("unsupported", "a model router is outside the profile", `${path}.model`);
+  }
+  if (runner?.includes("/")) {
+    throw refuse("unsupported", "a shared runner is outside the profile", `${path}.runner`);
+  }
+  only(harness, ["type", "model", "reasoningLevel", "auth"], `${path}.harness`);
+  only(harness?.auth, ["source", "secretName"], `${path}.harness.auth`);
+  only(level.networkPolicy, ["allowedHosts", "deniedHosts"], `${path}.networkPolicy`);
+  for (const [name, server] of Object.entries(mcpServers)) {
+    only(server, ["command", "args", "env", "url", "headers"], `${path}.mcpServers.${name}`);
+  }
+  const named = hooks.map((hook, index) => {
+    only(hook, HOOK_FIELDS, `${path}.hooks.${index}`);
+    return { entry: hook.repository, at: `${path}.hooks.${index}.repository` };
+  });
+  for (const [index, entry] of requiredRepos.entries()) {
+    named.push({ entry, at: `${path}.requiredRepos.${index}` });
+  }
+  for (const { entry, at } of named) {
+    if (entry === undefined) continue;
+    only(entry, ["owner", "name"], at);
+    if (!repositories.some(({ owner, name }) => owner === entry.owner && name === entry.name)) {
+      throw refuse("invalid", "the factory declares no such repository", at);
+    }
+  }
 }
 
 /** @param {DeclaredStage} stage @param {string} path @returns {StageFile} */
@@ -108,15 +179,15 @@ function supportedEdges(edges, path) {
 // A worker is named by its directory under workers/; a shared reference is warp/ROSTER/NAME@VERSION.
 /** @param {string} worker @param {string} path @returns {string} */
 function localWorker(worker, path) {
-  if (worker.startsWith("warp/")) {
+  if (worker.includes("/")) {
     throw refuse("unsupported", "a shared worker reference is outside the profile", path);
   }
   return worker;
 }
 
-/** @param {Mapping} object @param {string[]} supported @param {string} path */
+/** @param {Mapping | null | undefined} object @param {string[]} supported @param {string} path */
 function only(object, supported, path) {
-  const extra = Object.keys(object).find((key) => !supported.includes(key));
+  const extra = Object.keys(object ?? {}).find((key) => !supported.includes(key));
   if (extra === undefined) return;
   const what = extra.startsWith("x-")
     ? "this extension is unknown here"

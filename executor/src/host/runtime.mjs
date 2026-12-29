@@ -8,6 +8,9 @@ import { hashOf, Journal } from "./journal.mjs";
 
 const RECOVER = "Make the home writable, open it again and send the command again with its key.";
 const REOPEN = "Open the home again.";
+// The settings of a worker a turn function may enforce, in the order a refusal names them.
+/** @type {(keyof Settings)[]} */
+export const SETTINGS = ["harness", "runner", "secrets", "mcpServers", "hooks", "networkPolicy"];
 
 /** One open host: the single writer of a home, its unfinished tasks and their running calls. */
 export class Runtime {
@@ -110,6 +113,7 @@ export class Runtime {
   /** @param {StartCommand} sent @param {string} content @returns {Promise<Snapshot>} */
   async #start(sent, content) {
     const compiled = await compile(sent.dir);
+    this.#requireEnforced(compiled);
     const text = JSON.stringify(compiled);
     const plan = hashOf(text);
     const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
@@ -129,6 +133,25 @@ export class Runtime {
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
     this.#record(task, step, { command: { key: sent.key, content }, pinned: { ...pinned, text } });
     return snapshot(task);
+  }
+
+  // Refuse a compilation in which a worker the blueprint names has a setting turn does not
+  // enforce: one that is not null and, a network policy apart, not empty.
+  /** @param {Compiled} compiled */
+  #requireEnforced({ plan, workers }) {
+    const staff = [plan.worker, ...Object.values(plan.stages).map((stage) => stage.worker)];
+    for (const worker of staff) {
+      const lacking = SETTINGS.find((name) => {
+        const unset = name === "networkPolicy" ? ["null"] : ["null", "[]", "{}"];
+        const value = JSON.stringify(workers[worker]?.settings[name]);
+        return !unset.includes(value) && !this.#bound.enforces.includes(name);
+      });
+      if (lacking !== undefined) {
+        const next = "Bind a turn function whose .enforces names the setting, or take it out.";
+        const message = `worker ${worker} needs ${lacking}, which turn does not enforce`;
+        throw fault("unsupported", message, next, "turn.enforces");
+      }
+    }
   }
 
   // The versions of the functions this plan calls, as bound now.
@@ -340,8 +363,8 @@ export class Runtime {
     // A turn receives the whole request of the engine beside the pinned model and prompt of its
     // worker, with its fields in the order API 1 names them.
     const { kind, session, prompt, previous, answers } = pending;
-    const { model, system } = staffed;
-    const named = { kind, worker, model, session, system, prompt, previous, answers };
+    const { model, settings, system } = staffed;
+    const named = { kind, worker, model, settings, session, system, prompt, previous, answers };
     return dispatchTo(turn, "turn", { ...shared, ...named, ...pending });
   }
 }

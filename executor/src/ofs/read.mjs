@@ -30,10 +30,10 @@ export async function readWorkers(dir) {
   return workers;
 }
 
-// The text of a prompt file: a regular file with content under the root. Its path is judged as
-// written: it is relative, has no .. segment and passes through no link.
-/** @param {string} dir @param {string} file @param {string} label @returns {Promise<string>} */
-export async function readPrompt(dir, file, label) {
+// Whether a path names a regular file under the root. It is judged as written: it is relative,
+// has no .. segment and passes through no link.
+/** @param {string} dir @param {string} file @returns {Promise<boolean>} */
+export async function isFile(dir, file) {
   const steps = file.split("/");
   let found = !isAbsolute(file) && !steps.includes("..");
   let path = dir;
@@ -42,7 +42,12 @@ export async function readPrompt(dir, file, label) {
     const stat = found ? await lstat(path).catch(() => null) : null;
     found = (index < steps.length - 1 ? stat?.isDirectory() : stat?.isFile()) === true;
   }
-  const text = found ? await textOf(path, label) : "";
+  return found;
+}
+
+/** @param {string} dir @param {string} file @param {string} label @returns {Promise<string>} */
+export async function readPrompt(dir, file, label) {
+  const text = (await isFile(dir, file)) ? await textOf(join(dir, file), label) : "";
   if (text === "") {
     throw refuse("invalid", "a prompt file is a nonempty regular file inside the factory", label);
   }

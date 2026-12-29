@@ -11,10 +11,27 @@ type SchemaCheck = import("ajv").ValidateFunction;
 type SchemaValidator = (name: SchemaName, value: Mapping, label: string) => void;
 
 /** What the factory schema guarantees of the fields this profile reads. The fields the profile refuses are left out. */
-type DeclaredFactory = {
+type DeclaredFactory = DeclaredSettings & {
   repositories: Repository[];
-  workerDefaults: { model: string };
+  workerDefaults: DeclaredSettings;
   blueprint?: { worker: string; start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
+};
+
+type DeclaredHarness = { type?: string | null; model?: string | null; reasoningLevel?: string | null; auth?: JsonObject | null };
+
+/** The one rule of inheritance: the first level that declares a value, null counting as omitted, or what stands for none. */
+type Inherit = <T>(none: T, ...levels: (T | null | undefined)[]) => T;
+
+/** The settings one level may declare: the root, workerDefaults or a worker. The schema has checked their types. */
+type DeclaredSettings = {
+  model?: string | null;
+  harness?: DeclaredHarness;
+  runner?: string | null;
+  secrets?: string[];
+  mcpServers?: Record<string, JsonObject>;
+  hooks?: (JsonObject & { repository?: Repository })[];
+  requiredRepos?: Repository[];
+  networkPolicy?: JsonObject | null;
 };
 
 type EdgesFile = string | { stage: string; when: string }[];
@@ -35,8 +52,8 @@ type DeclaredStage = {
 type StageFile = Omit<Stage, "prompt"> & { prompt: string | { file: string } };
 
 /** The part of factory.yaml this profile supports. */
-type FactoryFile = {
+type FactoryFile = DeclaredSettings & {
   repositories: Repository[];
-  workerDefaults: { model: string };
+  workerDefaults: DeclaredSettings;
   blueprint: { worker: string; start: Edge[]; stages: Record<string, StageFile> };
 };

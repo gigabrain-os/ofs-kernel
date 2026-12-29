@@ -71,23 +71,10 @@ const REFUSED = [
     "unsupported",
     (y) => y.replace("prompt: Show it.", "prompt: Show it.\n      x-note: hi"),
   ],
-  ["an empty hooks list", "unsupported", (y) => `${y}hooks: []\n`],
-  ["a secrets list", "unsupported", (y) => `${y}secrets: [TOKEN]\n`],
-  ["a network policy", "unsupported", (y) => `${y}networkPolicy: {}\n`],
   [
     "a code forge on a repository",
     "unsupported",
     (y) => y.replace("name: tools", "name: tools, codeForge: hub"),
-  ],
-  [
-    "a harness instead of a model",
-    "unsupported",
-    (y) => y.replace("{model: local}", "{harness: {type: cli, model: m}}"),
-  ],
-  [
-    "a default runner",
-    "unsupported",
-    (y) => y.replace("{model: local}", "{model: local, runner: box}"),
   ],
   ["a missing blueprint", "unsupported", (y) => y.slice(0, y.indexOf("blueprint:"))],
   [
@@ -162,12 +149,12 @@ const REFUSED = [
   ],
   [
     "a worker name that escapes the tree",
-    "invalid",
+    "unsupported",
     (y) => y.replace("worker: maker", "worker: ../lead"),
   ],
   [
     "a stage staffed through a path to a worker",
-    "invalid",
+    "unsupported",
     (y) => y.replace("worker: maker", "worker: ../workers/maker"),
   ],
   [
@@ -180,14 +167,12 @@ const REFUSED = [
   ["a worker file without frontmatter", "invalid", (y) => y, { maker: "Make it well.\n" }],
   ["an unclosed frontmatter", "invalid", (y) => y, { maker: "---\ndescription: x\nMake it.\n" }],
   ["an unknown worker field", "invalid", (y) => y, { maker: "---\nmood: good\n---\nMake.\n" }],
-  ["a worker runner", "unsupported", (y) => y, { maker: "---\nrunner: box\n---\nMake.\n" }],
   [
     "a worker spawn list",
     "unsupported",
     (y) => y,
     { maker: "---\nspawnableBy: [lead]\n---\nMake.\n" },
   ],
-  ["worker hooks", "unsupported", (y) => y, { maker: "---\nhooks: []\n---\nMake.\n" }],
   [
     "a shared worker",
     "unsupported",
@@ -206,7 +191,18 @@ await test("the base factory compiles to plan data and nothing else", async (t) 
     { name: "review", prompt: "Good?", when: null, outputs: "go | redo" },
   ]);
   assert.deepEqual(repositories, [{ owner: "acme", name: "tools" }]);
-  assert.deepEqual(workers.maker, { system: "Make it well.\n", model: "local" });
+  assert.deepEqual(workers.maker, {
+    system: "Make it well.\n",
+    model: "local",
+    settings: {
+      harness: null,
+      runner: null,
+      secrets: [],
+      mcpServers: {},
+      hooks: [],
+      networkPolicy: null,
+    },
+  });
 });
 
 for (const [name, code, change, workers] of REFUSED) {

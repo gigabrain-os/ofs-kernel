@@ -17,6 +17,15 @@ import { refusal, scratch, turns, wiring } from "./support.mjs";
 const NAMES = ["alpha", "beta", "gamma", "delta"];
 const GATES = ["first", "second", "third"];
 const RESOURCES = ["skills", "automations", "runners", "webhooks", "scorers", "benchmarks"];
+// The settings of a worker in a factory that declares none.
+const UNSET = {
+  harness: null,
+  runner: null,
+  secrets: [],
+  mcpServers: {},
+  hooks: [],
+  networkPolicy: null,
+};
 const condition = fc.constantFrom("It holds.", "It is ready.", "More is needed.");
 const maybe = /** @param {string[]} texts */ (...texts) =>
   fc.option(fc.constantFrom(...texts), { nil: undefined });
@@ -190,7 +199,7 @@ function compiledOf(spec) {
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
   for (const [name, { body, model }] of Object.entries(spec.workers)) {
-    workers[name] = { system: body, model: model ?? spec.model };
+    workers[name] = { system: body, model: model ?? spec.model, settings: UNSET };
   }
   const workspace = spec.repositories.length > 0;
   const plan = { worker: "lead", start: edgesOf(spec.start), stages, workspace };
@@ -343,7 +352,11 @@ const CHANGES = [
   ["no foreman", "invalid", (f) => void delete frontmatterOf(f, "lead").workerRole],
   ["a spawn list", "unsupported", (f) => void (frontmatterOf(f, "hand").spawnableBy = ["lead"])],
   ["a shared worker", "unsupported", (f) => void (frontmatterOf(f, "aide").extends = "warp/a/b@1")],
-  ["a worker runner", "unsupported", (f) => void (frontmatterOf(f, "aide").runner = "box")],
+  [
+    "a worker runner without its file",
+    "invalid",
+    (f) => void (frontmatterOf(f, "aide").runner = "nobox"),
+  ],
   ["an unknown worker field", "invalid", (f) => void (frontmatterOf(f, "hand").mood = "good")],
   ["a prompt file that is absent", "invalid", (f, n) => movePrompt(f, n, "stages/none.md")],
   ["a prompt file outside the factory", "invalid", (f, n) => movePrompt(f, n, "../factory.yaml")],
