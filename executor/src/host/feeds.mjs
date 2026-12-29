@@ -18,19 +18,16 @@ export class Feeds {
 
   /** @param {unknown} id @param {unknown} after @returns {Feed} */
   watch(id, after) {
-    /** @type {Subscriber | null} */
-    let subscriber = null;
+    /** @type {Subscriber} */
+    const subscriber = { id: null, cursor: 0, items: [], wake: null, done: false, failure: null };
     // The generator answers calls made while one is waiting in order.
-    const items = this.#items(() => {
-      subscriber = this.#subscribe(id, after);
-      return subscriber;
-    });
+    const items = this.#items(subscriber, id, after);
     /** @type {Feed} */
     const feed = {
       next: () => items.next(),
       // Ending the subscriber first releases a call that is waiting for the next item.
       return: () => {
-        if (subscriber !== null) this.#end(subscriber);
+        this.#end(subscriber);
         return items.return(undefined);
       },
       [Symbol.asyncIterator]: () => feed,
@@ -38,21 +35,67 @@ export class Feeds {
     return feed;
   }
 
-  /** @param {() => Subscriber} subscribe @returns {AsyncGenerator<FeedItem, undefined, undefined>} */
-  async *#items(subscribe) {
+  // What one watcher receives: the committed events after its cursor, then what is published.
+  /** @param {Subscriber} subscriber @param {unknown} id @param {unknown} after @returns {AsyncGenerator<FeedItem, undefined, undefined>} */
+  async *#items(subscriber, id, after) {
     if (this.#failure !== null) throw this.#failure;
     if (this.#closed) return;
-    const subscriber = subscribe();
-    for (;;) {
-      const item = this.#take(subscriber);
-      if (item !== null) yield item;
-      else if (subscriber.state !== "done") {
+    if (id !== null && (typeof id !== "string" || id === "")) {
+      const next = "Pass a task ID, or null for the home feed.";
+      throw fault("invalid", "watch takes a nonempty task ID or null", next);
+    }
+    if (typeof after !== "number" || !Number.isSafeInteger(after) || after < 0) {
+      const next = "Pass the last seq or pos you have seen, or leave it out.";
+      throw fault("invalid", "watch resumes after a whole number", next);
+    }
+    if (id !== null && this.#journal.pinned(id) === null) {
+      throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
+    }
+    // Everything committed up to here is replayed from the journal; everything later is queued.
+    const replayed = this.#journal.last(id);
+    const finished = id !== null && !this.#unfinished(id);
+    Object.assign(subscriber, { id, cursor: after });
+    this.#subscribers.add(subscriber);
+    yield* this.#replay(subscriber, replayed);
+    if (finished) this.#end(subscriber);
+    yield* this.#live(subscriber);
+    if (subscriber.failure !== null) throw subscriber.failure;
+  }
+
+  /** @param {Subscriber} subscriber @param {number} replayed @returns {Generator<TaskEvent, void, undefined>} */
+  *#replay(subscriber, replayed) {
+    while (!subscriber.done) {
+      const page = this.#journal.page(subscriber.id, subscriber.cursor);
+      if (page.length === 0) return;
+      for (const event of page) {
+        if (subscriber.done || position(subscriber, event) > replayed) return;
+        yield this.#advance(subscriber, event);
+      }
+    }
+  }
+
+  // The queue holds events and progress in the order they happened.
+  /** @param {Subscriber} subscriber @returns {AsyncGenerator<FeedItem, void, undefined>} */
+  async *#live(subscriber) {
+    while (!subscriber.done) {
+      const item = subscriber.items.shift();
+      if (item === undefined) {
         await new Promise((resolve) => {
           subscriber.wake = () => resolve(undefined);
         });
-      } else if (subscriber.failure !== null) throw subscriber.failure;
-      else return;
+      } else if (!("seq" in item)) yield item;
+      else if (position(subscriber, item) > subscriber.cursor)
+        yield this.#advance(subscriber, item);
+      // A cursor beyond the end of a task still closes when the task ends.
+      else if (subscriber.id !== null && FINAL.includes(item.type)) this.#end(subscriber);
     }
+  }
+
+  /** @param {Subscriber} subscriber @param {TaskEvent} event @returns {TaskEvent} */
+  #advance(subscriber, event) {
+    subscriber.cursor = position(subscriber, event);
+    if (subscriber.id !== null && FINAL.includes(event.type)) this.#end(subscriber);
+    return event;
   }
 
   // Queue what just happened for the watchers it concerns. Progress has no seq and stays out of
@@ -81,73 +124,9 @@ export class Feeds {
     }
   }
 
-  /** @param {unknown} id @param {unknown} after @returns {Subscriber} */
-  #subscribe(id, after) {
-    if (id !== null && (typeof id !== "string" || id === "")) {
-      const next = "Pass a task ID, or null for the home feed.";
-      throw fault("invalid", "watch takes a nonempty task ID or null", next);
-    }
-    if (typeof after !== "number" || !Number.isSafeInteger(after) || after < 0) {
-      const next = "Pass the last seq or pos you have seen, or leave it out.";
-      throw fault("invalid", "watch resumes after a whole number", next);
-    }
-    if (id !== null && this.#journal.pinned(id) === null) {
-      throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
-    }
-    /** @type {Subscriber} */
-    const subscriber = {
-      id,
-      cursor: after,
-      state: "replay",
-      page: [],
-      items: [],
-      wake: null,
-      failure: null,
-      // Everything committed up to here is replayed from the journal; everything later is queued.
-      replayed: this.#journal.last(id),
-      finished: id !== null && !this.#unfinished(id),
-    };
-    this.#subscribers.add(subscriber);
-    return subscriber;
-  }
-
-  // The next item this subscriber has not seen, or null when it has to wait.
-  /** @param {Subscriber} subscriber @returns {FeedItem | null} */
-  #take(subscriber) {
-    if (subscriber.state === "replay") {
-      if (subscriber.page.length === 0) {
-        const page = this.#journal.page(subscriber.id, subscriber.cursor);
-        subscriber.page = page.filter(
-          (event) => position(subscriber, event) <= subscriber.replayed,
-        );
-      }
-      const event = subscriber.page.shift();
-      if (event !== undefined) return this.#advance(subscriber, event);
-      subscriber.state = "live";
-      if (subscriber.finished) this.#end(subscriber);
-    }
-    // The queue holds events and progress in the order they happened.
-    while (subscriber.state === "live") {
-      const item = subscriber.items.shift();
-      if (item === undefined) return null;
-      if (!("seq" in item)) return item;
-      if (position(subscriber, item) > subscriber.cursor) return this.#advance(subscriber, item);
-      // A cursor beyond the end of a task still closes when the task ends.
-      if (subscriber.id !== null && FINAL.includes(item.type)) this.#end(subscriber);
-    }
-    return null;
-  }
-
-  /** @param {Subscriber} subscriber @param {TaskEvent} event @returns {TaskEvent} */
-  #advance(subscriber, event) {
-    subscriber.cursor = position(subscriber, event);
-    if (subscriber.id !== null && FINAL.includes(event.type)) this.#end(subscriber);
-    return event;
-  }
-
   /** @param {Subscriber} subscriber */
   #end(subscriber) {
-    subscriber.state = "done";
+    subscriber.done = true;
     this.#subscribers.delete(subscriber);
     subscriber.wake?.();
   }

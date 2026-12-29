@@ -62,20 +62,16 @@ type FeedResult = IteratorResult<FeedItem, undefined>;
 type Feed = AsyncIterableIterator<FeedItem, undefined, undefined>;
 
 type Subscriber = {
-  /** A task, or null for the home feed. */
+  /** A task, or null for the home feed and before the watcher has subscribed. */
   id: string | null;
   /** The last seq (task) or pos (home) delivered. */
   cursor: number;
-  state: "replay" | "live" | "done";
-  /** The last seq or pos that was committed when the watcher subscribed. */
-  replayed: number;
-  /** The task had ended when the watcher subscribed. */
-  finished: boolean;
-  /** Why the host stopped, for a watcher that was open when it did. */
-  failure: Fault | null;
-  page: TaskEvent[];
+  /** What was published since the watcher subscribed and is not delivered yet. */
   items: FeedItem[];
   wake: (() => void) | null;
+  done: boolean;
+  /** Why the host stopped, for a watcher that was open when it did. */
+  failure: Fault | null;
 };
 
 type PinnedVersions = { turn: string; workspace: string | null; checks: Record<string, string> };
