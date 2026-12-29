@@ -1,6 +1,7 @@
 import { fault } from "../engine/reduce.mjs";
 
 const REQUIRED = { start: ["dir", "request"], answer: ["id", "gate"], cancel: ["id"] };
+const NEXT = "Send start, answer or cancel with the fields API 1 lists.";
 const OPTIONAL = { start: ["by"], answer: ["text", "note", "by"], cancel: ["by"] };
 
 // Check the shape of a command and give it one canonical form, which is its content for a repeated key.
@@ -39,10 +40,5 @@ function requireFields(given, named, known) {
 
 /** @param {string} message @param {string} path @returns {Fault} */
 function invalid(message, path) {
-  return fault(
-    "invalid",
-    message,
-    "Send start, answer or cancel with the fields API 1 lists.",
-    path,
-  );
+  return fault("invalid", message, NEXT, path);
 }
