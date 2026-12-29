@@ -22,7 +22,7 @@ type EdgesFile = string | { stage: string; when: string }[];
 type DeclaredGate = { prompt: string; when?: string; outputs: string };
 
 type DeclaredStage = {
-  worker?: string;
+  worker: string;
   prompt?: string | { file: string };
   inputs?: string;
   outputs?: string;

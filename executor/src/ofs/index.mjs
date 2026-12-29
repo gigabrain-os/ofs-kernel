@@ -21,9 +21,19 @@ export async function compile(given) {
   const validate = await validator();
   validate("factory", declared, "factory.yaml");
   const factory = supportedFactory(/** @type {DeclaredFactory} */ (declared));
-  const workers = compileWorkers(await readWorkers(dir), factory.workerDefaults.model, validate);
+  /** @type {Record<string, WorkerBinding>} */
+  const workers = {};
+  const foremen = [];
+  for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir))) {
+    const label = `workers/${name}/worker.md`;
+    validate("worker", frontmatter, label);
+    supportedWorker(frontmatter, label);
+    // A worker without a model of its own, or with null for it, runs on the factory's default.
+    const own = typeof frontmatter.model === "string" ? frontmatter.model : null;
+    workers[name] = { system: body, model: own ?? factory.workerDefaults.model };
+    if (frontmatter.workerRole === "foreman") foremen.push(name);
+  }
   const { blueprint } = factory;
-  const foremen = Object.keys(workers.roles).filter((name) => workers.roles[name] === "foreman");
   if (foremen.length !== 1) {
     const found = `${foremen.length} of the local workers declare workerRole: foreman`;
     throw refuse("invalid", `a factory has exactly one foreman; ${found}`, "workers");
@@ -34,7 +44,7 @@ export async function compile(given) {
   const { stages } = blueprint;
   for (const [name, stage] of Object.entries(stages)) {
     const path = `${BLUEPRINT}.stages.${name}`;
-    if (!Object.hasOwn(workers.bindings, stage.worker)) {
+    if (!Object.hasOwn(workers, stage.worker)) {
       throw refuse("invalid", `worker ${stage.worker} has no workers/ directory`, `${path}.worker`);
     }
     requireTargets(stage.to, [...Object.keys(stages), END], path);
@@ -46,24 +56,7 @@ export async function compile(given) {
   }
   const { repositories } = factory;
   const plan = { worker: blueprint.worker, start, stages, workspace: repositories.length > 0 };
-  return { plan, workers: workers.bindings, repositories };
-}
-
-/** @param {Record<string, WorkerFile>} files @param {string} defaultModel @param {SchemaValidator} validate */
-function compileWorkers(files, defaultModel, validate) {
-  /** @type {Record<string, WorkerBinding>} */
-  const bindings = {};
-  /** @type {Record<string, unknown>} */
-  const roles = {};
-  for (const [name, { frontmatter, body }] of Object.entries(files)) {
-    const label = `workers/${name}/worker.md`;
-    validate("worker", frontmatter, label);
-    supportedWorker(frontmatter, label);
-    const model = typeof frontmatter.model === "string" ? frontmatter.model : defaultModel;
-    bindings[name] = { system: body, model };
-    roles[name] = frontmatter.workerRole;
-  }
-  return { bindings, roles };
+  return { plan, workers, repositories };
 }
 
 /** @param {Edge[]} edges @param {string[]} targets @param {string} path */

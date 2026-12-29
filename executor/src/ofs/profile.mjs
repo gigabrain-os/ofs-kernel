@@ -55,7 +55,6 @@ function supportedStage(stage, path) {
     supportedName(name, `${path}.gates.${name}`);
     return supportedGate(name, gate, `${path}.gates.${name}`, typeof stage.to !== "string");
   });
-  if (worker === undefined) throw refuse("invalid", "text belongs here", `${path}.worker`);
   const check = supportedCheck(stage["x-ref"], `${path}.x-ref`);
   return {
     worker: localWorker(worker, `${path}.worker`),
