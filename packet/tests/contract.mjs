@@ -236,29 +236,36 @@ try{
   a.equal(calls.find(x=>x.task===p.id && x.stage==='priority').prompt,'Return urgent.\nSay why in one line.\n');
   await mutate('absent-prompt',s=>s.replace('prompt: Return urgent.','prompt: {file: stages/none.md}'),'invalid');
   await mutate('outside-prompt',s=>s.replace('prompt: Return urgent.','prompt: {file: ../maintenance/factory.yaml}'),'invalid');
-  console.log('ok: a prompt kept in a file is pinned as text');
+  await mkdir(join(prompted,'automations/nightly'),{recursive:true});
+  await writeFile(join(prompted,'automations/nightly/automation.md'),'---\ntriggers: [{provider: schedule, event: cron_fired, schedule: {cron: "0 3 * * *"}}]\n---\nRun the nightly check.\n');
+  await mkdir(join(prompted,'scorers/tone'),{recursive:true});
+  await writeFile(join(prompted,'scorers/tone/scorer.md'),'not even frontmatter');
+  const side=await api.send({...start('prompted','side-entry'),stage:'unused'});
+  a.equal((await until(side.id,'completed')).output,'unused');
+  a.deepEqual(calls.filter(x=>x.task===side.id).map(x=>[x.visit,x.stage]),[[1,'unused']]);
+  console.log('ok: a prompt kept in a file is pinned, other resources are left alone, and a task enters at a named stage');
   const lost=await api.read(b.id),made=spaces.length;
   a.ok(spaces.every(x=>x.from===null));
-  const t=await api.send({...start('repair','retry','Make f return 2'),from:{id:b.id,stage:'change'}});
+  const t=await api.send({...start('repair','retry','Make f return 2'),stage:'change',from:b.id});
   a.notEqual(t.id,b.id);
   const kept=await until(t.id,'waiting');
   a.deepEqual(await api.read(b.id),lost);
   const born=api.watch(t.id),birth=(await born.next()).value;await born.return();
-  a.equal(birth.type,'started');a.deepEqual(birth.data.from,{id:b.id,stage:'change'});
+  a.equal(birth.type,'started');a.equal(birth.data.from,b.id);a.equal(birth.data.stage,'change');a.equal(log[0].data.from,null);a.equal(log[0].data.stage,null);
   a.equal(spaces.length,made+1);a.equal(spaces.at(-1).task,t.id);
   a.deepEqual(spaces.at(-1).from,{task:b.id,dir:lost.dir});
   const redo=calls.filter(x=>x.task===t.id && x.kind==='work');
   a.deepEqual(redo.map(x=>[x.visit,x.stage]),[[1,'change'],[2,'inspect'],[3,'change'],[4,'inspect'],[5,'hold']]);
   a.equal(redo[0].previous,null);a.deepEqual(redo[0].answers,{});a.deepEqual(redo[0].results,{});
   a.equal(redo[0].session,calls.find(x=>x.task===b.id && x.kind==='work').session);
-  for(const [from,code] of [[{id:t.id,stage:'hold'},'conflict'],[{id:'absent',stage:'hold'},'missing'],[{id:r.id,stage:'nowhere'},'invalid'],[{id:r.id},'invalid'],[r.id,'invalid']]){
+  for(const [more,code] of [[{from:t.id},'conflict'],[{from:'absent'},'missing'],[{from:r.id,stage:'nowhere'},'invalid'],[{from:{id:r.id}},'invalid'],[{from:''},'invalid'],[{stage:'nowhere'},'invalid'],[{stage:7},'invalid']]){
     const n=calls.length;
-    await bad(api.send({...start('repair','refused '+code+JSON.stringify(from)),from}),code);
+    await bad(api.send({...start('repair','refused '+JSON.stringify(more)),...more}),code);
     a.equal(calls.length,n);
   }
   await api.send({kind:'answer',key:'retry-keep',id:t.id,gate:kept.gate.id,text:'keep'},human);
   await until(t.id,'completed');
-  const h=await api.send({...start('repair','hold-again','Make f return 2'),from:{id:r.id,stage:'hold'}});
+  const h=await api.send({...start('repair','hold-again','Make f return 2'),stage:'hold',from:r.id});
   await until(h.id,'waiting');
   const once=calls.filter(x=>x.task===h.id && x.kind==='work'),ended=calls.find(x=>x.task===r.id && x.stage==='hold' && x.kind==='work');
   a.deepEqual(once.map(x=>[x.visit,x.stage,x.worker]),[[1,'hold','lead']]);

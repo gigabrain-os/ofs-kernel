@@ -52,8 +52,15 @@ These add no operation, callback or command. Each fixes one reading of the exist
 
 - **Use cases** A task failed at review because of a passing fault, and the person wants review run again without paying for the implementation twice. A task completed, and the person wants its last stage run again after correcting a prompt.
 - **Rejected** A retry command on the failed task, which gives the terminal event a second meaning and makes failed a state a task can leave. A new task with the earlier results copied into its request, which loses the sessions and the workspace and depends on a model repeating them. Reopening the task in place, which needs a rule for the visit limit and for watchers that closed at its end.
-- **Compatibility** from is an optional field of start. started gains from, and the workspace input gains from. A task started without it behaves as before. The named task is never changed. Inherited results carry visit 0, so a function still sees that they are older than any work of the new task. No released host exists, so the journal stays at format 1.
+- **Entry stage** stage is a field of its own, because OFS lets an automation or a benchmark enter a stage directly without any earlier task.
+- **Compatibility** stage and from are optional fields of start. started gains both, and the workspace input gains from. A task started without it behaves as before. The named task is never changed. Inherited results carry visit 0, so a function still sees that they are older than any work of the new task. No released host exists, so the journal stays at format 1.
+
+## 9 · Where this executor stands to OFS
+
+- **Decided** Conformance to OFS belongs to the platform, layer by layer. The executor owns reading the factory and running the blueprint. Every other resource of the tree belongs to a program outside it, which names the sections and the version of OFS it implements.
+- **Deviations, on purpose** Shared components (extends on workers and blueprints, with params, staffing and gate overrides) are not implemented: a blueprint is shared by copying its folder. Nested scopes are held back. A gate accepts declared words, not prose. A factory needs a blueprint.
+- **Rule** Follow the specification unless there is a strong reason to diverge, and record each divergence here.
 
 ## Held back
 
-Settings for a stage in the factory file and a version for each worker. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.
+Nested scopes, settings for a stage in the factory file and a version for each worker. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.
