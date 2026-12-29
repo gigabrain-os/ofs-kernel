@@ -18,10 +18,10 @@ test at review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:12:7
   
   1 !== 0
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:22:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:22:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:12:1 {
+      at async file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:12:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: 1,

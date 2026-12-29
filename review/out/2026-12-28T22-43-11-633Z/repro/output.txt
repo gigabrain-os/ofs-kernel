@@ -48,10 +48,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:8:
           text: 'first',
           visit: 1
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:34:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:34:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:8:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:8:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: { effect: '86a03e9d-9d7b-49ac-bf85-b69becff265b.3', answers: { review: [Object] }, results: { draft: [Object] } },
@@ -72,10 +72,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:8:7
   -   reopen: 'opened'
     }
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:30:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:30:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:8:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:8:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: { code: 'accepted', reopen: 'refused: answer: gate review does not declare that word' },
@@ -102,10 +102,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:8:7
       ]
     ]
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:27:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:27:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:8:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:8:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: [ [ 'completed', 'unbound' ], [ 'cancelled', 'unbound' ] ],
@@ -117,14 +117,14 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:8:7
 test at review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:9
 ✖ an empty x-ref is refused as invalid or unsupported (107.435583ms)
   AssertionError [ERR_ASSERTION]: TypeError: Cannot convert undefined or null to object
-      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:17:14)
+      at Object.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:17:14)
       at expectedException (node:assert:578:17)
       at expectsError (node:assert:703:21)
       at strict.rejects (node:assert:769:3)
-      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:16:5)
+      at async TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:16:5)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:3 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:3 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: false,
@@ -136,14 +136,14 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:
 test at review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:9
 ✖ an unresolved alias is refused as invalid or unsupported (10.98425ms)
   AssertionError [ERR_ASSERTION]: ReferenceError: Unresolved alias (the anchor must be set before the alias): nope
-      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:17:14)
+      at Object.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:17:14)
       at expectedException (node:assert:578:17)
       at expectsError (node:assert:703:21)
       at strict.rejects (node:assert:769:3)
-      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:16:5)
+      at async TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:16:5)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:3 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:3 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: false,
@@ -162,10 +162,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:11:7
   -   'journal.db-wal'
     ]
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:23:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:23:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:11:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:11:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: [ 'journal.db' ],
@@ -180,10 +180,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:8:7
   
   0 !== 1
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:27:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:27:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:8:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:8:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: 0,
@@ -200,10 +200,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:1
   + 'failed'
   - 'waiting'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:25:12)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:25:12)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:3 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:3 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: 'failed',
@@ -220,10 +220,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:1
   + 'failed'
   - 'waiting'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:25:12)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:25:12)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:3 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:3 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: 'failed',
@@ -240,10 +240,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:8:7
   + 'still open'
   - 'closed'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:23:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:23:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:8:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:8:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: 'still open',
@@ -255,10 +255,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:8:7
 test at review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:9:7
 ✖ a symlinked factory root is unsupported with or without a trailing slash (124.568167ms)
   AssertionError [ERR_ASSERTION]: Missing expected rejection.
-      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:13:3)
+      at async TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:13:3)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:9:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:9:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: undefined,
@@ -274,10 +274,10 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:11:7
   + 'ERR_PARSE_ARGS_UNKNOWN_OPTION'
   - 'invalid'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:17:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:17:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:11:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:11:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: 'ERR_PARSE_ARGS_UNKNOWN_OPTION',
@@ -298,12 +298,12 @@ test at review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:11:7
   -   1604
     ]
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:16:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:16:10)
       at Test.runInAsyncScope (node:async_hooks:227:14)
       at Test.run (node:internal/test_runner/test:1397:25)
       at Test.start (node:internal/test_runner/test:1257:17)
       at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:11:1 {
+      at async file://<project>/review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:11:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: [ 724, 1605 ],

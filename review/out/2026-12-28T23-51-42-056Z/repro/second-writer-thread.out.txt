@@ -20,11 +20,11 @@ test at second-writer-thread.test.mjs:22:7
   + ]
   - 'conflict'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs:35:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs:35:10)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs:22:1 {
+      at async file://<project>/review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs:22:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: [ '5feedab1-4969-4bf0-b182-44fa7a79a8e9.1' ],

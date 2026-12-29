@@ -21,10 +21,10 @@ test at review/out/2026-12-29T00-30-41-456Z/repro/relative-home.test.mjs:12:7
     'worker: a workspace call returns {dir} with an absolute path\n' +
     'next: Start a new task once the cause is fixed; a failed task is final.\n'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/relative-home.test.mjs:18:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-29T00-30-41-456Z/repro/relative-home.test.mjs:18:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/relative-home.test.mjs:12:1 {
+      at async file://<project>/review/out/2026-12-29T00-30-41-456Z/repro/relative-home.test.mjs:12:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: '   1 started       request="const a = 1"\n   2 requested     stage="start" visit=0 kind="workspace"\n   3 failed        stage="start" visit=0 kind="workspace" worker: a workspace call returns {dir} with an absolute path\ntask cd2aeced-d25b-40ed-b49c-8662554f2025 is failed\nworker: a workspace call returns {dir} with an absolute path\nnext: Start a new task once the cause is fixed; a failed task is final.\n',

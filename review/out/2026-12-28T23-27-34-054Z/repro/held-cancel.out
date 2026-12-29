@@ -23,10 +23,10 @@ test at review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:8:7
   + }
   - undefined
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:26:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:26:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:8:1 {
+      at async file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:8:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: { code: 'unbound', message: 'turn is pinned at version 1, this host binds 2', next: 'Open the home with the pinned version to continue the task, or cancel it.' },
@@ -47,10 +47,10 @@ test at review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:29:7
   + }
   - undefined
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:49:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:49:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:29:1 {
+      at async file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs:29:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: { code: 'unbound', message: 'turn is pinned at version 1, this host binds 2', next: 'Open the home with the pinned version to continue the task, or cancel it.' },

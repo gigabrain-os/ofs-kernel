@@ -19,10 +19,10 @@ test at review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:22:7
   + 'opened'
   - 'conflict'
   
-      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:27:10)
+      at TestContext.<anonymous> (file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:27:10)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:22:1 {
+      at async file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:22:1 {
     generatedMessage: false,
     code: 'ERR_ASSERTION',
     actual: 'opened',

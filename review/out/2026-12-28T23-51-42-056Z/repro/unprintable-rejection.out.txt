@@ -13,9 +13,9 @@
 test at unprintable-rejection.test.mjs:8:7
 ✖ a turn that rejects with a bare object fails its task and leaves the host open (71.763041ms)
   Error: the host stopped: effect 47ee5797-6314-43e9-b4b9-387e9e23fcab.1 of task 47ee5797-6314-43e9-b4b9-387e9e23fcab did not complete (Cannot convert object to primitive value)
-      at fault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/engine/reduce.mjs:12:31)
-      at #stop (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/runtime.mjs:259:21)
-      at #perform (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/runtime.mjs:248:17) {
+      at fault (file://<project>/executor/src/engine/reduce.mjs:12:31)
+      at #stop (file://<project>/executor/src/host/runtime.mjs:259:21)
+      at #perform (file://<project>/executor/src/host/runtime.mjs:248:17) {
     code: 'uncertain',
     next: 'Make the home writable, open it again and send the command again with its key. A pending call is made again under the same effect ID.'
   }

@@ -16,14 +16,14 @@ test at review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:10:7
   
   'the host stopped: the journal did not take a command for task a36a51cd-dd6f-4a7d-a5cd-a1b2fe9e8d74 (cannot rollback - no transaction is active)'
   
-      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:23:12)
+      at Object.<anonymous> (file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:23:12)
       at expectedException (node:assert:578:17)
       at expectsError (node:assert:703:21)
       at strict.rejects (node:assert:769:3)
-      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:22:3)
+      at async TestContext.<anonymous> (file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:22:3)
       at async Test.run (node:internal/test_runner/test:1404:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
-      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:10:1 {
+      at async file://<project>/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:10:1 {
     generatedMessage: true,
     code: 'ERR_ASSERTION',
     actual: 'the host stopped: the journal did not take a command for task a36a51cd-dd6f-4a7d-a5cd-a1b2fe9e8d74 (cannot rollback - no transaction is active)',

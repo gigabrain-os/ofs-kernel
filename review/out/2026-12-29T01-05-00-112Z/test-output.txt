@@ -7,7 +7,7 @@
 ✔ control characters in factory text print as visible codes (157.270875ms)
 ✔ a home that cannot be created is refused with its cause and what to do (85.599042ms)
 ✔ the example launcher keeps everything in the home --home names (159.088958ms)
-launcher: removed workspace /Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T01-05-00-112Z/tmp/ofs-test-x8IzA6/named/work/ef33d7a2-4ad2-47d4-8934-1508dfbabd94
+launcher: removed workspace <project>/review/out/2026-12-29T01-05-00-112Z/tmp/ofs-test-x8IzA6/named/work/ef33d7a2-4ad2-47d4-8934-1508dfbabd94
 ✔ the example launcher takes a relative --home, command after command (246.66675ms)
 ✔ tabs and line breaks in output print as they are; a lone carriage return prints as a code (248.083834ms)
 ✔ a crash at any commit or dispatch boundary loses nothing and repeats no work (1891.919625ms)
