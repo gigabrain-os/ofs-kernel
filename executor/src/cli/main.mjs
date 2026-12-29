@@ -74,10 +74,7 @@ async function start({ api, flags, args, wired }) {
   if (!wired) {
     const next =
       "Run start through the operator's launcher, which wires turn, checks and workspace.";
-    throw Object.assign(new Error("this terminal has no trusted functions"), {
-      code: "unbound",
-      next,
-    });
+    throw Object.assign(new Error(OBSERVER), { code: "unbound", next });
   }
   const command = { kind: "start", key: keyOf(flags, "start"), dir: resolve(dir), by: flags.by };
   const { id } = await api.send({ ...command, request: words.join(" ") });
@@ -91,7 +88,7 @@ async function read({ api, flags, args }) {
 
 /** @param {CliContext} context */
 async function watch({ api, flags, args }) {
-  print(flags, await follow(api, taskOf(args), numberOf(flags.after), flags));
+  print(flags, await follow(api, taskOf(args), Number(flags.after ?? 0), flags));
 }
 
 /** @param {CliContext} context */
@@ -148,7 +145,7 @@ async function cancel({ api, human, flags, args }) {
 
 /** @param {CliContext} context */
 async function feed({ api, flags }) {
-  const events = api.watch(null, numberOf(flags.after));
+  const events = api.watch(null, Number(flags.after ?? 0));
   for (;;) {
     const item = await (flags.follow ? events.next() : Promise.race([events.next(), idle()]));
     if (item.done) break;
@@ -271,11 +268,6 @@ function usage(message) {
 function taskOf(args) {
   if (args[0] === undefined) throw usage("name a task");
   return args[0];
-}
-
-/** @param {string | undefined} text @returns {number} */
-function numberOf(text) {
-  return text === undefined ? 0 : Number(text);
 }
 
 // A key that makes this invocation one command; pass --key to make a retry idempotent.
