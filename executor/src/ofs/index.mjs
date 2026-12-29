@@ -20,7 +20,7 @@ export async function compile(given) {
   }
   const validate = await validator();
   validate("factory", declared, "factory.yaml");
-  const factory = supportedFactory(declared);
+  const factory = supportedFactory(/** @type {DeclaredFactory} */ (declared));
   const workers = compileWorkers(await readWorkers(dir), factory.workerDefaults.model, validate);
   const { blueprint } = factory;
   const foremen = Object.keys(workers.roles).filter((name) => workers.roles[name] === "foreman");
@@ -31,19 +31,16 @@ export async function compile(given) {
   if (blueprint.worker !== foremen[0]) {
     throw refuse("invalid", "the root scope is staffed by the foreman", `${BLUEPRINT}.worker`);
   }
-  /** @type {Record<string, Stage>} */
-  const stages = {};
-  for (const [name, stage] of Object.entries(blueprint.stages)) {
+  const { stages } = blueprint;
+  for (const [name, stage] of Object.entries(stages)) {
     const path = `${BLUEPRINT}.stages.${name}`;
     if (!Object.hasOwn(workers.bindings, stage.worker)) {
       throw refuse("invalid", `worker ${stage.worker} has no workers/ directory`, `${path}.worker`);
     }
-    stages[name] = compileStage(
-      stage,
-      edgesOf(stage.to, [...Object.keys(blueprint.stages), END], path),
-    );
+    requireTargets(stage.to, [...Object.keys(stages), END], path);
   }
-  const start = edgesOf(blueprint.start.to, Object.keys(blueprint.stages), `${BLUEPRINT}.start`);
+  const { start } = blueprint;
+  requireTargets(start, Object.keys(stages), `${BLUEPRINT}.start`);
   if (!reachesEnd(start, stages)) {
     throw refuse("invalid", "end is reachable from start", `${BLUEPRINT}.start.to`);
   }
@@ -69,26 +66,13 @@ function compileWorkers(files, defaultModel, validate) {
   return { bindings, roles };
 }
 
-/** @param {StageFile} stage @param {Edge[]} to @returns {Stage} */
-function compileStage(stage, to) {
-  const gates = Object.entries(stage.gates).map(([name, { prompt, when, outputs }]) => {
-    return { name, prompt, when, outputs };
-  });
-  return { ...stage, gates, to };
-}
-
-/** @param {EdgesFile} declared @param {string[]} targets @param {string} path @returns {Edge[]} */
-function edgesOf(declared, targets, path) {
-  const edges =
-    typeof declared === "string"
-      ? [{ stage: declared, when: null }]
-      : declared.map(({ stage, when }) => ({ stage, when }));
+/** @param {Edge[]} edges @param {string[]} targets @param {string} path */
+function requireTargets(edges, targets, path) {
   const stray = edges.find((edge) => !targets.includes(edge.stage));
   if (stray !== undefined) {
     const message = `${stray.stage} is no target here; the targets are ${targets.join(", ")}`;
     throw refuse("invalid", message, `${path}.to`);
   }
-  return edges;
 }
 
 /** @param {Edge[]} start @param {Record<string, Stage>} stages @returns {boolean} */

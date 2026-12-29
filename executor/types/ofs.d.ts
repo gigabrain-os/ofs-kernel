@@ -10,23 +10,30 @@ type SchemaCheck = import("ajv").ValidateFunction;
 
 type SchemaValidator = (name: SchemaName, value: Mapping, label: string) => void;
 
-/** The part of factory.yaml this profile supports, read field by field. */
-type FactoryFile = {
+/** What the factory schema guarantees of the fields this profile reads. The fields the profile refuses are left out. */
+type DeclaredFactory = {
   repositories: Repository[];
   workerDefaults: { model: string };
-  blueprint: { worker: string; start: { to: EdgesFile }; stages: Record<string, StageFile> };
+  blueprint?: { worker: string; start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
 };
 
 type EdgesFile = string | { stage: string; when: string }[];
 
-type GateFile = { prompt: string; when: string | null; outputs: string };
+type DeclaredGate = { prompt: string; when?: string; outputs: string };
 
-type StageFile = {
-  worker: string;
-  prompt: string;
-  inputs: string | null;
-  outputs: string | null;
-  check: string | null;
-  gates: Record<string, GateFile>;
+type DeclaredStage = {
+  worker?: string;
+  prompt?: string | { file: string };
+  inputs?: string;
+  outputs?: string;
+  gates?: Record<string, DeclaredGate>;
   to: EdgesFile;
+  "x-ref"?: unknown;
+};
+
+/** The part of factory.yaml this profile supports, as the plan holds it. */
+type FactoryFile = {
+  repositories: Repository[];
+  workerDefaults: { model: string };
+  blueprint: { worker: string; start: Edge[]; stages: Record<string, Stage> };
 };

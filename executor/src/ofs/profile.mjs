@@ -11,29 +11,31 @@ const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
 // stage or gate under such a name would lose its declared place.
 const DISPLACED_NAME = /^(?:0|[1-9]\d*|__proto__)$/;
 
-// Read the supported part of a schema-valid factory.yaml; anything beside it is refused.
-/** @param {Mapping} factory @returns {FactoryFile} */
+// Read the supported part of a factory.yaml; anything beside it is refused. The schema has
+// checked the type of every field read here, so only what the profile adds is checked.
+/** @param {DeclaredFactory} factory @returns {FactoryFile} */
 export function supportedFactory(factory) {
   only(factory, FACTORY_FIELDS, FACTORY);
-  if (factory.blueprint === undefined) {
+  const { repositories, workerDefaults, blueprint } = factory;
+  if (blueprint === undefined) {
     throw refuse("unsupported", "a factory without a blueprint is outside the profile", FACTORY);
   }
-  const repositories = listAt(factory.repositories, `${FACTORY}.repositories`).map(
-    (entry, index) => {
-      const path = `${FACTORY}.repositories.${index}`;
-      const repository = mappingAt(entry, path);
-      only(repository, ["owner", "name"], path);
-      return { owner: textAt(repository.owner, path), name: textAt(repository.name, path) };
-    },
-  );
-  const defaults = mappingAt(factory.workerDefaults, `${FACTORY}.workerDefaults`);
-  only(defaults, ["model"], `${FACTORY}.workerDefaults`);
-  const model = textAt(defaults.model, `${FACTORY}.workerDefaults.model`);
-  return {
-    repositories,
-    workerDefaults: { model },
-    blueprint: supportedBlueprint(factory.blueprint),
-  };
+  for (const [index, repository] of repositories.entries()) {
+    only(repository, ["owner", "name"], `${FACTORY}.repositories.${index}`);
+  }
+  only(workerDefaults, ["model"], `${FACTORY}.workerDefaults`);
+  const path = `${FACTORY}.blueprint`;
+  only(blueprint, ["worker", "start", "stages"], path);
+  only(blueprint.start, ["to"], `${path}.start`);
+  /** @type {Record<string, Stage>} */
+  const stages = {};
+  for (const [name, stage] of Object.entries(blueprint.stages)) {
+    supportedName(name, `${path}.stages.${name}`);
+    stages[name] = supportedStage(stage, `${path}.stages.${name}`);
+  }
+  const start = supportedEdges(blueprint.start.to, `${path}.start.to`);
+  const worker = localWorker(blueprint.worker, `${path}.worker`);
+  return { repositories, workerDefaults, blueprint: { worker, start, stages } };
 }
 
 /** @param {Mapping} frontmatter @param {string} label */
@@ -41,47 +43,26 @@ export function supportedWorker(frontmatter, label) {
   only(frontmatter, WORKER_FIELDS, label);
 }
 
-/** @param {unknown} declared @returns {FactoryFile["blueprint"]} */
-function supportedBlueprint(declared) {
-  const path = `${FACTORY}.blueprint`;
-  const blueprint = mappingAt(declared, path);
-  only(blueprint, ["worker", "start", "stages"], path);
-  const start = mappingAt(blueprint.start, `${path}.start`);
-  only(start, ["to"], `${path}.start`);
-  /** @type {Record<string, StageFile>} */
-  const stages = {};
-  for (const [name, stage] of Object.entries(mappingAt(blueprint.stages, `${path}.stages`))) {
-    supportedName(name, `${path}.stages.${name}`);
-    stages[name] = supportedStage(
-      mappingAt(stage, `${path}.stages.${name}`),
-      `${path}.stages.${name}`,
-    );
-  }
-  const to = supportedEdges(start.to, `${path}.start.to`);
-  return { worker: localWorker(blueprint.worker, `${path}.worker`), start: { to }, stages };
-}
-
-/** @param {Mapping} stage @param {string} path @returns {StageFile} */
+/** @param {DeclaredStage} stage @param {string} path @returns {Stage} */
 function supportedStage(stage, path) {
   only(stage, STAGE_FIELDS, path);
-  if (typeof stage.prompt !== "string") {
+  const { prompt, worker, inputs = null, outputs = null } = stage;
+  if (typeof prompt !== "string") {
     throw refuse("unsupported", "a leaf prompt is inline text", `${path}.prompt`);
   }
   const to = supportedEdges(stage.to, `${path}.to`);
-  /** @type {Record<string, GateFile>} */
-  const gates = {};
-  const declared = stage.gates === undefined ? {} : mappingAt(stage.gates, `${path}.gates`);
-  for (const [name, gate] of Object.entries(declared)) {
-    const at = `${path}.gates.${name}`;
-    supportedName(name, at);
-    gates[name] = supportedGate(mappingAt(gate, at), at, Array.isArray(to));
-  }
+  const gates = Object.entries(stage.gates ?? {}).map(([name, gate]) => {
+    supportedName(name, `${path}.gates.${name}`);
+    return supportedGate(name, gate, `${path}.gates.${name}`, typeof stage.to !== "string");
+  });
+  if (worker === undefined) throw refuse("invalid", "text belongs here", `${path}.worker`);
+  const check = supportedCheck(stage["x-ref"], `${path}.x-ref`);
   return {
-    worker: localWorker(stage.worker, `${path}.worker`),
-    prompt: stage.prompt,
-    inputs: optionalTextAt(stage.inputs, `${path}.inputs`),
-    outputs: optionalTextAt(stage.outputs, `${path}.outputs`),
-    check: supportedCheck(stage["x-ref"], `${path}.x-ref`),
+    worker: localWorker(worker, `${path}.worker`),
+    prompt,
+    inputs,
+    outputs,
+    check,
     gates,
     to,
   };
@@ -91,18 +72,17 @@ function supportedStage(stage, path) {
 /** @param {unknown} reference @param {string} path @returns {string | null} */
 function supportedCheck(reference, path) {
   if (reference === undefined) return null;
-  const check =
-    isMapping(reference) && Object.keys(reference).join() === "check" ? reference.check : null;
-  if (typeof check !== "string" || check.trim() === "") {
+  const { check, ...rest } = /** @type {Mapping} */ (Object(reference));
+  if (typeof check !== "string" || check.trim() === "" || Object.keys(rest).length > 0) {
     throw refuse("unsupported", "x-ref names one host check as {check: NAME}", path);
   }
   return check;
 }
 
-/** @param {Mapping} gate @param {string} path @param {boolean} conditional @returns {GateFile} */
-function supportedGate(gate, path, conditional) {
+/** @param {string} name @param {DeclaredGate} gate @param {string} path @param {boolean} conditional @returns {Gate} */
+function supportedGate(name, gate, path, conditional) {
   only(gate, ["prompt", "when", "outputs"], path);
-  const outputs = textAt(gate.outputs, `${path}.outputs`);
+  const { prompt, when = null, outputs } = gate;
   const words = outputs.split(" | ");
   if (!GATE_WORDS.test(outputs) || new Set(words).size !== words.length) {
     const form = "gate outputs are distinct lowercase words joined by ' | '";
@@ -112,25 +92,22 @@ function supportedGate(gate, path, conditional) {
     const reason = "several gate words need an ordered list of conditions on the stage";
     throw refuse("unsupported", reason, `${path}.outputs`);
   }
-  const when = optionalTextAt(gate.when, `${path}.when`);
-  return { prompt: textAt(gate.prompt, `${path}.prompt`), when, outputs };
+  return { name, prompt, when, outputs };
 }
 
-/** @param {unknown} edges @param {string} path @returns {EdgesFile} */
+// An edge list as the plan holds it; one unconditional target is a list of one edge.
+/** @param {EdgesFile} edges @param {string} path @returns {Edge[]} */
 function supportedEdges(edges, path) {
-  if (typeof edges === "string") return edges;
-  return listAt(edges, path).map((entry, index) => {
-    const edge = mappingAt(entry, `${path}.${index}`);
+  if (typeof edges === "string") return [{ stage: edges, when: null }];
+  return edges.map((edge, index) => {
     only(edge, ["stage", "when"], `${path}.${index}`);
-    const stage = textAt(edge.stage, `${path}.${index}.stage`);
-    return { stage, when: textAt(edge.when, `${path}.${index}.when`) };
+    return { stage: edge.stage, when: edge.when };
   });
 }
 
 // A worker is named by its directory under workers/; a shared reference is warp/ROSTER/NAME@VERSION.
-/** @param {unknown} value @param {string} path @returns {string} */
-function localWorker(value, path) {
-  const worker = textAt(value, path);
+/** @param {string} worker @param {string} path @returns {string} */
+function localWorker(worker, path) {
   if (worker.startsWith("warp/")) {
     throw refuse("unsupported", "a shared worker reference is outside the profile", path);
   }
@@ -153,32 +130,4 @@ function supportedName(name, path) {
     const message = "a whole number or __proto__ as a name is outside the profile";
     throw refuse("unsupported", message, path);
   }
-}
-
-/** @param {unknown} value @returns {value is Mapping} */
-function isMapping(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** @param {unknown} value @param {string} path @returns {Mapping} */
-function mappingAt(value, path) {
-  if (!isMapping(value)) throw refuse("invalid", "a mapping belongs here", path);
-  return value;
-}
-
-/** @param {unknown} value @param {string} path @returns {unknown[]} */
-function listAt(value, path) {
-  if (!Array.isArray(value)) throw refuse("invalid", "a list belongs here", path);
-  return value;
-}
-
-/** @param {unknown} value @param {string} path @returns {string} */
-function textAt(value, path) {
-  if (typeof value !== "string") throw refuse("invalid", "text belongs here", path);
-  return value;
-}
-
-/** @param {unknown} value @param {string} path @returns {string | null} */
-function optionalTextAt(value, path) {
-  return value === undefined ? null : textAt(value, path);
 }
