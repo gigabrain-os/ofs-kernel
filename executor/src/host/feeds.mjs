@@ -55,18 +55,18 @@ export class Feeds {
     }
   }
 
-  /** @param {TaskEvent[]} events */
-  publish(events) {
+  // Queue what just happened for the watchers it concerns. Progress has no seq and stays out of
+  // the home feed.
+  /** @param {FeedItem[]} items */
+  publish(items) {
     for (const subscriber of this.#subscribers) {
-      const mine = events.filter((event) => subscriber.id === null || subscriber.id === event.id);
-      if (mine.length > 0) deliver(subscriber, mine);
-    }
-  }
-
-  /** @param {ProgressItem} item */
-  progress(item) {
-    for (const subscriber of this.#subscribers) {
-      if (subscriber.id === item.id) deliver(subscriber, [item]);
+      const mine = items.filter(
+        (item) => subscriber.id === item.id || (subscriber.id === null && "seq" in item),
+      );
+      if (mine.length === 0) continue;
+      subscriber.items.push(...structuredClone(mine));
+      subscriber.wake?.();
+      subscriber.wake = null;
     }
   }
 
@@ -156,11 +156,4 @@ export class Feeds {
 /** @param {Subscriber} subscriber @param {TaskEvent} event @returns {number} */
 function position(subscriber, event) {
   return subscriber.id === null ? event.pos : event.seq;
-}
-
-/** @param {Subscriber} subscriber @param {FeedItem[]} items */
-function deliver(subscriber, items) {
-  subscriber.items.push(...structuredClone(items));
-  subscriber.wake?.();
-  subscriber.wake = null;
 }

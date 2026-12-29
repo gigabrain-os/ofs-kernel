@@ -276,7 +276,7 @@ export class Runtime {
     /** @type {Report} */
     const report = (data) => {
       const item = { ...data, effect, stage, visit };
-      this.#feeds.progress({ id: task.id, type: "progress", data: item });
+      this.#feeds.publish([{ id: task.id, type: "progress", data: item }]);
     };
     const began = performance.now();
     const settled = await call(fn, input, {
