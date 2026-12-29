@@ -8,6 +8,7 @@ import { FACTORIES, factory, scratch } from "./support.mjs";
 
 const LAUNCHER = join(import.meta.dirname, "launcher.mjs");
 const BARE = join(import.meta.dirname, "../src/cli/main.mjs");
+const ALMANAC = join(import.meta.dirname, "../../packet/fixtures/almanac");
 
 /** @param {string} home @param {string} script @param {string[]} args @returns {Promise<{ code: number, out: string, err: string }>} */
 function ofs(home, script, args) {
@@ -241,4 +242,50 @@ await test("tabs and line breaks in output print as they are; a lone carriage re
   const id = /task (\S+) is waiting/.exec(started.out)?.[1] ?? "";
   const kept = await ofs(join(root, "home"), join(example, "launch.mjs"), ["answer", id, "keep"]);
   assert.match(kept.out, /\noutput: function f\(\) \{\n\treturn 1;\n\}\\x0dhidden\n/);
+});
+
+await test("the client runs a factory with nested scopes from start to completed", async (t) => {
+  const home = join(await scratch(t), "home");
+
+  const started = await ofs(home, LAUNCHER, ["start", ALMANAC, "read", "the", "gauge"]);
+  assert.equal(started.code, 0, started.err);
+  assert.match(started.out, /^ {3}4 entered {7}stage="measure" visit=1 worker="collector"$/m);
+  assert.match(
+    started.out,
+    /^ {2}14 requested {5}stage="start" visit=3 kind="judge" worker="arbiter"$/m,
+  );
+  assert.match(started.out, /^ {2}22 entered {7}stage="stamp" visit=5 worker="clerk"$/m);
+  assert.match(started.out, /^ {2}26 exited {8}stage="seal" visit=6$/m);
+  assert.match(
+    started.out,
+    /^ {2}29 gate\.opened {3}stage="settle" visit=7 name="keeper" prompt="Keep this figure\?" outputs="keep \| redo"$/m,
+  );
+  const id = /task (\S+) is waiting at settle/.exec(started.out)?.[1] ?? "";
+  assert.ok(id, started.out);
+  assert.match(
+    started.out,
+    new RegExp(
+      `is waiting at settle\ngate keeper: Keep this figure\\?\nanswer with one of: keep \\| redo\n  ofs answer ${id} WORD --gate ${id}\\.v7\\.g0`,
+    ),
+  );
+
+  const seen = jsonLines((await ofs(home, LAUNCHER, ["watch", id, "--json"])).out);
+  const measure = seen.find((line) => line.type === "entered" && line.data?.stage === "measure");
+  const stamp = seen.find((line) => line.type === "entered" && line.data?.stage === "stamp");
+  const sealExit = seen.find((line) => line.type === "exited" && line.data?.stage === "seal");
+  const gate = seen.find((line) => line.type === "gate.opened");
+  assert.equal(measure?.data?.scope, "gather");
+  assert.equal(stamp?.data?.scope, "seal");
+  assert.equal(sealExit?.data?.scope, "settle");
+  assert.deepEqual(
+    [gate?.data?.stage, gate?.data?.visit, gate?.data?.name, gate?.data?.scope],
+    ["settle", 7, "keeper", undefined],
+  );
+
+  const answered = await ofs(home, LAUNCHER, ["answer", id, "keep", "--gate", `${id}.v7.g0`]);
+  assert.equal(answered.code, 0, answered.err);
+  assert.match(answered.out, /entered {7}stage="proof" visit=9 worker="clerk"$/m);
+  assert.match(answered.out, /exited {8}stage="issue" visit=10$/m);
+  assert.match(answered.out, /^ {2}47 completed {5}output="proof 9"$/m);
+  assert.match(answered.out, /is completed at issue\noutput: proof 9\n$/);
 });

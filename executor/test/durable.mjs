@@ -27,7 +27,8 @@ export function durable(store, observe) {
   return {
     turn: once((x) => {
       if (x.kind === "work") return { text: `${x.stage} ${x.visit}` };
-      return { yes: x.prompt.endsWith(`${x.answers.review?.text}.`) };
+      const said = Object.values(x.answers).map((answer) => answer.text);
+      return { yes: said.length === 0 || said.some((word) => x.prompt.endsWith(` ${word}.`)) };
     }),
     checks: { sound: once(() => ({ ok: true })) },
     workspace: once(() => ({ dir: join(store, "space") })),

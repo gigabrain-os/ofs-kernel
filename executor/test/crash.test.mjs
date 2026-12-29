@@ -195,6 +195,45 @@ ${lines.join("\n")}
 `;
 }
 
+const NESTED = `${HEAD}repositories: []
+blueprint:
+  worker: lead
+  start: {to: outer}
+  stages:
+    outer:
+      worker: planner
+      start:
+        to:
+          - {stage: inner, when: The plan is ready.}
+      stages:
+        inner:
+          worker: maker
+          start: {to: core}
+          stages:
+            core:
+              worker: maker
+              prompt: Do the core.
+              x-ref: {check: sound}
+              to: end
+          to: end
+      gates:
+        review: {prompt: Good?, outputs: go | redo}
+      to:
+        - {stage: outer, when: The reviewer answered redo.}
+        - {stage: finish, when: The reviewer answered go.}
+    finish:
+      worker: lead
+      prompt: Finish.
+      to: end
+`;
+
+await test("a crash inside nested scopes loses nothing and repeats no work", LIMIT, async (t) => {
+  const planner = "---\ndescription: Plans.\n---\nPlan it.\n";
+  const dir = await factory(await scratch(t), NESTED, { planner });
+  const points = await crashEverywhere(t, dir, { words: [], stage: null, again: "inner" });
+  t.diagnostic(`${points} crash points`);
+});
+
 await test(
   "generated runs survive a crash at every commit and dispatch boundary",
   LIMIT,
