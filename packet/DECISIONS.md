@@ -61,13 +61,17 @@ These add no operation, callback or command. Each fixes one reading of the exist
 - **Deviations, on purpose** Shared components (extends on workers and blueprints, with params, staffing and gate overrides) are not implemented: a blueprint is shared by copying its folder. Nested scopes are held back. A gate accepts declared words, not prose. A factory needs a blueprint.
 - **Rule** Follow the specification unless there is a strong reason to diverge, and record each divergence here.
 
-## 10 · A commit reaches the storage
+## 10 · A commit asks for the full flush, and open reads less
 
-- **Problem** The first rule is commit before effect. On macOS an ordinary flush reaches the drive's cache, not the storage, so a power cut could lose commits whose effects were already dispatched, and could damage the file.
-- **Decided** A commit is not reported, and no effect is dispatched, before its bytes are on the storage. On macOS the journal asks for the full flush. Other systems are unchanged.
-- **Cost** About 0.3 seconds a task on macOS, measured. Accepted: it is invisible beside the time of a turn.
-- **Open at a home** reads the last event of each task, not every event. A journal in which the terminal event of a task is not its last event, other than annotated events after it, is refused as one that does not replay.
-- **Test** What can be tested without cutting power: that the journal opens with the full flush requested on macOS, and that a journal with an event after a terminal event is refused at open.
+These add no operation, callback, command, field or event.
+
+- **Problem** The first rule is commit before effect. SQLite's ordinary flush on macOS reaches the drive's cache and not the storage, so a power cut could lose a commit whose effect was already dispatched. Separately, open read every event of the home to find the unfinished tasks, which grows with history.
+- **Flush** Every connection that writes the journal runs `PRAGMA synchronous = FULL; PRAGMA fullfsync = ON` before its first transaction, when it creates the journal and when it opens one. There is no test for the system in the host: SQLite applies fullfsync where the system has it and ignores it elsewhere. If either statement fails, open fails like any other fault of the journal file. The host acknowledges a commit and dispatches what depends on it only after SQLite's commit has returned. What the system and the drive then do is outside the executor.
+- **Open** A task has ended exactly when its last event that is not annotated is completed, cancelled or failed. Open decides which tasks are unfinished from that one event of each task and need not read the other events of an ended task. Unfinished tasks are replayed and checked at open as before; an ended task is replayed and checked when it is read, as before. An empty home and a home with no ended task open as before.
+- **A damaged journal** in which an event other than annotated follows a terminal event is therefore handled by the existing rule and needs no new one: the task counts as unfinished, is replayed at open, and open fails with unsupported for the whole home, naming the task and the event that does not replay, before any function is called. Where a later terminal event hides the fault, the task is refused when it is read. Nothing is repaired and nothing is written.
+- **Compatibility** The journal stays format 1. No stored record changes, and every journal that opened before opens now.
+- **Tests** In the journal's own test, on the connection the journal writes with: fullfsync and synchronous have the values above after creating a journal and after reopening it. With otherwise valid journals, contiguous in seq and rising in pos: for each of completed, cancelled and failed, one more event that is not annotated makes open fail with unsupported while another task waits at a gate, and no function is called; the same journal with only annotated events after the end opens, and the remarks are on the feed.
+- **Measured, for information** With the full flush a raw commit on the test machine took about 14 ms instead of 0.12 ms, which is about 0.3 seconds over the 19 commits of a typical task. `kernel-analysis/` in the platform workspace holds the workload.
 
 ## Held back
 
