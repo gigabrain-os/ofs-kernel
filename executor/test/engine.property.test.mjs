@@ -445,7 +445,34 @@ function foldRecords(plan, records) {
   return step;
 }
 
+// The input a script draws at one place of a run: what settles the task, or what disturbs it.
+/** @param {Plan} plan @param {Step} step @param {Script} script @param {number} index @param {EngineInput | null} last @returns {EngineInput} */
+function drawn(plan, step, script, index, last) {
+  const choice = /** @type {Choice} */ (script.choices[index]);
+  if (index === script.failAt && step.request !== null) {
+    const error = { code: /** @type {const} */ ("timeout"), message: "m", next: "n" };
+    return { type: "failed", data: { effect: step.request.effect, error } };
+  }
+  if (index === script.cancelAt) return { type: "cancelled", data: { by: "user:ana" } };
+  if (choice.move === "settle") return settling(plan, step, choice, script.judge);
+  return disturbing(step, choice, last);
+}
+
+// The same run without the checker: the inputs the packet takes, and the records they left.
 /** @param {Plan} plan @param {Script} script @returns {{ step: Step, records: EngineRecord[] }} */
+function play(plan, script) {
+  let step = reduce(plan, null, started(null));
+  const records = [...step.records];
+  for (const index of script.choices.keys()) {
+    const input = drawn(plan, step, script, index, null);
+    if (refusalOf(step, input) !== null) continue;
+    step = reduce(plan, step.state, input);
+    records.push(...step.records);
+  }
+  return { step, records };
+}
+
+/** @param {Plan} plan @param {Script} script @returns {Step} */
 function run(plan, script) {
   const walk = new Walk(plan);
   const first = started(null);
@@ -455,15 +482,8 @@ function run(plan, script) {
   walk.take(first, null, step);
   invariants(step, walk);
   const records = [...step.records];
-  for (const [index, choice] of script.choices.entries()) {
-    /** @type {EngineInput} */
-    let input = disturbing(step, choice, taken.at(-1) ?? null);
-    if (choice.move === "settle") input = settling(plan, step, choice, script.judge);
-    if (index === script.cancelAt) input = { type: "cancelled", data: { by: "user:ana" } };
-    if (index === script.failAt && step.request !== null) {
-      const error = { code: /** @type {const} */ ("timeout"), message: "m", next: "n" };
-      input = { type: "failed", data: { effect: step.request.effect, error } };
-    }
+  for (const index of script.choices.keys()) {
+    const input = drawn(plan, step, script, index, taken.at(-1) ?? null);
     const before = persisted(step.state);
     const refusal = refusalOf(step, input);
     if (refusal !== null) {
@@ -493,7 +513,7 @@ function run(plan, script) {
   assert.deepEqual([replayed.state, replayed.request], [state, request], "inputs replay");
   const reread = foldRecords(plan, records);
   assert.deepEqual([reread.state, reread.request], [state, request], "records replay");
-  return { step, records };
+  return step;
 }
 
 await test("the reducer keeps its properties over generated plans and input sequences", async () => {
@@ -501,7 +521,7 @@ await test("the reducer keeps its properties over generated plans and input sequ
   const ends = {};
   await fc.assert(
     fc.property(planArb, scriptArb, (plan, script) => {
-      const { state } = run(plan, script).step;
+      const { state } = run(plan, script);
       const end = state.status === "failed" ? `failed:${state.error?.code}` : state.status;
       ends[end] = (ends[end] ?? 0) + 1;
     }),
@@ -517,7 +537,7 @@ await test("a journal replayed without its annotated events ends in the same tas
   let afterEnd = 0;
   await fc.assert(
     fc.property(planArb, scriptArb, (plan, script) => {
-      const { step, records } = run(plan, script);
+      const { step, records } = play(plan, script);
       const bare = records.filter((record) => record.type !== "annotated");
       remarks += records.length - bare.length;
       const end = records.findIndex((record) => FINAL.includes(record.type));
@@ -533,7 +553,7 @@ await test("a journal replayed without its annotated events ends in the same tas
 await test("a task that continues another begins from its latest results, at visit 0, in its sessions", async () => {
   await fc.assert(
     fc.property(planArb, scriptArb, planArb, fc.nat(NAMES.length), (plan, script, next, pick) => {
-      const earlier = run(plan, script).step.state;
+      const earlier = play(plan, script).step.state;
       const before = persisted(earlier);
       // Enter at a drawn stage of the new plan, or along start.to when the draw names none.
       const stage = Object.hasOwn(next.stages, NAMES[pick] ?? "") ? (NAMES[pick] ?? null) : null;

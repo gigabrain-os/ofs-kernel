@@ -1,5 +1,5 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { refuse } from "./fault.mjs";
 
@@ -30,12 +30,12 @@ export async function readWorkers(dir) {
   return workers;
 }
 
-// The text of a prompt file: a regular file with content, inside the root and behind no link,
-// neither as the file nor as a directory on the way to it.
+// The text of a prompt file: a regular file with content under the root. Its path is judged as
+// written: it is relative, has no .. segment and passes through no link.
 /** @param {string} dir @param {string} file @param {string} label @returns {Promise<string>} */
 export async function readPrompt(dir, file, label) {
-  const steps = relative(dir, resolve(dir, file)).split(sep);
-  let found = !isAbsolute(file) && steps[0] !== "..";
+  const steps = file.split("/");
+  let found = !isAbsolute(file) && !steps.includes("..");
   let path = dir;
   for (const [index, step] of steps.entries()) {
     path = join(path, step);

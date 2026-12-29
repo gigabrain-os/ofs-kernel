@@ -1,16 +1,18 @@
-// Drives one task to its end and records the home feed. Dies at the crash point it is given.
-// The gates of the task are answered with the words it is given, in order, then with go.
+// Drives one task to its end and then a second that continues it, and records the home feed.
+// Dies at the crash point it is given. The gates of each task are answered with the words it is
+// given, in order, then with go. Remarks go in while a call runs, at every gate and after the end.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { open } from "../src/host/index.mjs";
 import { durable, readLog } from "./durable.mjs";
 
-const [home = "", dir = "", store = "", point = "{}", answers = "[]"] = process.argv.slice(2);
+const [home = "", dir = "", store = "", point = "{}", given = "{}"] = process.argv.slice(2);
 /** @type {CrashPoint} */
 const crash = JSON.parse(point);
-/** @type {string[]} */
-const words = JSON.parse(answers);
+/** @type {CrashRun} */
+const { words, stage, again } = JSON.parse(given);
+const ENDS = ["completed", "failed", "cancelled"];
 const die = () => process.kill(process.pid, "SIGKILL");
 const feedLog = join(store, "feed.log");
 const human = {};
@@ -25,6 +27,12 @@ const api = await open({
   }),
 });
 
+// Every command has a key of its own, so a restart that sends it again changes nothing.
+/** @param {string} id @param {string} key */
+function remark(id, key) {
+  return api.send({ kind: "annotate", key, id, type: "crash", data: { key } }, human);
+}
+
 // The word for a gate follows from its place among the gates the journal holds, so a restart
 // gives the same gate the same answer.
 /** @param {string} id @param {string} gate */
@@ -34,21 +42,44 @@ async function approve(id, gate) {
     if (event.type === "gate.opened") opened += 1;
     if (event.type === "gate.opened" && event.data.gate === gate) break;
   }
+  await remark(id, `at-${gate}`);
   const text = words[opened - 1] ?? "go";
   return api.send({ kind: "answer", key: `go-${gate}`, id, gate, text }, human);
 }
 
+// Once the first task has ended: a remark on it, then the task that continues it.
+/** @param {string} id */
+async function follow(id) {
+  await remark(id, "after");
+  const more = again === null ? {} : { stage: again };
+  const next = await api.send({
+    kind: "start",
+    key: "again",
+    dir,
+    request: "go on",
+    from: id,
+    ...more,
+  });
+  if (next.gate !== undefined) await approve(next.id, next.gate.id);
+}
+
 const seen = readLog(feedLog);
 const feed = api.watch(null, seen.at(-1)?.pos ?? 0);
-const task = await api.send({ kind: "start", key: "crash", dir, request: "survive" });
+const entry = stage === null ? {} : { stage };
+const task = await api.send({ kind: "start", key: "crash", dir, request: "survive", ...entry });
+await remark(task.id, "early");
 if (task.gate !== undefined) await approve(task.id, task.gate.id);
-let last = seen.at(-1)?.type;
-while (!["completed", "failed", "cancelled"].includes(last ?? "")) {
+if (ENDS.includes(task.status)) await follow(task.id);
+let logged = seen.length;
+let done = seen.some((event) => event.id !== task.id && ENDS.includes(event.type ?? ""));
+while (!done) {
   const { value: event } = await feed.next();
   if (event === undefined || !("pos" in event)) break;
   appendFileSync(feedLog, `${JSON.stringify(event)}\n`);
-  if (event.seq === crash.seq) die();
+  logged += 1;
+  if (logged === crash.event) die();
   if (event.type === "gate.opened") await approve(event.id, String(event.data.gate));
-  last = event.type;
+  if (ENDS.includes(event.type) && event.id === task.id) await follow(task.id);
+  done = ENDS.includes(event.type) && event.id !== task.id;
 }
 await api.close();

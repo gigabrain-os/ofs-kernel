@@ -62,7 +62,8 @@ function requireFields(given, named, known) {
 function remark(data = {}) {
   try {
     const json = JSON.stringify(data);
-    if (json.startsWith("{") && Buffer.byteLength(json) <= REMARK) return JSON.parse(json);
+    const plain = [null, Object.prototype].includes(Object.getPrototypeOf(data));
+    if (plain && json[0] === "{" && Buffer.byteLength(json) <= REMARK) return JSON.parse(json);
   } catch {
     // What JSON cannot hold is refused with the rest.
   }

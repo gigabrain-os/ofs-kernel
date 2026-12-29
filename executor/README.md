@@ -101,7 +101,7 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 | Version | `schemaVersion: "0.2.0"`, checked first | any other string → `unsupported` |
 | Factory | `name`, `description`, `repositories` of `{owner, name}`, `workerDefaults.model`, `blueprint` | `codeForge`, `deferred`, `hooks` (also empty), secrets, MCP servers, network policy, harness, runner, integrations, a missing blueprint, any `x-` key → `unsupported`; unknown plain keys → `invalid` |
 | Workers | `description`, `workerRole`, `model` (null or absent inherits); exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, `runner`, `harness`, hooks and the rest → `unsupported`; zero or two foremen → `invalid` |
-| Blueprint | One flat scope; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, an `x-` key beside `file`, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers, a prompt file that is missing, empty, a directory, a link, under a link, named by an absolute path or outside the root → `invalid` |
+| Blueprint | One flat scope; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, an `x-` key beside `file`, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
 | Extension | `x-ref: {check: NAME}` on a leaf, bound in `checks` before start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
 
@@ -164,4 +164,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 319 of 600, ofs 367, host 890, cli 257, total 1,833 of 3,000.
+lines: engine 319 of 600, ofs 367, host 891, cli 257, total 1,834 of 3,000.

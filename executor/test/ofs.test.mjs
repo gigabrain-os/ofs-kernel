@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { chmod, mkdir, readdir, rmdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { compile } from "../src/ofs/index.mjs";
 import { FACTORIES, factory, refusal, scratch } from "./support.mjs";
@@ -299,11 +299,6 @@ await test("a prompt kept in a file is pinned as inline text would be", async (t
     await compile(await factory(root, BASE.replace("Show it.", JSON.stringify(text)))),
   );
   assert.equal(filed.plan.stages.show?.prompt, text);
-  // Another way to the same file inside the root reads it too.
-  const around = await factory(root, FILED.replace("stages/show.md", "./stages/../stages/show.md"));
-  await mkdir(join(around, "stages"));
-  await writeFile(join(around, "stages", "show.md"), text);
-  assert.equal((await compile(around)).plan.stages.show?.prompt, text);
 });
 
 await test("a prompt file is a regular file with text, inside the factory and behind no link", async (t) => {
@@ -330,6 +325,27 @@ await test("a prompt file is a regular file with text, inside the factory and be
   await writeFile(join(linked, "prompts", "show.md"), "Show it.");
   await symlink(join(linked, "prompts"), join(linked, "stages"));
   await assert.rejects(compile(linked), refusal("invalid"), "a file under a linked directory");
+  // A path is judged as written, before any normalization: each of these would end at the file.
+  const present = await factory(root, FILED);
+  await mkdir(join(present, "stages"));
+  await writeFile(join(present, "stages", "show.md"), "Show it.");
+  await symlink(join(present, "workers"), join(present, "link"));
+  assert.equal((await compile(present)).plan.stages.show?.prompt, "Show it.");
+  for (const path of [
+    `../${basename(present)}/stages/show.md`,
+    "link/../stages/show.md",
+    "stages/../stages/show.md",
+    "workers/../stages/show.md",
+    "stages/show.md/..",
+  ]) {
+    await writeFile(join(present, "factory.yaml"), FILED.replace("stages/show.md", path));
+    await assert.rejects(compile(present), refusal("invalid"), path);
+  }
+  await writeFile(
+    join(present, "factory.yaml"),
+    FILED.replace("stages/show.md", "./stages/show.md"),
+  );
+  assert.equal((await compile(present)).plan.stages.show?.prompt, "Show it.", "a . segment stays");
   const full = await factory(root, BASE);
   const yaml = BASE.replace("prompt: Show it.", `prompt: {file: ${join(full, "factory.yaml")}}`);
   await writeFile(join(full, "factory.yaml"), yaml);

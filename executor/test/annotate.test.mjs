@@ -53,7 +53,24 @@ await test("a remark is one event that says where the task was and changes nothi
   }
   const cyclic = {};
   Object.assign(cyclic, { self: cyclic });
-  for (const data of ["text", 7, [1], null, new Date(0), () => ({}), cyclic, { n: 10n }]) {
+  const unplain = [
+    new Map([["a", 1]]),
+    new Set([1]),
+    /a/,
+    new Error("no"),
+    Object.create({ kept: 1 }),
+  ];
+  for (const data of [
+    "text",
+    7,
+    [1],
+    null,
+    new Date(0),
+    () => ({}),
+    cyclic,
+    { n: 10n },
+    ...unplain,
+  ]) {
     await assert.rejects(api.send({ ...said, data }, human), refusal("invalid"), typeof data);
   }
   await assert.rejects(api.send({ ...said, extra: 1 }, human), refusal("invalid"));
@@ -66,7 +83,7 @@ await test("a remark is one event that says where the task was and changes nothi
   await assert.rejects(api.send(said), refusal("forbidden"), "authority comes before the key");
   await assert.rejects(api.send({ ...said, type: "other" }, human), refusal("conflict"));
   await assert.rejects(api.send({ ...said, data: {} }, human), refusal("conflict"));
-  const bare = await api.send(remark(id, "bare"), human);
+  const bare = await api.send(remark(id, "bare", { data: Object.create(null) }), human);
   assert.deepEqual(bare, { ...waiting, seq: waiting.seq + 2 });
 
   const events = await recorded(api, id, waiting.seq);
@@ -128,31 +145,6 @@ await test("a remark made before the first stage is in no stage and no visit", a
   const data = timeless(events.find((event) => event.type === "annotated"));
   assert.deepEqual(data, { type: "message", data: {}, by: null, stage: null, visit: null });
   assert.equal(wired.calls.filter((call) => call.kind === "work").length, 2, "the work went on");
-});
-
-await test("an annotation is kept across a restart and is on the home feed", async (t) => {
-  const root = await scratch(t);
-  const home = join(root, "home");
-  const human = {};
-  const first = await open({ ...wiring(), home, human });
-  const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
-  await until(first, id);
-  const noted = await first.send(remark(id, "kept", { data: { text: "Keep" } }), human);
-  const before = await recorded(first, id);
-  await first.close();
-
-  const second = await open({ ...wiring(), home, human: {} });
-  t.after(() => second.close());
-  assert.deepEqual(await second.read(id), noted);
-  const after = await recorded(second, id);
-  assert.deepEqual(after, before);
-  assert.deepEqual(after.at(-1)?.data.data, { text: "Keep" });
-  const feed = second.watch(null);
-  const whole = [];
-  while (whole.length < after.length) whole.push((await feed.next()).value);
-  await feed.return?.();
-  assert.deepEqual(whole, after, "the home feed carries the same events");
-  assert.equal(after.at(-1)?.type, "annotated");
 });
 
 await test("a held task takes a remark and stays held", async (t) => {

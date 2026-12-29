@@ -223,37 +223,6 @@ await test("a continued task takes its own factory as it was corrected", async (
   assert.equal((await api.read(second.id)).stage, "present");
 });
 
-await test("a continuation is kept across a restart", async (t) => {
-  const root = await scratch(t);
-  const home = join(root, "home");
-  const before = wiring();
-  const human = {};
-  const first = await open({ ...before, home, human });
-  const dir = await factory(root, FACTORIES.checked);
-  const earlier = await ended(first, human, start(dir, "first"));
-  const { id } = await first.send({ ...start(dir, "second"), from: earlier.id, stage: "show" });
-  const opened = await until(first, id);
-  const waiting = await first.read(id);
-  await first.close();
-
-  const after = wiring();
-  const { api, human: again } = await boot(t, home, after);
-  assert.deepEqual(await api.read(id), waiting);
-  assert.deepEqual(await api.read(earlier.id), earlier);
-  assert.deepEqual(await until(api, id), opened);
-  await api.send({ kind: "answer", key: "redo", id, gate: waiting.gate?.id, text: "redo" }, again);
-  await until(api, id, waiting.seq);
-  const [remade] = work(after, id);
-  assert.deepEqual([remade?.visit, remade?.stage, remade?.dir], [2, "make", waiting.dir]);
-  assert.equal(remade?.session, `${earlier.id}/make`, "session names persist across restarts");
-  assert.deepEqual(remade?.results, {
-    make: { visit: 0, text: "make 1", answers: {} },
-    show: { visit: 1, text: "show 1", answers: { review: { text: "redo", note: null } } },
-  });
-  assert.equal(space(after, id), undefined, "workspace is not called again");
-  assert.deepEqual(space(before, id)?.from, { task: earlier.id, dir: earlier.dir });
-});
-
 await test("a file prompt changed after start leaves the task on the pinned text", async (t) => {
   const root = await scratch(t);
   const home = join(root, "home");

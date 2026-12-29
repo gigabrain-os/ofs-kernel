@@ -11,7 +11,7 @@ import { FACTORIES, factory, scratch } from "./support.mjs";
 
 const CHILD = join(import.meta.dirname, "crash-child.mjs");
 
-/** @param {string} root @param {string} dir @param {CrashPoint} point @param {string[]} words @returns {Promise<string | number | null>} */
+/** @param {string} root @param {string} dir @param {CrashPoint} point @param {CrashRun} words @returns {Promise<string | number | null>} */
 function runChild(root, dir, point, words) {
   const home = join(root, "home");
   const args = [
@@ -36,13 +36,15 @@ async function observe(root) {
   const store = join(root, "store");
   const api = await open({ ...durable(store), home: join(root, "home"), human: {} });
   const feed = readLog(join(store, "feed.log"));
-  const id = feed[0]?.id ?? "";
+  // The first task, then the one that continues it: each watch closes after its last event.
+  const [id = "", next = ""] = new Set(feed.map((event) => event.id));
   const events = [];
-  for await (const event of api.watch(id)) events.push(event);
+  for (const task of [id, next]) for await (const event of api.watch(task)) events.push(event);
   await api.close();
   /** @param {unknown} value */
   const neutral = (value) => {
-    const text = JSON.stringify(value).replaceAll(id, "TASK").replaceAll(store, "STORE");
+    const named = JSON.stringify(value).replaceAll(id, "TASK").replaceAll(next, "NEXT");
+    const text = named.replaceAll(store, "STORE");
     return JSON.parse(text.replaceAll(/"(at|elapsed)":("[^"]*"|\d+),?/g, "").replaceAll(",}", "}"));
   };
   const calls = readLog(join(store, "calls.log"));
@@ -54,7 +56,7 @@ async function observe(root) {
   };
 }
 
-/** @param {import("node:test").TestContext} t @param {string} dir @param {string[]} words @param {CrashPoint} [point] */
+/** @param {import("node:test").TestContext} t @param {string} dir @param {CrashRun} words @param {CrashPoint} [point] */
 async function survive(t, dir, words, point) {
   const root = await scratch(t);
   if (point !== undefined)
@@ -63,12 +65,25 @@ async function survive(t, dir, words, point) {
   return observe(root);
 }
 
-// One run of a factory with these gate answers, crashed once at every event and around every
-// call, each time restarted: the journal, the feed and the work are those of the uninterrupted run.
-/** @param {import("node:test").TestContext} t @param {string} dir @param {string[]} words */
+// One run of a factory with these gate answers: a task with remarks on it, then a task that
+// continues it, each entered where the run says. It is crashed once at every event and around
+// every call, each time restarted: the journal, the feed and the work are those of the
+// uninterrupted run.
+/** @param {import("node:test").TestContext} t @param {string} dir @param {CrashRun} words */
 async function crashEverywhere(t, dir, words) {
   const whole = await survive(t, dir, words);
   assert.equal(whole.events.at(-1).type, "completed");
+  const types = whole.events.map((/** @type {TaskEvent} */ event) => `${event.id} ${event.type}`);
+  const ended = types.indexOf("TASK completed");
+  assert.deepEqual(
+    [
+      types[ended + 1],
+      types[ended + 2],
+      types.filter((/** @type {string} */ type) => type.endsWith("annotated")).length >= 4,
+    ],
+    ["TASK annotated", "NEXT started", true],
+    "the run has remarks before and after the end, and a task that continues the first",
+  );
   assert.deepEqual(whole.feed, whole.events, "the feed consumer saw the journal");
   assert.equal(
     whole.work.length,
@@ -78,7 +93,9 @@ async function crashEverywhere(t, dir, words) {
 
   /** @type {CrashPoint[]} */
   const points = [
-    ...whole.events.map((/** @type {TaskEvent} */ event) => ({ seq: event.seq })),
+    ...whole.events.map((/** @type {TaskEvent} */ _event, /** @type {number} */ index) => ({
+      event: index + 1,
+    })),
     ...whole.work.flatMap((/** @type {string} */ _effect, /** @type {number} */ index) => [
       { call: index + 1, stored: false },
       { call: index + 1, stored: true },
@@ -122,7 +139,7 @@ async function crashEverywhere(t, dir, words) {
 
 await test("a crash at any commit or dispatch boundary loses nothing and repeats no work", async (t) => {
   const dir = await factory(await scratch(t), FACTORIES.checked);
-  const points = await crashEverywhere(t, dir, []);
+  const points = await crashEverywhere(t, dir, { words: [], stage: null, again: "show" });
   t.diagnostic(`${points} crash points`);
 });
 
@@ -136,6 +153,9 @@ const runArb = fc.record({
   }),
   back: fc.nat(2),
   words: fc.array(fc.constant("redo"), { maxLength: 2 }),
+  // The stage each of the two tasks enters at, or none: then it passes start.to.
+  stage: fc.option(fc.nat(2), { nil: null }),
+  again: fc.option(fc.nat(2), { nil: null }),
 });
 
 // A chain of stages that ends at a gate; redo sends the task back to one of them.
@@ -174,7 +194,12 @@ await test(
     let points = 0;
     await fc.assert(
       fc.asyncProperty(runArb, async (run) => {
-        points += await crashEverywhere(t, await factory(root, chain(run)), run.words);
+        const [stage, again] = [run.stage, run.again].map((entry) => {
+          return entry === null ? null : `s${entry % run.stages.length}`;
+        });
+        const given = { words: run.words, stage: stage ?? null, again: again ?? null };
+        t.diagnostic(`first task enters at ${given.stage}, the second at ${given.again}`);
+        points += await crashEverywhere(t, await factory(root, chain(run)), given);
       }),
       settings(4),
     );

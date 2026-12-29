@@ -1,6 +1,8 @@
 // Properties of the host over generated command sequences (API.md), held against a small model:
 // two factories whose every step is known in advance, a table of keys, and the order API 1 gives
-// the refusals. The host is closed and opened again at drawn points, also right after a command.
+// the refusals. A start may name a stage to enter at and an ended task to continue, and a remark
+// may land on any task. The host is closed and opened again at drawn points, also right after a
+// command.
 import { strict as assert } from "node:assert";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,8 +17,15 @@ const TURN = ["requested", "returned"];
 const VISIT = ["routed", "entered", ...TURN];
 // What each factory records from one pause to the next. `step` is the visits one round takes.
 const FLOWS = {
-  gated: { stage: "draft", step: 1, space: false, round: [...VISIT, "gate.opened"] },
+  gated: {
+    first: "draft",
+    stage: "draft",
+    step: 1,
+    space: false,
+    round: [...VISIT, "gate.opened"],
+  },
   checked: {
+    first: "make",
     stage: "show",
     step: 2,
     space: true,
@@ -33,7 +42,7 @@ const opArb = fc.record({
   op: fc.oneof(
     { weight: 6, arbitrary: fc.constant("answer") },
     { weight: 3, arbitrary: fc.constant("start") },
-    { weight: 2, arbitrary: fc.constant("repeat") },
+    { weight: 2, arbitrary: fc.constantFrom("repeat", "annotate") },
     { weight: 1, arbitrary: fc.constantFrom("cancel", "reopen", "malformed", "lost") },
   ),
   flow: fc.constantFrom("gated", "checked"),
@@ -43,6 +52,8 @@ const opArb = fc.record({
   gate: fc.constantFrom("open", "open", "open", "open", "stale", "none"),
   by: fc.constantFrom(undefined, undefined, "user:ana", "factory:shop"),
   note: fc.constantFrom(undefined, undefined, "Shorter.", ""),
+  stage: fc.constantFrom(undefined, undefined, undefined, "pause", "first", "nowhere"),
+  from: fc.constantFrom(undefined, undefined, "newest", "newest", "task", "absent"),
   authority: fc.constantFrom("human", "human", "human", "human", "other", "none", "earlier"),
   reopen: fc.constantFrom(false, false, false, true),
   cursor: fc.nat(40),
@@ -50,7 +61,8 @@ const opArb = fc.record({
 
 /** @param {JsonObject} command @returns {string} */
 function contentOf(command) {
-  return JSON.stringify({ ...command, note: command.note ?? null, by: command.by ?? null });
+  const data = command.kind === "annotate" ? (command.data ?? {}) : undefined;
+  return JSON.stringify({ ...command, data, note: command.note ?? null, by: command.by ?? null });
 }
 
 /** @param {JsonObject} object @returns {JsonObject} */
@@ -59,6 +71,51 @@ function given(object) {
 }
 
 /** What the packet says the home holds after the commands sent so far. */
+// Whether a field of this command has a shape API 1 refuses.
+/** @param {JsonObject} command */
+function misshapen(command) {
+  const { kind, request, type, data, by, note } = command;
+  if (kind === "start" && typeof request !== "string") return true;
+  if (kind === "annotate" && (type === "" || Array.isArray(data))) return true;
+  return [by, note].some((field) => field !== undefined && typeof field !== "string");
+}
+
+// A start: the task to continue is looked up first, then the stage in the plan just compiled.
+/** @param {JsonObject} command @param {ModelTask | undefined} task @returns {Verdict} */
+function opening(command, task) {
+  if (command.from !== undefined && task === undefined) return { refusal: "missing" };
+  if (task?.status === "waiting") return { refusal: "conflict" };
+  if (command.stage === "nowhere") return { refusal: "invalid" };
+  return { task: null, repeat: false };
+}
+
+// The task a command is about. A start that continues a task, and every other remark, looks for
+// one that has ended; a start drawn to continue the newest takes the newest.
+/** @param {HostOp} op @param {ModelTask[]} tasks */
+function subject(op, tasks) {
+  if (op.op === "start" && op.from === "newest") return tasks.at(-1);
+  const ended = tasks.filter(({ status }) => status !== "waiting");
+  const past = op.op === "start" || (op.op === "annotate" && op.reopen);
+  const known = past && ended.length > 0 ? ended : tasks;
+  return known[op.task % Math.max(known.length, 1)];
+}
+
+// The fields of a start: where it enters and the task it continues, when the draw says so.
+/** @param {HostOp} op @param {string} id @returns {JsonObject} */
+function starting(op, id) {
+  const { first, stage: pause } = FLOWS[op.flow];
+  const stage = op.stage && { pause, first, nowhere: "nowhere" }[op.stage];
+  const from = op.from === "absent" ? op.from : op.from && id;
+  return { kind: "start", request: op.word, ...given({ stage, from }) };
+}
+
+// The fields of a remark: the word is its kind; the gate draw decides what data it carries.
+/** @param {HostOp} op @returns {JsonObject} */
+function remarking(op) {
+  const data = { open: { text: op.note ?? null }, stale: [op.word], none: undefined }[op.gate];
+  return { kind: "annotate", type: op.word === "Go" ? "" : op.word, ...given({ data }) };
+}
+
 class Model {
   /** @type {ModelTask[]} */
   tasks = [];
@@ -70,22 +127,20 @@ class Model {
   /** @param {JsonObject} command @param {boolean} authorised @returns {Verdict} */
   judge(command, authorised) {
     const { kind, key, id, gate, text } = command;
-    if (!["start", "answer", "cancel"].includes(String(kind))) return { refusal: "invalid" };
-    if (typeof command.request !== "string" && kind === "start") return { refusal: "invalid" };
-    for (const field of ["by", "note"]) {
-      if (command[field] !== undefined && typeof command[field] !== "string") {
-        return { refusal: "invalid" };
-      }
+    if (!["start", "answer", "cancel", "annotate"].includes(String(kind))) {
+      return { refusal: "invalid" };
     }
+    if (misshapen(command)) return { refusal: "invalid" };
     if (kind !== "start" && !authorised) return { refusal: "forbidden" };
     const earlier = this.keys.get(String(key));
     if (earlier !== undefined) {
       if (earlier.content !== contentOf(command)) return { refusal: "conflict" };
       return { task: earlier.task, repeat: true };
     }
-    if (kind === "start") return { task: null, repeat: false };
-    const task = this.tasks.find((known) => known.id === id);
+    const task = this.tasks.find((known) => known.id === (kind === "start" ? command.from : id));
+    if (kind === "start") return opening(command, task);
     if (task === undefined) return { refusal: "missing" };
+    if (kind === "annotate") return { task, repeat: false };
     if (task.status !== "waiting") return { refusal: "conflict" };
     if (kind === "cancel") return { task, repeat: false };
     if (gate !== task.gate) return { refusal: "conflict" };
@@ -97,21 +152,43 @@ class Model {
     for (const [index, type] of types.entries()) task.events.push([type, index === 0 ? first : {}]);
   }
 
-  /** @param {ModelTask} task */
-  pause(task) {
-    task.visit += FLOWS[task.flow].step;
+  // The task runs to its next gate. A start that names a stage enters there without a transition,
+  // and at the stage of the gate it has one visit to make.
+  /** @param {ModelTask} task @param {unknown} [entry] */
+  pause(task, entry) {
+    const { stage, step, round } = FLOWS[task.flow];
+    task.visit += entry === stage ? 1 : step;
     task.gate = `${task.id}.v${task.visit}.g0`;
-    this.record(task, FLOWS[task.flow].round, {});
+    const direct = entry === stage ? ["entered", ...TURN, "gate.opened"] : round.slice(1);
+    this.record(task, entry === undefined ? round : direct, {});
   }
 
   /** @param {JsonObject} command @param {string} id @param {FlowName} flow @param {string} dir @returns {ModelTask} */
   start(command, id, flow, dir) {
+    const from = this.tasks.find((known) => known.id === command.from) ?? null;
+    const { stage } = FLOWS[flow];
+    const begun = { status: /** @type {const} */ ("waiting"), stage, visit: 0, end: null };
     /** @type {ModelTask} */
-    const task = { id, flow, status: "waiting", visit: 0, gate: null, output: null, events: [] };
-    const by = command.by ?? null;
-    this.record(task, ["started"], { factory: dir, request: command.request, by });
+    const task = {
+      id,
+      flow,
+      chain: from?.chain ?? id,
+      from,
+      ...begun,
+      gate: null,
+      output: null,
+      events: [],
+    };
+    const { request, by = null, stage: entry = null } = command;
+    this.record(task, ["started"], {
+      factory: dir,
+      request,
+      by,
+      stage: entry,
+      from: from?.id ?? null,
+    });
     if (FLOWS[flow].space) this.record(task, ["requested", "prepared"], {});
-    this.pause(task);
+    this.pause(task, command.stage);
     this.tasks.push(task);
     return task;
   }
@@ -119,11 +196,17 @@ class Model {
   /** @param {JsonObject} command @param {ModelTask} task */
   apply(command, task) {
     const by = command.by ?? null;
+    if (command.kind === "annotate") {
+      const { type, data = {} } = command;
+      this.record(task, ["annotated"], { type, data, by, stage: task.stage, visit: task.visit });
+      return;
+    }
     const { gate } = task;
     task.gate = null;
     if (command.kind === "cancel") {
       task.status = "cancelled";
       this.record(task, ["cancelled"], { by });
+      task.end = task.events.length;
       return;
     }
     const answer = { gate, name: GATE.name, text: command.text, note: command.note ?? null, by };
@@ -134,10 +217,17 @@ class Model {
     } else if (task.visit === LAST_VISIT) {
       task.status = "failed";
       this.record(task, SPENT, answer);
+    } else if (task.visit + FLOWS[task.flow].step > LAST_VISIT) {
+      // One visit is left where the round needs two: the task fails on the way to the second.
+      task.status = "failed";
+      task.visit += 1;
+      task.stage = FLOWS[task.flow].first;
+      this.record(task, [...REDO, ...VISIT, ...TURN, "routed", "failed"], answer);
     } else {
       this.record(task, REDO, answer);
       this.pause(task);
     }
+    if (task.status !== "waiting") task.end = task.events.length;
   }
 
   /** @param {ModelTask} task @param {string} space */
@@ -147,7 +237,7 @@ class Model {
       id,
       status,
       seq: task.events.length,
-      stage: FLOWS[flow].stage,
+      stage: task.stage,
       dir: FLOWS[flow].space ? space : undefined,
       gate: gate === null ? undefined : { id: gate, ...GATE },
       output: output ?? undefined,
@@ -258,9 +348,10 @@ class Home {
     const { model } = this;
     const key = op.key === null ? `fresh-${model.fresh++}` : `key-${op.key}`;
     const sender = given({ by: op.by });
-    if (op.op === "start") {
-      return { kind: "start", key, dir: this.dirs[op.flow], request: op.word, ...sender };
-    }
+    const task = subject(op, model.tasks);
+    const id = task?.id ?? "nobody";
+    if (op.op === "start") return { key, dir: this.dirs[op.flow], ...starting(op, id), ...sender };
+    if (op.op === "annotate") return { key, id, ...remarking(op), ...sender };
     if (op.op === "lost")
       return { kind: "start", key, dir: join(this.root, "absent"), request: "r" };
     if (op.op === "malformed") {
@@ -276,8 +367,6 @@ class Home {
       const sent = [...model.keys.values()];
       return sent[op.task % Math.max(sent.length, 1)]?.command ?? null;
     }
-    const task = model.tasks[op.task % Math.max(model.tasks.length, 1)];
-    const id = task?.id ?? "nobody";
     if (op.op === "cancel") return { kind: "cancel", key, id, ...sender };
     const stale = `${id}.v${(task?.visit ?? 1) - 1}.g0`;
     const gate = op.gate === "open" ? (task?.gate ?? stale) : op.gate === "stale" ? stale : "none";
@@ -290,6 +379,15 @@ class Home {
       await this.reopen();
       await this.verifyAll();
       return;
+    }
+    // To continue the newest task, end it first: so chains of tasks grow in a run.
+    if (
+      op.op === "start" &&
+      op.from === "newest" &&
+      this.model.tasks.at(-1)?.status === "waiting"
+    ) {
+      const task = this.model.tasks.length - 1;
+      await this.act({ ...op, op: "cancel", task, key: null, authority: "human", reopen: false });
     }
     const command = this.command(op);
     if (command === null) return;
@@ -320,15 +418,31 @@ class Home {
     await this.settled();
   }
 
+  // What a call shows of the chain its task is in: the sessions of the first task, and the task
+  // and directory a workspace continues.
+  /** @param {JsonObject} call */
+  continued(call) {
+    const task = this.model.tasks.find((known) => known.id === call.task);
+    assert.ok(task);
+    if ("session" in call) assert.ok(String(call.session).startsWith(`${task.chain}/`));
+    if (!("repositories" in call)) return;
+    const dir =
+      task.from !== null && FLOWS[task.from.flow].space ? join(this.store, "space") : null;
+    assert.deepEqual(call.from, task.from === null ? null : { task: task.from.id, dir });
+  }
+
   async finish() {
     const { api } = this.host();
     await this.verifyAll();
     const whole = await this.replay(null, 0, this.live.length);
     assert.deepEqual(whole, this.live, "the home feed replays what it delivered live");
     for (const task of this.model.tasks.filter(({ status }) => status !== "waiting")) {
-      const closing = api.watch(task.id, task.events.length - 1);
-      assert.equal((await closing.next()).value?.type, task.status);
-      assert.equal((await closing.next()).done, true, "watch closes after the terminal event");
+      // A watch of an ended task yields its terminal event and every remark after it, then closes.
+      const closing = [];
+      for await (const event of api.watch(task.id, Number(task.end) - 1)) closing.push(event.type);
+      const remarks = task.events.slice(Number(task.end)).map(([type]) => type);
+      assert.deepEqual(closing, [task.status, ...remarks], "watch closes after the end");
+      assert.ok(remarks.every((type) => type === "annotated"));
       // A watcher that reconnects after the terminal event has nothing to wait for.
       const late = api.watch(task.id, task.events.length).next();
       const waiting = turns(20).then(() => ({ done: false }));
@@ -341,6 +455,7 @@ class Home {
     for (const call of readLog(join(this.store, "calls.log"))) {
       assert.deepEqual(call, inputs.get(call.effect) ?? call, "a repeated call has the same input");
       inputs.set(call.effect, call);
+      this.continued(call);
     }
     await api.close();
   }
@@ -358,7 +473,7 @@ await test(
       gated: await factory(base, FACTORIES.gated),
       checked: await factory(base, FACTORIES.checked),
     };
-    const seen = { refused: new Set(), ended: new Set() };
+    const seen = { refused: new Set(), ended: new Set(), reached: new Set() };
     const every = ["answer", "conflict", "forbidden", "invalid", "missing"];
     await fc.assert(
       fc.asyncProperty(fc.array(opArb, { minLength: 5, maxLength: 30 }), async (ops) => {
@@ -370,12 +485,28 @@ await test(
         } finally {
           await home.api?.close();
         }
-        for (const task of home.model.tasks) seen.ended.add(task.status);
+        for (const task of home.model.tasks) {
+          seen.ended.add(task.status);
+          if (task.from !== null) seen.reached.add(`continued ${task.from.status}`);
+          if (task.from?.from) seen.reached.add("chain of three");
+          if (task.events[0]?.[1].stage) seen.reached.add("entered at a stage");
+          if (task.end !== null && task.end < task.events.length)
+            seen.reached.add("remark after the end");
+          if (task.events.some(([type]) => type === "annotated")) seen.reached.add("remark");
+        }
         for (const code of home.refused) seen.refused.add(code);
       }),
       settings(150),
     );
     assert.deepEqual([...seen.refused].toSorted(), every);
     assert.deepEqual([...seen.ended].toSorted(), ["cancelled", "completed", "waiting"]);
+    assert.deepEqual([...seen.reached].toSorted(), [
+      "chain of three",
+      "continued cancelled",
+      "continued completed",
+      "entered at a stage",
+      "remark",
+      "remark after the end",
+    ]);
   },
 );

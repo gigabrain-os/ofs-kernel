@@ -17,7 +17,11 @@ type TrustedInput = {
 
 type TurnScript = (input: TrustedInput) => unknown;
 
-type CrashPoint = { seq?: number; call?: number; stored?: boolean };
+/** Where a crash child dies: at the nth event its feed consumer logged, or around its nth call. */
+type CrashPoint = { event?: number; call?: number; stored?: boolean };
+
+/** What a crash child does: the gate answers, the stage the first task enters at, and the stage the task that continues it enters at. */
+type CrashRun = { words: string[]; stage: string | null; again: string | null };
 
 /** One line the client prints with --json: a snapshot, an event or a refusal. */
 type PrintedLine = Partial<Snapshot & TaskEvent & FaultData>;
@@ -75,6 +79,10 @@ type HostOp = {
   gate: string;
   by: string | undefined;
   note: string | undefined;
+  /** For start: enter at the stage the flow pauses in, at its first stage, or at one it lacks. */
+  stage: "pause" | "first" | "nowhere" | undefined;
+  /** For start: continue the newest task after ending it, any task, or one the home lacks. */
+  from: "newest" | "task" | "absent" | undefined;
   authority: "human" | "other" | "none" | "earlier";
   reopen: boolean;
   cursor: number;
@@ -84,8 +92,14 @@ type HostOp = {
 type ModelTask = {
   id: string;
   flow: FlowName;
+  /** The first task of the chain this one continues, and the task it continues. */
+  chain: string;
+  from: ModelTask | null;
   status: Status;
+  stage: string;
   visit: number;
+  /** How many events the task had when it ended. */
+  end: number | null;
   gate: string | null;
   output: string | null;
   events: [string, JsonObject][];
