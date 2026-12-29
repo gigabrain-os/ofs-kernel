@@ -105,6 +105,30 @@ for (const [name, damage] of DAMAGE) {
   });
 }
 
+await test("a pinned plan without the worker of a stage stops the host before the turn is called", async (t) => {
+  const { home, id } = await waitingHome(t);
+  const db = new DatabaseSync(join(home, "journal.db"));
+  const pinned = JSON.parse(String(db.prepare("SELECT pinned FROM tasks").get()?.pinned));
+  delete pinned.workers.maker;
+  db.prepare("UPDATE tasks SET pinned = ?").run(JSON.stringify(pinned));
+  db.close();
+  const wired = wiring();
+  const human = {};
+  const api = await open({ ...wired, home, human });
+  t.after(() => api.close());
+  const { gate, seq } = await api.read(id);
+  // Redo sends the task back to the stage whose worker the plan no longer holds.
+  await api.send({ kind: "answer", key: "redo", id, gate: gate?.id, text: "redo" }, human);
+  await assert.rejects(until(api, id, seq), (error) => {
+    assert.match(String(error), new RegExp(`the pinned plan of task ${id} has no worker maker`));
+    return refusal("uncertain")(error);
+  });
+  assert.deepEqual(
+    wired.calls.filter((call) => call.worker === "maker"),
+    [],
+  );
+});
+
 await test("an undamaged journal opens again and its task goes on", async (t) => {
   const { home, id } = await waitingHome(t);
   const human = {};

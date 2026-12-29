@@ -47,7 +47,7 @@
   "test/durable.mjs": "3aef049673f045b7080826d561d64d5b0aed59536a1c7cc4c28543073e27af08",
   "test/engine.property.test.mjs": "45d7eba8789185618dd03ac0fcd98f283a2438527925ba58099b2837b7b0958c",
   "test/engine.test.mjs": "d3f0a3c228b110d4b9444d7f8e4bd6db39d24e7a1de9779e1e0cdfdbbe8c9521",
-  "test/error-paths.test.mjs": "c039202927a5bb04c4994ffdd4914e7c60287921c528f07ea11508f9202b81cf",
+  "test/error-paths.test.mjs": "8776e3752d55a85bf97c9be8132a677b602a447ec2ecd1d3a475c38686ee1476",
   "test/home-lock.test.mjs": "777a4c52f33e0aad8956ca76b3c0fe07135651cdbef107b97b24fa92c366a322",
   "test/host-faults.test.mjs": "b529f16d0ec4438dcd776632569b93f579b0dcb85055213b52cc1cb0b5c0e7ae",
   "test/host.property.test.mjs": "4967e068da928a4fa7fa0e0b9e75176d92da457cce3b331cffa997d9d8d64fd5",
