@@ -112,6 +112,3 @@ type Api = {
   watch: (id: unknown, after?: unknown) => Feed;
   close: () => Promise<void>;
 };
-
-/** Where a replay of one task's journal stands: the state so far and the records still expected. */
-type Replay = { state: TaskState | null; expected: EngineRecord[]; seq: number };
