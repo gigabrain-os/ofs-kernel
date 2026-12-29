@@ -35,7 +35,9 @@ export function supportedFactory(factory) {
   }
   const start = supportedEdges(blueprint.start.to, `${path}.start.to`);
   const worker = localWorker(blueprint.worker, `${path}.worker`);
-  return { repositories, workerDefaults, blueprint: { worker, start, stages } };
+  // Each repository is held as owner, then name, however the file orders them.
+  const held = repositories.map(({ owner, name }) => ({ owner, name }));
+  return { repositories: held, workerDefaults, blueprint: { worker, start, stages } };
 }
 
 /** @param {Mapping} frontmatter @param {string} label */
