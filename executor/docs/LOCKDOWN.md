@@ -197,11 +197,11 @@ Nonblank lines as `packet/tests/boundary.mjs` counts them.
 
 | Layer | Baseline | Locked | End |
 |---|---|---|---|
-| engine | 309 | 309 | 292 |
+| engine | 309 | 309 | 293 |
 | ofs | 429 | 429 | 351 |
-| host | 943 | 943 | 839 |
+| host | 943 | 943 | 843 |
 | cli | 282 | 282 | 257 |
-| total | 1,963 | 1,963 | 1,739 |
+| total | 1,963 | 1,963 | 1,744 |
 
 The owner's aim during the descent was below 1,600. It was not reached; "What is left" says why.
 
@@ -300,8 +300,22 @@ stopped host with awaited and unawaited calls; `bytes` on a judge call; reposito
 and four cases in `test/ofs.test.mjs` (an `x-` field on start, an edge and a gate; a worker with
 `model: null`). Run against the source before the repair, 13 of them fail. 176 tests in all.
 
-Still not held by a test: the `>`/`>=` equivalent in `feeds.mjs`, the key order of a turn's
-input, and a pinned plan without a stage's worker.
+Then, on the owner's word: a `started` event whose request is no text is refused again (one line
+in the engine), a turn receives its fields in the order of the locked source again, and three
+more tests hold these and a cursor that lies ahead of the task (the `>`/`>=` case, which is not
+equivalent after all: with `>=` a watcher gets the event at its cursor). 179 tests.
+
+The seven survivors of the hand check, run again as mutants with the request check and the key
+order: eight are caught. One survives and is equivalent in the code as it is now: reading
+`model: null` without the type test gives the default all the same, since the schema allows
+only text or null there. A scripted task on the locked source and on the end state now gives the
+same events, snapshots, refusals and function inputs, key order included.
+
+Still not held by a test: a pinned plan without a stage's worker.
+
+How the size is measured: `packet/tests/boundary.mjs` counts every nonblank line under `src`,
+comments included. Without comments and JSDoc type lines the source went from 1,692 to about
+1,489 lines; the comments that say why went from 87 to about 100.
 
 ## Rule learned
 
@@ -310,6 +324,6 @@ guard goes, run that input on the locked source and on the changed one and compa
 
 ## Checks at the end
 
-`npm run lock` green (176 tests, manifest of 63 files). `node review/run.mjs check`
+`npm run lock` green (179 tests, manifest of 63 files). `node review/run.mjs check`
 passes; its one flag, `fixture-nouns`, was there at the baseline. StrykerJS has not been run: the
 owner asked for one run at the end, after a check-in.
