@@ -270,7 +270,9 @@ export class Runtime {
   async #call(task, pending, running) {
     const { fn, input, binding } = this.#prepare(task, pending);
     const { stage, visit, effect, kind } = pending;
-    const size = kind === "work" || kind === "judge" ? { bytes: byteSize(input) } : {};
+    // The UTF-8 size of what a turn was handed.
+    const turn = kind === "work" || kind === "judge";
+    const size = turn ? { bytes: Buffer.byteLength(JSON.stringify(input)) } : {};
     /** @type {Report} */
     const report = (data) => {
       const item = { ...data, effect, stage, visit };
@@ -331,10 +333,4 @@ function snapshot({ state, seq, held }) {
   const error = state.error ?? (FINAL.includes(state.status) ? null : held);
   if (error !== null) view.error = error;
   return structuredClone(view);
-}
-
-// The UTF-8 size of what a turn was handed.
-/** @param {JsonObject} input @returns {number} */
-function byteSize(input) {
-  return Buffer.byteLength(JSON.stringify(input), "utf8");
 }
