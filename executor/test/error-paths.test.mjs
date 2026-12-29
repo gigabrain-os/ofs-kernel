@@ -1,5 +1,6 @@
 // What the host does on paths that only a damaged journal, a stopped host or a wrong call reaches.
 import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import process from "node:process";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -108,9 +109,13 @@ for (const [name, damage] of DAMAGE) {
 await test("a pinned plan without the worker of a stage stops the host before the turn is called", async (t) => {
   const { home, id } = await waitingHome(t);
   const db = new DatabaseSync(join(home, "journal.db"));
-  const pinned = JSON.parse(String(db.prepare("SELECT pinned FROM tasks").get()?.pinned));
-  delete pinned.workers.maker;
-  db.prepare("UPDATE tasks SET pinned = ?").run(JSON.stringify(pinned));
+  const compiled = JSON.parse(String(db.prepare("SELECT text FROM compilations").get()?.text));
+  delete compiled.workers.maker;
+  // The changed text is stored under its own hash, as a start would have stored it.
+  const text = JSON.stringify(compiled);
+  const hash = createHash("sha256").update(text).digest("hex");
+  db.prepare("UPDATE compilations SET hash = ?, text = ?").run(hash, text);
+  db.prepare("UPDATE tasks SET plan = ?").run(hash);
   db.close();
   const wired = wiring();
   const human = {};

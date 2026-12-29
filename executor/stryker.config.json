@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
-  "commandRunner": { "command": "npm test && NODE_OPTIONS='--import ./test/no-full-flush.mjs' npm run -s contract" },
+  "commandRunner": { "command": "npm test && NODE_OPTIONS=\"$NODE_OPTIONS --import ./test/no-full-flush.mjs\" npm run -s contract" },
   "mutate": ["src/**/*.mjs"],
   "reporters": ["json", "clear-text", "progress"],
   "concurrency": 8

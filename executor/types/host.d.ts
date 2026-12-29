@@ -112,7 +112,8 @@ type Entry = {
   seq: number;
   records: EngineRecord[];
   command?: { key: string; content: string };
-  pinned?: Pinned;
+  /** What a new task is pinned to: the hash and text of its compilation, and its versions. */
+  pinned?: { plan: string; text: string; versions: PinnedVersions };
 };
 
 type CallOptions = { abort: AbortController; limits: Limits; report: Report };

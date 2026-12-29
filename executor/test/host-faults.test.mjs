@@ -142,11 +142,11 @@ await test("a rollback journal of another format is refused with its home unchan
   await mkdir(home);
   const path = join(home, "journal.db");
   const other = new DatabaseSync(path);
-  other.exec("CREATE TABLE t(x); PRAGMA user_version = 2; INSERT INTO t VALUES (1)");
+  other.exec("CREATE TABLE t(x); PRAGMA user_version = 1; INSERT INTO t VALUES (1)");
   other.close();
   const before = await readFile(path);
   await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
-    assert.match(String(error), /journal\.db holds format 2/);
+    assert.match(String(error), /journal\.db holds format 1/);
     return refusal("unsupported")(error);
   });
   assert.deepEqual(await readdir(home), ["journal.db"]);
@@ -567,7 +567,7 @@ function writeJournal(path, body) {
 }
 
 const WAL_MODE = `db.exec("PRAGMA journal_mode = WAL");`;
-const FORMAT_2 = `db.exec("CREATE TABLE t(x); PRAGMA user_version = 2");`;
+const FORMAT_1 = `db.exec("CREATE TABLE t(x); PRAGMA user_version = 1");`;
 const CUT_OFF = `db.exec("PRAGMA cache_size = 1; BEGIN EXCLUSIVE");
   db.prepare("INSERT INTO t VALUES (?)").run("x".repeat(2_000_000));
   process.kill(process.pid, "SIGKILL");`;
@@ -583,7 +583,7 @@ async function contentsOf(home) {
   return contents;
 }
 
-// What a home of format 2 holds, read by a connection of its own after the host has gone.
+// What a home of format 1 holds, read by a connection of its own after the host has gone.
 /** @param {string} home */
 function foreignJournal(home) {
   const journal = new DatabaseSync(join(home, "journal.db"));
@@ -603,8 +603,8 @@ function foreignJournal(home) {
 
 /** @type {[string, (path: string) => Promise<void>][]} */
 const CLOSED_CLEANLY = [
-  ["rollback mode", async (path) => writeJournal(path, FORMAT_2)],
-  ["write-ahead mode", async (path) => writeJournal(path, WAL_MODE + FORMAT_2)],
+  ["rollback mode", async (path) => writeJournal(path, FORMAT_1)],
+  ["write-ahead mode", async (path) => writeJournal(path, WAL_MODE + FORMAT_1)],
   ["a file that is no database", async (path) => writeFile(path, "notes\n".repeat(256))],
 ];
 
@@ -626,15 +626,15 @@ const WRITER_DIED = [
   [
     "in the middle of a transaction",
     async (path) => {
-      writeJournal(path, FORMAT_2 + ROW);
+      writeJournal(path, FORMAT_1 + ROW);
       writeJournal(path, CUT_OFF);
     },
   ],
-  ["in write-ahead mode", async (path) => writeJournal(path, WAL_MODE + FORMAT_2 + ROW + KILLED)],
+  ["in write-ahead mode", async (path) => writeJournal(path, WAL_MODE + FORMAT_1 + ROW + KILLED)],
   [
     "in write-ahead mode, its index lost",
     async (path) => {
-      writeJournal(path, WAL_MODE + FORMAT_2 + ROW + KILLED);
+      writeJournal(path, WAL_MODE + FORMAT_1 + ROW + KILLED);
       await rm(`${path}-shm`);
     },
   ],
@@ -647,7 +647,7 @@ for (const [name, prepare] of WRITER_DIED) {
     await prepare(join(home, "journal.db"));
     assert.ok((await readdir(home)).length > 1, "the writer left its log beside the journal");
     await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
-      assert.match(String(error), /journal\.db holds format 2/);
+      assert.match(String(error), /journal\.db holds format 1/);
       return refusal("unsupported")(error);
     });
     const files = await readdir(home);
@@ -658,13 +658,13 @@ for (const [name, prepare] of WRITER_DIED) {
     );
     assert.deepEqual(
       foreignJournal(home),
-      { format: 2, tables: ["t"], rows: 1 },
+      { format: 1, tables: ["t"], rows: 1 },
       "as its writer committed it",
     );
   });
 }
 
-await test("a format 1 journal that another tool switched to write-ahead mode returns to rollback mode", async (t) => {
+await test("a format 2 journal that another tool switched to write-ahead mode returns to rollback mode", async (t) => {
   const root = await scratch(t);
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });

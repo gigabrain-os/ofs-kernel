@@ -4,7 +4,7 @@ import { compile } from "../ofs/index.mjs";
 import { call, failure, outcome } from "./calls.mjs";
 import { normalize } from "./commands.mjs";
 import { Feeds } from "./feeds.mjs";
-import { Journal } from "./journal.mjs";
+import { hashOf, Journal } from "./journal.mjs";
 
 const RECOVER = "Make the home writable, open it again and send the command again with its key.";
 const REOPEN = "Open the home again.";
@@ -110,6 +110,7 @@ export class Runtime {
   /** @param {StartCommand} sent @param {string} content @returns {Promise<Snapshot>} */
   async #start(sent, content) {
     const compiled = await compile(sent.dir);
+    const text = JSON.stringify(compiled);
     const pinned = { ...compiled, versions: this.#pin(compiled.plan) };
     // Compiling read files; the home may have changed meanwhile.
     this.#requireOpen();
@@ -117,7 +118,8 @@ export class Runtime {
     if (repeated !== null) return repeated;
     const { dir: factory, request: asked, by, stage, from } = sent;
     const id = randomUUID();
-    const begun = this.#started(id, { factory, request: asked, by, stage, from });
+    const plan = hashOf(text);
+    const begun = this.#started(id, { factory, request: asked, by, stage, from, plan });
     if (begun.earlier !== null && !FINAL.includes(begun.earlier.status)) {
       const next = "Continue a task once it has completed, failed or been cancelled.";
       throw fault("conflict", `task ${from} has not ended`, next, "from");
@@ -125,7 +127,8 @@ export class Runtime {
     const step = reduce(pinned.plan, null, begun);
     /** @type {Task} */
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
-    this.#record(task, step, { command: { key: sent.key, content }, pinned });
+    const stored = { plan, text, versions: pinned.versions };
+    this.#record(task, step, { command: { key: sent.key, content }, pinned: stored });
     return snapshot(task);
   }
 

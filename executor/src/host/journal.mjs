@@ -7,19 +7,21 @@
 // Every open takes that lock first and reads the format under it. When the last writer died,
 // SQLite recovers the journal on the way, to the last state that writer committed. A journal of
 // another format is then refused before this host creates a table, a row or a file of its own.
+import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { FINAL, fault } from "../engine/reduce.mjs";
 
 // Raise FORMAT whenever a host would read an existing journal differently, pinned plans included.
-const FORMAT = 1;
+const FORMAT = 2;
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 const PAGE = 256;
 const TABLES = `
-CREATE TABLE tasks (id TEXT PRIMARY KEY, pinned TEXT NOT NULL) STRICT;
+CREATE TABLE compilations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;
+CREATE TABLE tasks (id TEXT PRIMARY KEY, plan TEXT NOT NULL, versions TEXT NOT NULL) STRICT;
 CREATE TABLE commands (key TEXT PRIMARY KEY, id TEXT NOT NULL, content TEXT NOT NULL) STRICT;
 CREATE TABLE events (pos INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, seq INTEGER NOT NULL,
   type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE (id, seq)) STRICT;
@@ -48,7 +50,7 @@ export class Journal {
       const tables = this.#db.prepare("SELECT count(*) AS n FROM sqlite_schema").get()?.n;
       if (format === 0 && tables === 0) this.#db.exec(TABLES);
       else if (format !== FORMAT) throw unsupported(path, `format ${format}`);
-      // Format 1 is kept in rollback mode, also when another tool switched the file over.
+      // The journal is kept in rollback mode, also when another tool switched the file over.
       this.#db.exec("COMMIT; PRAGMA journal_mode = DELETE");
     } catch (error) {
       this.#db.close();
@@ -63,9 +65,11 @@ export class Journal {
     this.#db.exec("BEGIN");
     try {
       if (pinned !== undefined) {
-        this.#db
-          .prepare("INSERT INTO tasks (id, pinned) VALUES (?, ?)")
-          .run(id, JSON.stringify(pinned));
+        // A compilation is stored once, under its hash, and never changed.
+        const stored = this.#db.prepare("INSERT OR IGNORE INTO compilations VALUES (?, ?)");
+        stored.run(pinned.plan, pinned.text);
+        const task = this.#db.prepare("INSERT INTO tasks (id, plan, versions) VALUES (?, ?, ?)");
+        task.run(id, pinned.plan, JSON.stringify(pinned.versions));
       }
       if (command !== undefined) {
         const row = this.#db.prepare("INSERT INTO commands (key, id, content) VALUES (?, ?, ?)");
@@ -85,10 +89,17 @@ export class Journal {
     }
   }
 
+  // What a task is pinned to. The compilation its hash names must be there and hash to it.
   /** @param {string} id @returns {Pinned | null} */
   pinned(id) {
-    const row = this.#db.prepare("SELECT pinned FROM tasks WHERE id = ?").get(id);
-    return row === undefined ? null : JSON.parse(String(row.pinned));
+    const from = "tasks LEFT JOIN compilations ON hash = plan WHERE id = ?";
+    const row = this.#db.prepare(`SELECT plan, versions, text FROM ${from}`).get(id);
+    if (row === undefined) return null;
+    if (hashOf(String(row.text)) !== row.plan) {
+      const next = "Restore the journal from a copy; a compilation in it is missing or changed.";
+      throw fault("unsupported", `the compilation of task ${id} does not match its hash`, next);
+    }
+    return { ...JSON.parse(String(row.text)), versions: JSON.parse(String(row.versions)) };
   }
 
   /** @param {string} key @returns {{ id: string, content: string } | null} */
@@ -137,6 +148,11 @@ export class Journal {
   close() {
     this.#db.close();
   }
+}
+
+/** @param {string} text @returns {string} The SHA-256 of a compilation's text, in lowercase hex. */
+export function hashOf(text) {
+  return createHash("sha256").update(text).digest("hex");
 }
 
 // Create a home that is new, and refuse one the process may not write, before SQLite opens it:

@@ -65,13 +65,13 @@ export class Feeds {
       const next = "Pass the last seq or pos you have seen, or leave it out.";
       throw fault("invalid", "watch resumes after a whole number", next);
     }
-    if (id !== null && this.#journal.pinned(id) === null) {
+    // Everything committed up to here is replayed from the journal; everything later is queued.
+    const replayed = this.#journal.last(id);
+    if (id !== null && replayed === 0) {
       throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
     }
-    // Everything committed up to here is replayed from the journal; everything later is queued.
     // A task that has ended is replayed whole, remarks after its end included; a watcher of a task
     // that has not meets its terminal event live and closes there.
-    const replayed = this.#journal.last(id);
     const finished = id !== null && !this.#unfinished(id);
     Object.assign(subscriber, { id, cursor: after });
     this.#subscribers.add(subscriber);

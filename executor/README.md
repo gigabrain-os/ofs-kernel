@@ -132,8 +132,12 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
   and reads the format under it. SQLite's own housekeeping on open is outside the rule: when a
   journal's writer died, SQLite recovers it, which restores the last state that writer
   committed. A foreign home that was closed cleanly keeps its file list and bytes.
-- A format 1 home whose writer died, a commit cut off midway included, opens at its last commit
-  and its pending call is made again. A format 1 journal that another tool switched to
+- The journal stores a compilation once, under the SHA-256 of its text; a task stores the hash,
+  and `started` carries it as `plan`. A task whose compilation is missing from the journal or
+  no longer matches its hash is refused with `unsupported`: at open while it is unfinished, at
+  the operation that needs its state once it has ended. Watching loads no compilation.
+- A format 2 home whose writer died, a commit cut off midway included, opens at its last commit
+  and its pending call is made again. A format 2 journal that another tool switched to
   write-ahead mode is returned to rollback mode.
 - A home or journal the process may not create, read or write is refused at open as `invalid`,
   with the cause in the message.
@@ -164,4 +168,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 319 of 600, ofs 367, host 896, cli 257, total 1,839 of 3,000.
+lines: engine 319 of 600, ofs 367, host 914, cli 257, total 1,857 of 3,000.

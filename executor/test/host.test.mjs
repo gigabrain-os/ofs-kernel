@@ -183,7 +183,7 @@ async function seqOf(result) {
 
 /** @param {string | null} id */
 function queued(id) {
-  const journal = { pinned: () => ({}), last: () => 0, page: () => [] };
+  const journal = { last: () => 1, page: () => [] };
   const feeds = new Feeds(/** @type {any} */ (journal), () => true);
   const feed = feeds.watch(id, 0);
   return { feeds, feed };
@@ -425,7 +425,7 @@ await test("a journal of another format version is refused with its files unchan
   await first.close();
   const journal = join(home, "journal.db");
   const db = new DatabaseSync(journal);
-  db.exec("PRAGMA user_version = 2");
+  db.exec("PRAGMA user_version = 1");
   db.close();
   const files = await readdir(home);
   const bytes = await readFile(journal);

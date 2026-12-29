@@ -29,7 +29,7 @@
     "check": "npm run -s format:check && npm run -s types:placement && npm run -s typecheck && npm run -s lint && npm run -s unused && npm run -s contract && npm run -s boundary",
     "types:placement": "! grep -rnE \"@(typedef|callback|property|prop|template)\\\\b\" src",
     "unused": "knip",
-    "test": "NODE_OPTIONS='--import ./test/no-full-flush.mjs' node --no-warnings --test \"test/*.test.mjs\"",
+    "test": "NODE_OPTIONS=\"$NODE_OPTIONS --import ./test/no-full-flush.mjs\" node --no-warnings --test \"test/*.test.mjs\"",
     "mutate": "stryker run",
     "model": "node model/check.mjs",
     "lock": "npm run -s check && npm test && node lock.mjs verify",

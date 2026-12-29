@@ -62,7 +62,7 @@ type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean;
 type Started = {
   type: "started";
   id: string;
-  data: { factory: string; request: string; by: string | null; stage?: string | null; from?: string | null };
+  data: { factory: string; request: string; by: string | null; stage?: string | null; from?: string | null; plan?: string };
   /** The state the task named by from ended in. */
   earlier?: TaskState | null;
 };
