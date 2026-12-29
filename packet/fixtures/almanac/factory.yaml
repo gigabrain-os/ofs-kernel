@@ -1,0 +1,59 @@
+schemaVersion: "0.2.0"
+name: almanac
+repositories: []
+workerDefaults: {model: local}
+blueprint:
+  worker: lead
+  start: {to: gather}
+  stages:
+    gather:
+      worker: collector
+      start: {to: measure}
+      stages:
+        measure:
+          worker: collector
+          prompt: Record the readings the request names.
+          to: tally
+        tally:
+          worker: clerk
+          prompt: Add up the readings.
+          to: end
+      to: settle
+    settle:
+      worker: arbiter
+      start:
+        to:
+          - {stage: compare, when: The tally is disputed.}
+          - {stage: seal, when: The tally is plain.}
+      stages:
+        compare:
+          worker: arbiter
+          prompt: Set the tally beside the figure of last year.
+          to: seal
+        seal:
+          worker: clerk
+          start: {to: stamp}
+          stages:
+            stamp:
+              worker: clerk
+              prompt: Write the figure out in words.
+              to: end
+          to: end
+      gates:
+        keeper: {prompt: Keep this figure?, outputs: keep | redo}
+      to:
+        - {stage: gather, when: The keeper answered redo.}
+        - {stage: issue, when: The keeper answered keep.}
+    issue:
+      worker: printer
+      start: {to: compose}
+      stages:
+        compose:
+          worker: printer
+          prompt: Set the page for the figure.
+          to: proof
+        proof:
+          worker: clerk
+          prompt: Read the page against the figure.
+          to: end
+      to: end

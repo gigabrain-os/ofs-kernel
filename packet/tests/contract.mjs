@@ -25,7 +25,9 @@ const turn=async (x,signal,report)=>{
   a.ok(x.effect && x.session && x.model==='local' && x.system && 'dir' in x && x.results && x.answers);
   if(x.request==='slow'){await held;report({note:'half'})}
   if(x.kind==='judge'){
-    a.equal(x.worker,'lead');
+    a.equal(x.worker==='lead',x.session===calls.find(y=>y.task===x.task && y.kind==='judge' && y.worker==='lead')?.session);
+    if(x.prompt.startsWith('The tally is disputed'))return {yes:x.request==='disputed'};
+    if(x.prompt.startsWith('The keeper answered'))return {yes:x.prompt===`The keeper answered ${x.answers.keeper.text}.`};
     if(x.prompt.startsWith('The reader requested'))return {yes:x.previous==='revise'};
     if(x.prompt.startsWith('The reader accepted'))return {yes:x.previous==='accept'};
     if(x.prompt.startsWith('The owner answered'))return {yes:x.prompt===`The owner answered ${x.answers.decision.text}.`};
@@ -59,9 +61,9 @@ async function until(id,status,after=0){
   if(status!=='waiting')a.equal(events.at(-1).type,status);
   return s;
 }
-async function mutate(name,change,code){
+async function mutate(name,change,code,source='maintenance'){
   const dir=join(fixtures,name);
-  await cp(join(fixtures,'maintenance'),dir,{recursive:true});
+  await cp(join(fixtures,source),dir,{recursive:true});
   const path=join(dir,'factory.yaml'),before=await readFile(path,'utf8'),n=calls.length;
   const after=change(before);a.notEqual(before,after);await writeFile(path,after);
   await bad(api.send(start(name)),code);a.equal(calls.length,n);
@@ -276,6 +278,77 @@ try{
   await api.send({kind:'cancel',key:'hold-again-stop',id:h.id},human);
   await until(h.id,'cancelled');
   console.log('ok: a new task continues an ended one from a stage and leaves it as it was');
+  const al=await api.send(start('almanac')),ask1=await until(al.id,'waiting');
+  a.equal(ask1.gate.name,'keeper');
+  await api.send({kind:'answer',key:'al-redo',id:al.id,gate:ask1.gate.id,text:'redo'},human);
+  const ask2=await until(al.id,'waiting',ask1.seq);a.notEqual(ask1.gate.id,ask2.gate.id);
+  await api.send({kind:'answer',key:'al-keep',id:al.id,gate:ask2.gate.id,text:'keep'},human);
+  a.equal((await until(al.id,'completed')).output,'proof');
+  const parts=calls.filter(x=>x.task===al.id),made2=parts.filter(x=>x.kind==='work'),asked=parts.filter(x=>x.kind==='judge');
+  a.deepEqual(made2.map(x=>[x.visit,x.stage,x.worker]),[[1,'measure','collector'],[2,'tally','clerk'],[4,'stamp','clerk'],[7,'measure','collector'],[8,'tally','clerk'],[10,'stamp','clerk'],[13,'compose','printer'],[14,'proof','clerk']]);
+  a.deepEqual(asked.map(x=>[x.worker,x.stage,x.prompt.split(' ').at(-1)]),[['arbiter','start','disputed.'],['arbiter','start','plain.'],['lead','settle','redo.'],['arbiter','start','disputed.'],['arbiter','start','plain.'],['lead','settle','redo.'],['lead','settle','keep.']]);
+  a.equal(new Set([made2[0],made2[1],made2[2],asked[0],asked[2],made2[6],made2[7]].map(x=>x.session)).size,7);
+  a.ok(parts.every(x=>x.session===parts.find(y=>y.kind===x.kind && (x.kind==='work'?y.stage===x.stage:y.worker===x.worker)).session));
+  a.equal(asked[0].previous,'tally');a.deepEqual(asked[0].answers,{});
+  a.equal(made2[2].previous,'tally');
+  a.deepEqual(made2[2].results,{measure:{visit:1,text:'measure',answers:{}},tally:{visit:2,text:'tally',answers:{}},gather:{visit:3,text:'tally',answers:{}}});
+  const redone={keeper:{text:'redo',note:null}},kept2={keeper:{text:'keep',note:null}};
+  a.equal(asked[2].previous,'stamp');a.deepEqual(asked[2].answers,redone);
+  a.equal(made2[3].previous,'stamp');a.deepEqual(made2[3].answers,redone);
+  a.equal(made2[6].previous,'stamp');a.deepEqual(made2[6].answers,kept2);
+  a.deepEqual(made2[6].results,{measure:{visit:7,text:'measure',answers:{}},tally:{visit:8,text:'tally',answers:{}},gather:{visit:9,text:'tally',answers:{}},stamp:{visit:10,text:'stamp',answers:{}},seal:{visit:11,text:'stamp',answers:{}},settle:{visit:12,text:'stamp',answers:kept2}});
+  const story=[];
+  for await(const e of api.watch(al.id))story.push(e);
+  a.deepEqual(story.filter(e=>e.type==='exited').map(e=>[e.data.stage,e.data.visit,e.data.scope]),[['gather',3,undefined],['seal',5,'settle'],['settle',6,undefined],['gather',9,undefined],['seal',11,'settle'],['settle',12,undefined],['issue',15,undefined]]);
+  a.deepEqual(story.filter(e=>e.type==='entered').map(e=>[e.data.stage,e.data.scope]),[['measure','gather'],['tally','gather'],['stamp','seal'],['measure','gather'],['tally','gather'],['stamp','seal'],['compose','issue'],['proof','issue']]);
+  a.ok(story.some(e=>e.type==='routed' && e.data.from==='start' && e.data.to==='seal' && e.data.scope==='settle'));
+  a.ok(story.some(e=>e.type==='routed' && e.data.from==='seal' && e.data.to==='end' && e.data.scope==='settle'));
+  a.ok(story.some(e=>e.type==='routed' && e.data.from==='settle' && e.data.to==='gather' && !('scope' in e.data)));
+  a.deepEqual(story.filter(e=>e.type==='gate.opened').map(e=>[e.data.stage,e.data.visit,'scope' in e.data]),[['settle',6,false],['settle',12,false]]);
+  a.ok(log.every(e=>!('scope' in e.data)));a.equal(story[0].data.until,null);
+  console.log('ok: four nested parts, each judged by its own worker in its own session, with flat results');
+  const part={...start('almanac','part','disputed'),stage:'settle',until:'settle'};
+  const pt=await api.send(part),ask3=await until(pt.id,'waiting');
+  a.equal((await api.send(part)).id,pt.id);
+  await bad(api.send({...part,until:'seal'}),'conflict');
+  await api.close();api=null;
+  await boot();
+  a.deepEqual(await api.read(pt.id),ask3);
+  await api.send({kind:'answer',key:'part-keep',id:pt.id,gate:ask3.gate.id,text:'keep'},human);
+  a.equal((await until(pt.id,'completed')).output,'stamp');
+  const alone=calls.filter(x=>x.task===pt.id);
+  a.deepEqual(alone.map(x=>[x.kind,x.visit,x.stage,x.worker]),[['judge',0,'start','arbiter'],['work',1,'compare','arbiter'],['work',2,'stamp','clerk']]);
+  a.equal(alone[0].session,alone[1].session);a.equal(alone[0].previous,null);a.equal(alone[1].previous,null);
+  const short=[];
+  for await(const e of api.watch(pt.id))short.push(e);
+  a.equal(short[0].data.until,'settle');a.equal(short[0].data.stage,'settle');
+  a.deepEqual(short.filter(e=>e.type==='exited').map(e=>[e.data.stage,e.data.visit]),[['seal',3],['settle',4]]);
+  a.deepEqual(short.slice(-2).map(e=>e.type),['gate.answered','completed']);
+  const lf=await api.send({...start('almanac','leaf'),until:'tally'});
+  a.equal((await until(lf.id,'completed')).output,'tally');
+  a.deepEqual(calls.filter(x=>x.task===lf.id).map(x=>[x.kind,x.visit,x.stage]),[['work',1,'measure'],['work',2,'tally']]);
+  const ins=await api.send({...start('almanac','inside'),stage:'stamp'}),ask4=await until(ins.id,'waiting');
+  a.equal(ask4.gate.name,'keeper');
+  a.deepEqual(calls.filter(x=>x.task===ins.id).map(x=>[x.kind,x.visit,x.stage]),[['work',1,'stamp']]);
+  await api.send({kind:'cancel',key:'inside-stop',id:ins.id},human);
+  await until(ins.id,'cancelled');
+  for(const more of [{until:'nowhere'},{until:7},{until:''},{until:null}]){
+    const n=calls.length;
+    await bad(api.send({...start('almanac','refused '+JSON.stringify(more)),...more}),'invalid');
+    a.equal(calls.length,n);
+  }
+  console.log('ok: one part runs alone with until, across a restart, and a task enters inside a part');
+  const scoped=(name,change,code)=>mutate(name,change,code,'almanac');
+  await scoped('scope-foreman',s=>s.replace('worker: clerk\n          prompt: Read','worker: lead\n          prompt: Read'),'invalid');
+  await scoped('scope-self',s=>s.replace('worker: clerk\n          start','worker: arbiter\n          start'),'invalid');
+  await scoped('scope-start-end',s=>s.replace('start: {to: stamp}','start: {to: end}'),'invalid');
+  await scoped('scope-cousin',s=>s.replace('to: tally','to: stamp'),'invalid');
+  await scoped('scope-twin',s=>s.replaceAll('stamp','measure'),'invalid');
+  await scoped('scope-no-end',s=>s.replace('to: proof','to: compose'),'invalid');
+  await scoped('scope-inputs',s=>s.replace('      start: {to: compose}','      inputs: The figure.\n      start: {to: compose}'),'unsupported');
+  await scoped('scope-outputs',s=>s.replace('      start: {to: compose}','      outputs: The page.\n      start: {to: compose}'),'unsupported');
+  await scoped('scope-check',s=>s.replace('      start: {to: compose}','      x-ref: {check: parses}\n      start: {to: compose}'),'unsupported');
+  console.log('ok: scopes that break the rules of the specification or of the profile refused before dispatch');
   await mutate('wrong-version',s=>s.replace('0.2.0','0.1'),'unsupported');
   await mutate('missing-target',s=>s.replace('stage: priority','stage: absent'),'invalid');
   await mutate('bad-root',s=>s.replace('worker: lead','worker: nobody'),'invalid');

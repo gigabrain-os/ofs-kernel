@@ -12,7 +12,7 @@ Open Factory Spec 0.2.0 at commit 131a6e04ef01c287967a0470a55a9cf48b05b907 (upst
 | 4.1 | Shared components: extends, references ALIAS/NAME, imports, exports, settings blocks | extends, and ALIAS/NAME where OFS defines it (worker, runner, model router), are refused where written in an inspected file. imports/ is not opened and its presence is not a refusal: what it would add to the factory is outside, for a resolver that hands the executor an expanded local tree. |
 | 5.1 | factory.yaml | Executor, as PROFILE.md lists. agentDefaults, codeForges, cloudProviders, integrations, scorerDefaults: refused. |
 | 5.2 | Workers | Executor. spawnableBy beside a blueprint is invalid by OFS; a factory without a blueprint is unsupported here. |
-| 5.3 | Blueprint | Executor: one flat scope. Nested scopes: refused for now. Gate answers in prose: refused. |
+| 5.3 | Blueprint | Executor: the root scope and inline nested scopes. inputs, outputs and a check on a scope stage: refused. Imported scopes: refused, for a resolver outside. Gate answers in prose: refused. |
 | 5.4 | Automations | Outside. One that targets a stage starts a task with stage. One that targets a worker, and per-run overrides, have no counterpart in this API. |
 | 5.5 | Runners | Outside. The executor checks only that a named runner file is there. |
 | 5.6 | Webhooks | Outside. |
