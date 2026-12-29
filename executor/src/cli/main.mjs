@@ -26,18 +26,9 @@ const OPTIONS = /** @type {const} */ ({
   after: { type: "string" },
   follow: { type: "boolean" },
 });
-const SHOWN = [
-  "stage",
-  "visit",
-  "kind",
-  "worker",
-  "name",
-  "to",
-  "text",
-  "yes",
-  "ok",
-  "reason",
-].concat(["prompt", "outputs", "output", "request", "note", "dir", "by"]);
+// The fields of an event that a line of the record shows, in this order.
+const SHOWN =
+  "stage visit kind worker name to text yes ok reason prompt outputs output request note dir by";
 const OBSERVER = "this terminal has no trusted functions";
 const FINAL = new Set(["completed", "failed", "cancelled"]);
 /** @type {Record<string, (context: CliContext) => Promise<void>>} */
@@ -206,9 +197,9 @@ function print(flags, snapshot) {
 function describeItem(item, flags, home) {
   if (flags.json) return JSON.stringify(item);
   const where = "seq" in item ? String(home ? item.pos : item.seq).padStart(4) : "   ~";
-  const fields = SHOWN.filter(
-    (field) => item.data[field] !== undefined && item.data[field] !== null,
-  ).map((field) => `${field}=${JSON.stringify(item.data[field])}`);
+  const fields = SHOWN.split(" ")
+    .filter((field) => item.data[field] !== undefined && item.data[field] !== null)
+    .map((field) => `${field}=${JSON.stringify(item.data[field])}`);
   const error = /** @type {FaultData | undefined} */ (item.data.error);
   if (error !== undefined) fields.push(`${error.code}: ${error.message}`);
   if (item.type === "progress") fields.push(JSON.stringify(item.data));

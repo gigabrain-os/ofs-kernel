@@ -3,15 +3,7 @@ import { join } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { refuse } from "./fault.mjs";
 
-const OTHER_RESOURCES = [
-  "stages",
-  "skills",
-  "automations",
-  "runners",
-  "webhooks",
-  "scorers",
-  "benchmarks",
-];
+const OTHER_RESOURCES = "stages skills automations runners webhooks scorers benchmarks".split(" ");
 const FENCE = "---";
 
 /** @param {string} dir @returns {Promise<Mapping>} */

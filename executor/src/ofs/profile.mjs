@@ -1,14 +1,9 @@
 import { refuse } from "./fault.mjs";
 
 const FACTORY = "factory.yaml";
-const FACTORY_FIELDS = [
-  "schemaVersion",
-  "name",
-  "description",
-  "repositories",
-  "workerDefaults",
-  "blueprint",
-];
+const FACTORY_FIELDS = "schemaVersion name description repositories workerDefaults blueprint".split(
+  " ",
+);
 const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", "x-ref"];
 const WORKER_FIELDS = ["description", "workerRole", "model"];
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
