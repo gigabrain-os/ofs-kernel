@@ -1,30 +1,24 @@
 import { fault } from "../engine/reduce.mjs";
 
-const REQUIRED = {
-  start: ["dir", "request"],
-  answer: ["id", "gate"],
-  cancel: ["id"],
-  annotate: ["id", "type"],
+const FIELDS = {
+  start: { needs: ["dir", "request"], takes: ["stage", "from", "by"] },
+  answer: { needs: ["id", "gate"], takes: ["text", "note", "by"] },
+  cancel: { needs: ["id"], takes: ["by"] },
+  annotate: { needs: ["id", "type"], takes: ["data", "by"] },
 };
 const NEXT = "Send start, answer, cancel or annotate with the fields API 1 lists.";
-const OPTIONAL = {
-  start: ["stage", "from", "by"],
-  answer: ["text", "note", "by"],
-  cancel: ["by"],
-  annotate: ["data", "by"],
-};
 const REMARK = 65536;
 
 // Check the shape of a command and give it one canonical form, which is its content for a repeated key.
 /** @param {unknown} command @returns {Command} */
 export function normalize(command) {
   const given = /** @type {Record<string, unknown>} */ (command ?? {});
-  const kind = /** @type {keyof typeof REQUIRED} */ (given.kind);
-  if (typeof given !== "object" || typeof kind !== "string" || !Object.hasOwn(REQUIRED, kind)) {
+  const kind = /** @type {keyof typeof FIELDS} */ (given.kind);
+  if (typeof given !== "object" || typeof kind !== "string" || !Object.hasOwn(FIELDS, kind)) {
     throw invalid("a command has kind start, answer, cancel or annotate", "kind");
   }
-  const named = ["key", ...REQUIRED[kind]];
-  requireFields(given, named, ["kind", ...named, ...OPTIONAL[kind]]);
+  const named = ["key", ...FIELDS[kind].needs];
+  requireFields(given, named, ["kind", ...named, ...FIELDS[kind].takes]);
   const { key, dir, request, id, gate, text, type } = /** @type {Record<string, string>} */ (given);
   const by = given.by ?? null;
   if (kind === "start") {
