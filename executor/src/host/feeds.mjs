@@ -40,6 +40,8 @@ export class Feeds {
 
   /** @param {() => Subscriber} subscribe @returns {AsyncGenerator<FeedItem, undefined, undefined>} */
   async *#items(subscribe) {
+    if (this.#failure !== null) throw this.#failure;
+    if (this.#closed) return;
     const subscriber = subscribe();
     for (;;) {
       const item = this.#take(subscriber);
@@ -81,8 +83,6 @@ export class Feeds {
 
   /** @param {unknown} id @param {unknown} after @returns {Subscriber} */
   #subscribe(id, after) {
-    if (this.#failure !== null) throw this.#failure;
-    if (this.#closed) return this.#idle();
     if (id !== null && (typeof id !== "string" || id === "")) {
       const next = "Pass a task ID, or null for the home feed.";
       throw fault("invalid", "watch takes a nonempty task ID or null", next);
@@ -94,28 +94,21 @@ export class Feeds {
     if (id !== null && this.#journal.pinned(id) === null) {
       throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
     }
-    // Everything committed up to here is replayed from the journal; everything later is queued.
-    const replayed = this.#journal.last(id);
-    const finished = id !== null && !this.#unfinished(id);
     /** @type {Subscriber} */
-    const subscriber = { ...this.#idle(), id, cursor: after, state: "replay", replayed, finished };
-    this.#subscribers.add(subscriber);
-    return subscriber;
-  }
-
-  /** @returns {Subscriber} */
-  #idle() {
-    return {
-      id: null,
-      cursor: 0,
-      state: "done",
-      replayed: 0,
-      finished: false,
+    const subscriber = {
+      id,
+      cursor: after,
+      state: "replay",
       page: [],
       items: [],
       wake: null,
       failure: null,
+      // Everything committed up to here is replayed from the journal; everything later is queued.
+      replayed: this.#journal.last(id),
+      finished: id !== null && !this.#unfinished(id),
     };
+    this.#subscribers.add(subscriber);
+    return subscriber;
   }
 
   // The next item this subscriber has not seen, or null when it has to wait.
