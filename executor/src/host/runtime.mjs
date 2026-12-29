@@ -5,6 +5,7 @@ import { call, failure, outcome } from "./calls.mjs";
 import { normalize } from "./commands.mjs";
 import { Feeds } from "./feeds.mjs";
 import { Journal } from "./journal.mjs";
+import { replayEvent } from "./replay.mjs";
 
 const RECOVER = "Make the home writable, open it again and send the command again with its key.";
 const REOPEN = "Open the home again.";
@@ -152,34 +153,23 @@ export class Runtime {
     return this.#unfinished.get(id) ?? this.#load(id);
   }
 
-  // Derive a task from its journal. An event the reducer did not announce is the next recorded
-  // input; the records it emits for that input are the events that follow.
+  // Derive a task from its journal: the reducer replays each recorded input and must emit the rest.
   /** @param {string} id @returns {Task} */
   #load(id) {
     const pinned = this.#journal.pinned(id);
     if (pinned === null) {
       throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
     }
-    /** @type {TaskState | null} */
-    let state = null;
-    let announced = 0;
-    let seq = 0;
+    /** @type {Replay} */
+    let replay = { state: null, expected: [], seq: 0 };
     for (
       let page = this.#journal.page(id, 0);
       page.length > 0;
-      page = this.#journal.page(id, seq)
+      page = this.#journal.page(id, replay.seq)
     ) {
-      for (const { type, data } of page) {
-        if (announced === 0) {
-          const input = /** @type {EngineInput} */ ({ type, id, data });
-          const step = reduce(pinned.plan, state, input);
-          state = step.state;
-          announced = step.records.length;
-        }
-        announced -= 1;
-        seq += 1;
-      }
+      for (const event of page) replay = replayEvent(pinned.plan, replay, event);
     }
+    const { state, seq } = replay;
     if (state === null) throw fault("unsupported", `task ${id} has no events`, REOPEN);
     return { id, pinned, state, seq, held: this.#heldBy(pinned, state), running: null };
   }
@@ -300,8 +290,14 @@ export class Runtime {
       const input = { ...shared, text: pending.text };
       return dispatchTo(checks[pending.check], `check:${pending.check}`, input);
     }
+    const { worker } = pending;
+    const staffed = Object.hasOwn(pinned.workers, worker) ? pinned.workers[worker] : undefined;
+    if (staffed === undefined) {
+      const message = `the pinned plan of task ${task.id} has no worker ${worker}`;
+      throw fault("unsupported", message, REOPEN);
+    }
     // A turn receives the whole request of the engine beside the pinned model and prompt of its worker.
-    return dispatchTo(turn, "turn", { ...shared, ...pinned.workers[pending.worker], ...pending });
+    return dispatchTo(turn, "turn", { ...shared, ...staffed, ...pending });
   }
 }
 

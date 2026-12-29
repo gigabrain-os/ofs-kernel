@@ -22,9 +22,26 @@ export class Feeds {
     const subscriber = { id: null, cursor: 0, items: [], wake: null, done: false, failure: null };
     // The generator answers calls made while one is waiting in order.
     const items = this.#items(subscriber, id, after);
+    /** @type {unknown} */
+    let refused = null;
     /** @type {Feed} */
     const feed = {
-      next: () => items.next(),
+      // A watcher that was refused, or open when the host stopped, rejects every later call too.
+      next: () => {
+        const result = items.next().then(
+          (item) => {
+            if (refused !== null) throw refused;
+            return item;
+          },
+          (error) => {
+            refused = error;
+            throw error;
+          },
+        );
+        // A call nobody awaits yet must not end the process when the host stops.
+        result.catch(() => undefined);
+        return result;
+      },
       // Ending the subscriber first releases a call that is waiting for the next item.
       return: () => {
         this.#end(subscriber);
