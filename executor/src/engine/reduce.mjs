@@ -180,9 +180,6 @@ function settle(run, input) {
     const next = "Drop this result; the task has moved on.";
     throw fault("conflict", `effect ${input.data.effect} is not outstanding`, next);
   }
-  if ((input.type === "prepared") !== (call.kind === "workspace") && input.type !== "failed") {
-    throw broken(`a ${input.type} result cannot settle a ${call.kind} call`);
-  }
   const context = { kind: call.kind, stage: call.stage, visit: call.visit };
   run.records.push({ type: input.type, data: { ...input.data, ...context } });
   state.effect = null;
