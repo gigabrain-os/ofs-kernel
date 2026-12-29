@@ -1,0 +1,5 @@
+{
+  "outcome": "approve",
+  "reason": "No finding was refuted and every earlier fix holds; the open items are P2 and one question. F19 is wider than reported (clean homes too, more often than on the previous snapshot) and becomes request-changes if the owner ranks it P1.",
+  "refuted": []
+}

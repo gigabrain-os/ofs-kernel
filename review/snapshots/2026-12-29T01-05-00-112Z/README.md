@@ -1,0 +1,151 @@
+# ofs-executor
+
+A small local executor for [Open Factory Spec](schemas/SOURCE.md) 0.2.0 blueprints. It compiles
+one factory directory into a plan, runs it stage by stage through functions the operator wires,
+pauses at human gates, and keeps everything in one SQLite journal per home. It implements
+API 1 and local blueprint profile 1 of the build packet. Requires Node 24.
+
+| Directory | Role | Imports |
+|---|---|---|
+| `src/engine` | Pure reducer: plan + state + one input → state, records, at most one request | nothing |
+| `src/ofs` | Reads a factory tree, validates it, returns plain plan data | `yaml`, `ajv`, `ajv-formats` |
+| `src/host` | Journal, calls with stall and wall clocks, feeds, `open()` | engine, ofs, `node:sqlite` |
+| `src/cli` | Terminal client `ofs` | host |
+| `schemas` | The nine upstream schemas, unmodified, MIT (see `schemas/LICENSE`) | |
+
+## Use from code
+
+```js
+import { open } from "ofs-executor";
+
+const human = {}; // the capability: answer and cancel need this exact object
+const api = await open({ home, turn, checks: { parses }, workspace, limits: { stall: 600_000 }, human });
+const { id } = await api.send({ kind: "start", key: "order-17", dir: "/factories/repair", request: "…" });
+for await (const event of api.watch(id)) if (event.type === "gate.opened") break;
+const { gate } = await api.read(id);
+await api.send({ kind: "answer", key: "order-17-ok", id, gate: gate.id, text: "keep", note: "fine" }, human);
+await api.close();
+```
+
+`turn`, each check and `workspace` are async functions `(input, signal, report)` with a
+`.version` string. A task pins the versions it started with. A host that binds another version
+holds the task: its snapshot carries `error.code === "unbound"`, reading, answering and
+cancelling still work, and it continues when a host opens with the pinned version. A function
+called again with an effect ID it has seen returns its stored result or rejects with code
+`uncertain`.
+
+## Use from a terminal
+
+The operator writes a launcher that wires the functions and hands over to the client.
+The repository holds one, `examples/launch.mjs`, and a transcript of it, `docs/DEMO.md`; the
+package ships the client and the host they use.
+
+```sh
+export OFS_HOME=~/.ofs
+examples/launch.mjs start examples/snippet 'const a = 1'   # runs to the first gate, then exits
+ofs read TASK                                               # snapshot; add --json for JSON
+ofs watch TASK [--after SEQ]                                # the record, then live to the next pause
+examples/launch.mjs answer TASK keep --gate GATE --note 'why' --by user:ana
+ofs cancel TASK
+ofs feed [--after POS] [--follow]                           # every task of the home
+```
+
+Each command is one process that opens the home, acts and closes it, so a task survives between
+commands at any point. `answer` without a word asks at the terminal; `--gate` ties a scripted
+answer to the gate that was shown. Run bare, `ofs` wires no functions: it inspects, answers and
+cancels, every task is held while it is open, and `start` is refused with `unbound`. Faults
+print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and exit 1.
+
+## What stays with the operator
+
+- **Functions and versions.** Change a `.version` only when tasks already started must stop
+  using that function.
+- **One writer.** A host holds its home through the exclusive lock SQLite keeps on
+  `journal.db`, the one file the host has in a home. Any other `open()` of that home is refused
+  with `conflict`, whether it comes from the same module, a worker thread, a second copy of the
+  package or another process. A crashed process
+  releases the home; the next open calls each pending function again with the same effect ID
+  and input. Any command that keeps a home open drives all of its unfinished tasks.
+- **Workspaces.** `workspace` creates the directory, the launcher removes it after the task's
+  terminal event, reading the home feed from its own saved `pos`. The executor only records the
+  path and passes it on.
+- **Failures.** `failed` is final. `timeout`, `worker`, `check`, `limit` and `uncertain` each
+  carry a `next` line; after `uncertain`, look up the named effect in the adapter before
+  starting a new task.
+- **A journal that stops taking writes.** When a command or the result of a call cannot be
+  recorded (a full disk, a read-only volume), the host stops: the `send` in progress and every
+  open `watch` reject, and every later `send` and `read` throws, with code `uncertain`. The
+  terminal client prints, for example,
+  `uncertain: the host stopped: the journal did not take the result of effect ID for task ID (disk I/O error)`,
+  then the `next` line, and exits 1. The journal keeps the task as it stood before the write.
+  Make the home writable and open it again: a pending call is made again under the same effect
+  ID with the same input, so an adapter that keys its work by effect ID returns the result it
+  already has, and a command sent again with the same key takes effect once.
+- **Limits.** `limits.stall` and `limits.wall` are milliseconds from 1 to 2,147,483,647, fractions included (about
+  24.8 days, the longest delay a Node timer keeps); any other value is refused with `invalid`.
+- **Trust.** Trusted functions run with the launcher's privileges, unsandboxed. Factory files and
+  model output are data: the host hands text to functions and stores text.
+
+## Supported input
+
+| Area | Accepted | Refused |
+|---|---|---|
+| Files | `factory.yaml`, `workers/<name>/worker.md`; one YAML mapping each; CRLF normalised; raw worker body | duplicate keys, several documents, missing fences, an alias without its anchor, a path the process may not read → `invalid`; symbolic links, `stages/`, `skills/`, `automations/`, `runners/`, `webhooks/`, `scorers/`, `benchmarks/` → `unsupported` |
+| Version | `schemaVersion: "0.2.0"`, checked first | any other string → `unsupported` |
+| Factory | `name`, `description`, `repositories` of `{owner, name}`, `workerDefaults.model`, `blueprint` | `codeForge`, `deferred`, `hooks` (also empty), secrets, MCP servers, network policy, harness, runner, integrations, a missing blueprint, any `x-` key → `unsupported`; unknown plain keys → `invalid` |
+| Workers | `description`, `workerRole`, `model` (null or absent inherits); exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, `runner`, `harness`, hooks and the rest → `unsupported`; zero or two foremen → `invalid` |
+| Blueprint | One flat scope; leaf stages with `worker`, inline `prompt`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, prompt files, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers → `invalid` |
+| Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
+| Extension | `x-ref: {check: NAME}` on a leaf, bound in `checks` before start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
+
+## Readings of points the packet left open
+
+- A rejected `turn` or `workspace` call, or one that returns the wrong shape, fails the task
+  with `worker`; a rejected check call fails it with `check`. A judge that returns text, or
+  work that returns `yes`, is such a wrong shape, so a judgment can stand in for neither work
+  nor an answer.
+- A stale or unknown gate is `conflict` before the word is looked at; an undeclared word of
+  any type is `answer`. Commands with fields API 1 does not list are `invalid`.
+- A factory root that is a symbolic link is `unsupported`, with or without a trailing slash.
+  Other files in the tree are ignored.
+- The package exports `./cli` beside the host: `run(wiring, argv)` is the terminal client as a
+  function, for a launcher that binds real functions. `wiring` is the `turn`, `checks`,
+  `workspace` and `limits` that `open()` takes; `argv` is the command line, by default the
+  process's own. It opens the home named by `--home`, runs the one command through `send`,
+  `read` and `watch`, prints, closes and sets the exit code.
+- Snapshots, events and the inputs of trusted functions are copies. Writing into one changes
+  neither the task nor what a repeated call receives.
+- A watcher receives progress that was reported before it caught up, in the order it happened
+  among the events. A task watcher whose cursor lies beyond the last event closes when the
+  task ends.
+- An unbound-version hold shows on running and waiting tasks; a finished task shows its
+  recorded outcome under any binding.
+- A home with another journal format is refused with `unsupported` before this host creates a
+  table, a row or a file of its own in it. Every open takes SQLite's lock on `journal.db` first
+  and reads the format under it. SQLite's own housekeeping on open is outside the rule: when a
+  journal's writer died, SQLite recovers it, which restores the last state that writer
+  committed. A foreign home that was closed cleanly keeps its file list and bytes.
+- A format 1 home whose writer died, a commit cut off midway included, opens at its last commit
+  and its pending call is made again. A format 1 journal that another tool switched to
+  write-ahead mode is returned to rollback mode.
+- A home or journal the process may not create, read or write is refused at open as `invalid`,
+  with the cause in the message.
+- A blueprint or stage `worker` that starts with `warp/` is a shared worker reference and is
+  `unsupported`.
+- Two keys of one mapping that become the same property name are duplicates and `invalid`:
+  `true` and `'true'`, a key and an alias of it, null and the empty text. A key that is a list
+  or a mapping is `invalid`.
+- `ofs answer --key K` without `--gate` repeats the earlier answer that carries K, whichever gate
+  it was given to. The terminal client prints line breaks and tabs as they are and every
+  other control character as `\xNN`.
+- When no condition of a stage holds the task fails with `worker`; visit 33 fails with `limit`.
+- A judgment at `start` reports stage `start` and visit 0. So does the workspace call.
+- `bytes` on a `returned` event is the UTF-8 size of the JSON input handed to `turn`.
+  `usage` is `null` when the function reported none.
+- A progress report that is not an object throws `invalid` inside the function that made it.
+
+## Size and checks
+
+`npm run check` runs format, types, lint, unused code, the packet contract and the boundary
+test. `npm test` runs the fault tests in `test/`. Measured by `tests/boundary.mjs`, nonblank
+lines: engine 309 of 600, ofs 429, host 943, cli 282, total 1,963 of 3,000.

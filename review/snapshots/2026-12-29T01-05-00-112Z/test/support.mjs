@@ -1,0 +1,143 @@
+import { strict as assert } from "node:assert";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const FOREMAN = "---\nworkerRole: foreman\n---\nLead the task.\n";
+const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
+
+/** Factories written as text so each test shows the input it depends on. */
+export const FACTORIES = {
+  gated: `${HEAD}repositories: []
+blueprint:
+  worker: lead
+  start: {to: draft}
+  stages:
+    draft:
+      worker: lead
+      prompt: Draft it.
+      gates:
+        review: {prompt: Good?, outputs: go | redo}
+      to:
+        - {stage: draft, when: The reviewer answered redo.}
+        - {stage: end, when: The reviewer answered go.}
+`,
+  looping: `${HEAD}repositories: []
+blueprint:
+  worker: lead
+  start: {to: spin}
+  stages:
+    spin:
+      worker: lead
+      prompt: Go round.
+      to:
+        - {stage: spin, when: Another round is needed.}
+        - {stage: end, when: The work is done.}
+`,
+  checked: `${HEAD}repositories: [{owner: acme, name: tools}]
+blueprint:
+  worker: lead
+  start: {to: make}
+  stages:
+    make:
+      worker: maker
+      prompt: Make it.
+      x-ref: {check: sound}
+      to: show
+    show:
+      worker: lead
+      prompt: Show it.
+      gates:
+        review: {prompt: Good?, outputs: go | redo}
+      to:
+        - {stage: make, when: The reviewer answered redo.}
+        - {stage: end, when: The reviewer answered go.}
+`,
+};
+
+/** @param {import("node:test").TestContext} t @returns {Promise<string>} */
+export async function scratch(t) {
+  const root = await mkdtemp(join(tmpdir(), "ofs-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+/** @param {string} root @param {string} yaml @param {Record<string, string>} [workers] @returns {Promise<string>} */
+export async function factory(root, yaml, workers = {}) {
+  const dir = await mkdtemp(join(root, "factory-"));
+  await writeFile(join(dir, "factory.yaml"), yaml);
+  const files = {
+    lead: FOREMAN,
+    maker: "---\ndescription: Makes things.\n---\nMake it well.\n",
+    ...workers,
+  };
+  for (const [name, text] of Object.entries(files)) {
+    await mkdir(join(dir, "workers", name), { recursive: true });
+    await writeFile(join(dir, "workers", name, "worker.md"), text);
+  }
+  return dir;
+}
+
+/** @type {TurnScript} */
+function reply(x) {
+  if (x.kind === "work") return { text: `${x.stage} ${x.visit}` };
+  const said = Object.values(x.answers).map((answer) => answer.text);
+  return { yes: said.some((word) => x.prompt.endsWith(`${word}.`)) };
+}
+
+// Trusted functions for tests: work returns "<stage> <visit>", a judge agrees with the gate answer.
+/** @param {TurnScript} [script] @returns {Wired} */
+export function wiring(script) {
+  /** @type {JsonObject[]} */
+  const calls = [];
+  /** @param {TurnScript} respond @returns {TrustedFunction} */
+  const bind = (respond) => {
+    return Object.assign(
+      /** @param {JsonObject} input @param {AbortSignal} signal @param {Report} report */
+      async (input, signal, report) => {
+        calls.push(input);
+        return respond(/** @type {TrustedInput} */ ({ ...input, signal, report }));
+      },
+      { version: "1" },
+    );
+  };
+  return {
+    calls,
+    turn: bind((x) => script?.(x) ?? reply(x)),
+    checks: { sound: bind(() => ({ ok: true })) },
+    workspace: bind((x) => ({ dir: join(tmpdir(), `space-${x.task}`) })),
+  };
+}
+
+/** @param {string} code @returns {(error: unknown) => boolean} */
+export function refusal(code) {
+  return (error) => {
+    assert.ok(error instanceof Error, `a refusal is an Error, got ${String(error)}`);
+    const { code: refused, next } = /** @type {Partial<Fault>} */ (error);
+    assert.equal(refused, code, error.stack);
+    assert.ok(error.message && next, "a refusal says what happened and what to do next");
+    return true;
+  };
+}
+
+// The events of a task after `after`, up to its next gate or its end.
+/** @param {Api} api @param {string} id @param {number} [after] @returns {Promise<TaskEvent[]>} */
+export async function until(api, id, after = 0) {
+  const events = [];
+  for await (const event of api.watch(id, after)) {
+    if (!("seq" in event)) continue;
+    events.push(event);
+    if (event.type === "gate.opened") break;
+  }
+  return events;
+}
+
+/** @param {string} dir @param {string} [key] @returns {JsonObject} */
+export function start(dir, key = "start") {
+  return { kind: "start", key, dir, request: "do it" };
+}
+
+/** @param {() => boolean} ready */
+export async function waitFor(ready) {
+  while (!ready()) await new Promise((resolve) => setTimeout(resolve, 5));
+}
