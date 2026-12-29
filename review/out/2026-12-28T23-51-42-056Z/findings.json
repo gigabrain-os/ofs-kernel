@@ -1,0 +1,112 @@
+[
+  {
+    "id": "F1",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "DUR-3",
+    "file": "executor/src/host/journal.mjs",
+    "line": 39,
+    "claim": "A refused open() from a worker thread of the owning process releases the writer lock, so another process can write an open home. BUILD.md 5 requires one writer per home. The first host then overwrites the result the second writer committed.",
+    "evidence": "HELD is per module instance, so a thread passes line 39, and refuseOtherFormat (lines 148-153) opens and closes journal.db, which drops the process's file lock. The repro's second process ran the pending effect; second-writer-overwrite.out.txt shows its committed event 5 ('draft 1') replaced by the first host's text, with no error. A second installed copy of the package in one process should behave the same (inferred, not run).",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs"
+  },
+  {
+    "id": "F2",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "DATA-4",
+    "file": "executor/src/ofs/read.mjs",
+    "line": 98,
+    "claim": "A key repeated through a YAML alias is accepted and the later entry silently replaces the earlier one. PROFILE.md (sections 1-3) requires no duplicate keys. A stage's check veto or a human gate can disappear this way.",
+    "evidence": "The duplicate test compares String(aliasNode), which is '*s', with the anchored name, while toJS() resolves both to one key. A probe compiled a factory whose 'make' stage lost check 'sound' and worker 'maker'; a second gate under an aliased name replaced the first.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-51-42-056Z/repro/duplicate-key-alias.test.mjs"
+  },
+  {
+    "id": "F3",
+    "kind": "violation",
+    "severity": "P1",
+    "principle": "DATA-4",
+    "file": "executor/src/ofs/index.mjs",
+    "line": 38,
+    "claim": "A shared worker reference (valid OFS, outside the local-workers profile) is refused as invalid. PROFILE.md separates malformed (invalid) from valid but outside the profile (unsupported).",
+    "evidence": "Stage worker warp/core/task-worker@1.0.0 gives 'invalid: has no workers/ directory' (line 38); root worker warp/core/foreman@1.0.0 gives 'invalid: the root scope is staffed by the foreman' (line 31). factory.schema.json describes both fields as 'Local worker name or shared worker reference'.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs"
+  },
+  {
+    "id": "U1",
+    "kind": "unsure",
+    "severity": "P2",
+    "principle": "ARCH-2",
+    "file": "executor/package.json",
+    "line": 12,
+    "claim": "Does ARCH-2's public surface include every package export, or only the host API? The package exports ./cli with run(wiring, argv), and DECISIONS.md has no entry for it. If exports count, it needs the two use cases, rejected design and compatibility decision, or removal.",
+    "evidence": "ARCH-2 names 'open, three operations and three callbacks'. README.md lines 102-106 document run() as a reading of an open point. The contract test inspects only src/host/index.mjs.",
+    "repro": null
+  },
+  {
+    "id": "F4",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/host/calls.mjs",
+    "line": 89,
+    "claim": "A trusted call that rejects with a value String() cannot convert stops the whole host with uncertain. API.md says a rejected call fails the task.",
+    "evidence": "Promise.reject(Object.create(null)) makes String(error) throw inside the catch handler, which reaches #stop. The task stays pending, so each reopen with the same function repeats the call and stops again.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-51-42-056Z/repro/unprintable-rejection.test.mjs"
+  },
+  {
+    "id": "F5",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/cli/main.mjs",
+    "line": 105,
+    "claim": "Retrying 'ofs answer ... --key K' without --gate after the rework gate has opened fails with conflict, because the command is rebuilt with the new gate ID.",
+    "evidence": "Run against examples/snippet: 'answer ID revise --note ... --key k1' twice gave 'conflict: key k1 already carries another command'. Nothing is applied twice.",
+    "repro": null
+  },
+  {
+    "id": "F6",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/cli/main.mjs",
+    "line": 187,
+    "claim": "The terminal client prints output, gate prompt and error messages raw, so control sequences in model, factory or check text can rewrite what the operator reads before answering.",
+    "evidence": "Lines 184, 187, 190 and 203 interpolate the strings directly. Found by reading; not run.",
+    "repro": null
+  },
+  {
+    "id": "F7",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/cli/main.mjs",
+    "line": 215,
+    "claim": "Every error that is not a Fault is reported as invalid with the usage text as the next step, which hides the cause of environment failures such as an unwritable home.",
+    "evidence": "describeError substitutes code 'invalid' and next USAGE when the error has no next. Found by reading; not run.",
+    "repro": null
+  },
+  {
+    "id": "F8",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/host/calls.mjs",
+    "line": 63,
+    "claim": "No test covers a judge call that returns text, although README.md lines 100-102 state it is refused.",
+    "evidence": "On a copy changed to accept {text} from a judge as yes=false, all 114 tests and the contract passed.",
+    "repro": null
+  },
+  {
+    "id": "F9",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/examples/launch.mjs",
+    "line": 11,
+    "claim": "The example launcher ignores --home: adapter results, workspaces and the sweep use OFS_HOME or examples/.home while the journal goes to --home.",
+    "evidence": "'launch.mjs --home DIR start ...' with OFS_HOME unset left journal.db alone in DIR and created adapter/, work/, sweep.pos and a second journal.db in examples/.home.",
+    "repro": null
+  }
+]

@@ -1,0 +1,32 @@
+✔ another process is refused while the home is open (77.533917ms)
+✖ another process is still refused after a same-process open was refused (79.461459ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 242.07
+
+✖ failing tests:
+
+test at review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:22:7
+✖ another process is still refused after a same-process open was refused (79.461459ms)
+  AssertionError [ERR_ASSERTION]: a second process became a writer of an open home
+  + actual - expected
+  
+  + 'opened'
+  - 'conflict'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:27:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs:22:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'opened',
+    expected: 'conflict',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

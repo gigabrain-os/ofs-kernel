@@ -1,0 +1,351 @@
+import { randomUUID } from "node:crypto";
+import { FINAL, fault, reduce, request } from "../engine/reduce.mjs";
+import { compile } from "../ofs/index.mjs";
+import { call, failure, outcome } from "./calls.mjs";
+import { normalize } from "./commands.mjs";
+import { Feeds } from "./feeds.mjs";
+import { Journal } from "./journal.mjs";
+import { replayEvent } from "./replay.mjs";
+
+const RECOVER = "Make the home writable, open it again and send the command again with its key.";
+const REOPEN = "Open the home again.";
+
+/** One open host: the single writer of a home, its unfinished tasks and their running calls. */
+export class Runtime {
+  #bound;
+  #journal;
+  #feeds;
+  /** @type {Map<string, Task>} */
+  #unfinished = new Map();
+  #closed = false;
+  /** @type {Fault | null} */
+  #stopped = null;
+
+  /** @param {Bound} bound */
+  constructor(bound) {
+    this.#bound = bound;
+    this.#journal = new Journal(bound.home);
+    this.#feeds = new Feeds(this.#journal, (id) => this.#unfinished.has(id));
+    try {
+      for (const id of this.#journal.unfinished()) this.#unfinished.set(id, this.#load(id));
+    } catch (error) {
+      this.#journal.close();
+      throw error;
+    }
+    // Work resumes after the caller has the API, so a client that only reads starts no call.
+    setImmediate(() => {
+      for (const task of this.#unfinished.values()) this.#dispatch(task);
+    });
+  }
+
+  /** @param {unknown} command @param {unknown} authority @returns {Promise<Snapshot>} */
+  async send(command, authority) {
+    this.#requireOpen();
+    const sent = normalize(command);
+    if (sent.kind !== "start" && authority !== this.#bound.human) {
+      const next =
+        "Send answers and cancellations from the terminal that holds the human capability.";
+      throw fault("forbidden", `${sent.kind} needs the human capability of this open host`, next);
+    }
+    const content = JSON.stringify(sent);
+    const repeated = this.#repeated(sent.key, content);
+    if (repeated !== null) return repeated;
+    if (sent.kind === "start") return this.#start(sent, content);
+    const task = this.#find(sent.id);
+    const { by } = sent;
+    /** @type {EngineInput} */
+    const input =
+      sent.kind === "answer"
+        ? { type: "gate.answered", data: { gate: sent.gate, text: sent.text, note: sent.note, by } }
+        : { type: "cancelled", data: { by } };
+    this.#commit(task, input, { command: { key: sent.key, content } });
+    return snapshot(task);
+  }
+
+  /** @param {unknown} id @returns {Snapshot} */
+  read(id) {
+    this.#requireOpen();
+    if (typeof id !== "string" || id === "") {
+      throw fault("invalid", "read takes a nonempty task ID", "Pass the ID that start returned.");
+    }
+    return snapshot(this.#find(id));
+  }
+
+  /** @param {unknown} id @param {unknown} after @returns {Feed} */
+  watch(id, after) {
+    return this.#feeds.watch(id, after);
+  }
+
+  // Release the home. With a cause the host stops: open watchers and later calls reject with it.
+  /** @param {Fault} [cause] */
+  close(cause) {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#stopped = cause ?? null;
+    for (const task of this.#unfinished.values()) task.running?.abort.abort();
+    this.#feeds.close(cause);
+    this.#journal.close();
+  }
+
+  #requireOpen() {
+    if (this.#stopped !== null) throw this.#stopped;
+    if (this.#closed) throw fault("conflict", "this host is closed", REOPEN);
+  }
+
+  // The snapshot of the task an earlier command with this key acted on, or null for a new key.
+  /** @param {string} key @param {string} content @returns {Snapshot | null} */
+  #repeated(key, content) {
+    const earlier = this.#journal.command(key);
+    if (earlier === null) return null;
+    if (earlier.content !== content) {
+      const next = "Use a new key for a new command, or repeat the earlier command exactly.";
+      throw fault("conflict", `key ${key} already carries another command`, next, "key");
+    }
+    return snapshot(this.#find(earlier.id));
+  }
+
+  /** @param {StartCommand} sent @param {string} content @returns {Promise<Snapshot>} */
+  async #start(sent, content) {
+    const compiled = await compile(sent.dir);
+    const pinned = { ...compiled, versions: this.#pin(compiled.plan) };
+    // Compiling read files; the home may have changed meanwhile.
+    this.#requireOpen();
+    const repeated = this.#repeated(sent.key, content);
+    if (repeated !== null) return repeated;
+    const id = randomUUID();
+    const data = { factory: sent.dir, request: sent.request, by: sent.by };
+    const step = reduce(pinned.plan, null, { type: "started", id, data });
+    /** @type {Task} */
+    const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
+    this.#record(task, step, { command: { key: sent.key, content }, pinned });
+    return snapshot(task);
+  }
+
+  // The versions of the functions this plan calls, as bound now.
+  /** @param {Plan} plan @returns {PinnedVersions} */
+  #pin(plan) {
+    const { turn, checks, workspace } = this.#bound;
+    /** @type {Record<string, string>} */
+    const pinnedChecks = {};
+    for (const [name, stage] of Object.entries(plan.stages)) {
+      if (stage.check === null) continue;
+      const check = Object.hasOwn(checks, stage.check) ? checks[stage.check] : undefined;
+      if (check === undefined) {
+        const path = `factory.yaml.blueprint.stages.${name}.x-ref.check`;
+        const next = `Bind checks.${stage.check} when opening the host, then start again.`;
+        throw fault("unbound", `no check is bound under the name ${stage.check}`, next, path);
+      }
+      pinnedChecks[stage.check] = check.version;
+    }
+    if (plan.workspace && workspace === undefined) {
+      const next = "Bind a workspace function when opening the host, then start again.";
+      const message = "the factory declares repositories and no workspace function is bound";
+      throw fault("unbound", message, next, "factory.yaml.repositories");
+    }
+    const space = plan.workspace && workspace !== undefined ? workspace.version : null;
+    return { turn: turn.version, workspace: space, checks: pinnedChecks };
+  }
+
+  /** @param {string} id @returns {Task} */
+  #find(id) {
+    return this.#unfinished.get(id) ?? this.#load(id);
+  }
+
+  // Derive a task from its journal: the reducer replays each recorded input and must emit the rest.
+  /** @param {string} id @returns {Task} */
+  #load(id) {
+    const pinned = this.#journal.pinned(id);
+    if (pinned === null) {
+      throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
+    }
+    /** @type {Replay} */
+    let replay = { state: null, expected: [], seq: 0 };
+    for (
+      let page = this.#journal.page(id, 0);
+      page.length > 0;
+      page = this.#journal.page(id, replay.seq)
+    ) {
+      for (const event of page) replay = replayEvent(pinned.plan, replay, event);
+    }
+    const { state, seq } = replay;
+    if (state === null) throw fault("unsupported", `task ${id} has no events`, REOPEN);
+    return { id, pinned, state, seq, held: this.#heldBy(pinned, state), running: null };
+  }
+
+  /** @param {Pinned} pinned @param {TaskState} state @returns {FaultData | null} */
+  #heldBy({ versions }, state) {
+    const { turn, checks, workspace } = this.#bound;
+    const bindings = Object.entries(versions.checks).map(([name, version]) => {
+      const now = Object.hasOwn(checks, name) ? checks[name]?.version : undefined;
+      return { name: `check ${name}`, version, now };
+    });
+    bindings.unshift({ name: "turn", version: versions.turn, now: turn.version });
+    if (versions.workspace !== null && state.dir === null) {
+      bindings.push({ name: "workspace", version: versions.workspace, now: workspace?.version });
+    }
+    const changed = bindings.find(({ version, now }) => version !== now);
+    if (changed === undefined) return null;
+    const message = `${changed.name} is pinned at version ${changed.version}, this host binds ${changed.now ?? "none"}`;
+    const next = "Open the home with the pinned version to continue the task, or cancel it.";
+    return { code: "unbound", message, next };
+  }
+
+  // Apply one input to a task: reduce, append, publish, then let the next call start.
+  /** @param {Task} task @param {EngineInput} input @param {Pick<Entry, "command">} [extra] */
+  #commit(task, input, extra) {
+    this.#record(task, reduce(task.pinned.plan, task.state, input), extra);
+  }
+
+  /** @param {Task} task @param {Step} step @param {Pick<Entry, "command" | "pinned">} [extra] */
+  #record(task, step, extra) {
+    const at = new Date().toISOString();
+    const records = step.records.map(({ type, data }) => ({ type, data: { ...data, at } }));
+    const events = this.#append(task, { id: task.id, seq: task.seq, records, ...extra });
+    task.state = step.state;
+    task.seq += events.length;
+    if (FINAL.includes(task.state.status)) this.#unfinished.delete(task.id);
+    else this.#unfinished.set(task.id, task);
+    if (task.running !== null && task.running.effect !== task.state.effect) {
+      task.running.abort.abort();
+      task.running = null;
+    }
+    this.#feeds.publish(events);
+    // Dispatch waits for the next turn of the event loop, after the commit is visible to watchers.
+    setImmediate(() => this.#dispatch(task));
+  }
+
+  /** @param {Task} task @param {Entry} entry @returns {TaskEvent[]} */
+  #append(task, entry) {
+    try {
+      return this.#journal.append(entry);
+    } catch (cause) {
+      const effect = entry.records[0]?.data.effect;
+      const write = typeof effect === "string" ? `the result of effect ${effect}` : "a command";
+      throw this.#stop(`the journal did not take ${write} for task ${task.id}`, cause);
+    }
+  }
+
+  // Start the outstanding call of a task unless it is held, running or has none.
+  /** @param {Task} task */
+  #dispatch(task) {
+    const pending = request(task.pinned.plan, task.state);
+    if (this.#closed || task.held !== null || task.running !== null || pending === null) return;
+    const running = { effect: pending.effect, abort: new AbortController() };
+    task.running = running;
+    void this.#perform(task, pending, running);
+  }
+
+  // Make the call and record what came of it.
+  /** @param {Task} task @param {WorkRequest} pending @param {RunningCall} running */
+  async #perform(task, pending, running) {
+    try {
+      const settled = await this.#call(task, pending, running);
+      // A call aborted by cancellation or close settles late; its task has moved on or stays pending.
+      if (this.#closed || task.running !== running) return;
+      task.running = null;
+      this.#commit(task, settled);
+    } catch (cause) {
+      this.#stop(`effect ${pending.effect} of task ${task.id} did not complete`, cause);
+    }
+  }
+
+  // Stop the host on a failure that leaves memory and journal possibly apart. The journal is the
+  // truth: the next open replays it and makes each pending call again under the same effect ID.
+  /** @param {string} what @param {unknown} cause @returns {Fault} */
+  #stop(what, cause) {
+    if (this.#stopped !== null) return this.#stopped;
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    const next = `${RECOVER} A pending call is made again under the same effect ID.`;
+    const stopped = fault("uncertain", `the host stopped: ${what} (${reason})`, next);
+    this.close(stopped);
+    return stopped;
+  }
+
+  /** @param {Task} task @param {WorkRequest} pending @param {RunningCall} running @returns {Promise<EngineInput>} */
+  async #call(task, pending, running) {
+    const { fn, input, binding } = this.#prepare(task, pending);
+    const { stage, visit, effect, kind } = pending;
+    const size = kind === "work" || kind === "judge" ? { bytes: byteSize(input) } : {};
+    /** @type {Report} */
+    const report = (data) => {
+      const item = { ...data, effect, stage, visit };
+      this.#feeds.progress({ id: task.id, type: "progress", data: item });
+    };
+    const began = performance.now();
+    const settled = await call(fn, input, {
+      abort: running.abort,
+      limits: this.#bound.limits,
+      report,
+    })
+      .then((returned) => outcome(pending, returned))
+      .catch((error) => failure(pending, error));
+    const measured = { binding, elapsed: Math.round(performance.now() - began), ...size };
+    return /** @type {EngineInput} */ ({
+      type: settled.type,
+      data: { ...settled.data, ...measured },
+    });
+  }
+
+  // The function to call and its input. The input is a copy, so a function that writes into it
+  // changes neither the task nor what a repeated call receives.
+  /** @param {Task} task @param {WorkRequest} pending @returns {Dispatch} */
+  #prepare(task, pending) {
+    const { pinned, state } = task;
+    const { turn, checks, workspace } = this.#bound;
+    const { effect, stage, visit } = pending;
+    const common = { effect, task: task.id, request: state.request };
+    if (pending.kind === "workspace") {
+      if (workspace === undefined) throw fault("unbound", "no workspace function is bound", REOPEN);
+      const input = structuredClone({ ...common, repositories: pinned.repositories });
+      return { fn: workspace, input, binding: `workspace@${workspace.version}` };
+    }
+    const shared = { ...common, stage, visit, dir: state.dir, results: state.results };
+    if (pending.kind === "check") {
+      const check = checks[pending.check];
+      if (check === undefined) throw fault("unbound", `no check ${pending.check} is bound`, REOPEN);
+      const input = structuredClone({ ...shared, text: pending.text });
+      return { fn: check, input, binding: `check:${pending.check}@${check.version}` };
+    }
+    const { kind, worker, session, prompt, previous, answers, inputs, outputs } = pending;
+    const staffed = Object.hasOwn(pinned.workers, worker) ? pinned.workers[worker] : undefined;
+    if (staffed === undefined) {
+      throw fault(
+        "unsupported",
+        `the pinned plan of task ${task.id} has no worker ${worker}`,
+        REOPEN,
+      );
+    }
+    const { model, system } = staffed;
+    const input = { ...shared, kind, worker, model, session, system, prompt, previous, answers };
+    const declared = {
+      ...(inputs === undefined ? {} : { inputs }),
+      ...(outputs === undefined ? {} : { outputs }),
+    };
+    return {
+      fn: turn,
+      input: structuredClone({ ...input, ...declared }),
+      binding: `turn@${turn.version}`,
+    };
+  }
+}
+
+// What a client may see of a task, as a copy: a client that edits it changes nothing in the host.
+/** @param {Task} task @returns {Snapshot} */
+function snapshot({ state, seq, held }) {
+  /** @type {Snapshot} */
+  const view = { id: state.id, status: state.status, seq };
+  if (state.stage !== null) view.stage = state.stage;
+  if (state.dir !== null) view.dir = state.dir;
+  if (state.gate !== null) view.gate = state.gate;
+  if (state.output !== null) view.output = state.output;
+  // A hold stands only while work or a gate lies ahead; a finished task shows its outcome.
+  const error = state.error ?? (FINAL.includes(state.status) ? null : held);
+  if (error !== null) view.error = error;
+  return structuredClone(view);
+}
+
+// The UTF-8 size of what a turn was handed.
+/** @param {JsonObject} input @returns {number} */
+function byteSize(input) {
+  return Buffer.byteLength(JSON.stringify(input), "utf8");
+}

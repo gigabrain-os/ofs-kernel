@@ -1,0 +1,8 @@
+== child stages share a session per worker
+ℹ pass 102
+ℹ fail 0
+contract exit 0
+== a relative workspace dir is accepted
+ℹ pass 102
+ℹ fail 0
+contract exit 0

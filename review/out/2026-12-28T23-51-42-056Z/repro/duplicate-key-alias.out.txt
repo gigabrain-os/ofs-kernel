@@ -1,0 +1,40 @@
+✖ a stage repeated through an alias key is invalid (it now drops the stage's check) (69.413417ms)
+✖ a gate repeated through an alias key is invalid (it now drops the first gate) (5.35075ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 154.410167
+
+✖ failing tests:
+
+test at duplicate-key-alias.test.mjs:7:7
+✖ a stage repeated through an alias key is invalid (it now drops the stage's check) (69.413417ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/duplicate-key-alias.test.mjs:11:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/duplicate-key-alias.test.mjs:7:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at duplicate-key-alias.test.mjs:14:7
+✖ a gate repeated through an alias key is invalid (it now drops the first gate) (5.35075ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/duplicate-key-alias.test.mjs:19:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/duplicate-key-alias.test.mjs:14:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }

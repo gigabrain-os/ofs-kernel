@@ -1,0 +1,5 @@
+{
+  "outcome": "reject",
+  "reason": "Confirmed register violations survive refutation, the worst being AUTH-4: editing a returned snapshot lets an undeclared word satisfy a gate and leaves the home unable to reopen.",
+  "refuted": []
+}

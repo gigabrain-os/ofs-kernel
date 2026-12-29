@@ -1,0 +1,67 @@
+✖ a relative home opens a second time (113.0845ms)
+✖ a percent%20sign home opens a second time (8.118ms)
+✖ a back\slash home opens a second time (6.921334ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 212.190417
+
+✖ failing tests:
+
+test at review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs:10:9
+✖ a relative home opens a second time (113.0845ms)
+  Error: home home/journal.db cannot be taken (Error: unable to open database file)
+      at fault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/engine/reduce.mjs:12:31)
+      at untakeable (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:175:10)
+      at asFault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:213:10)
+      at refuseOtherFormat (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:157:11)
+      at new Journal (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:36:27)
+      at new Runtime (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/runtime.mjs:27:21)
+      at open (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/index.mjs:11:19)
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs:21:26)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    code: 'invalid',
+    next: 'Give the host a home directory it can create and write.',
+    path: 'home/journal.db'
+  }
+
+test at review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs:10:9
+✖ a percent%20sign home opens a second time (8.118ms)
+  Error: home /Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/tmp/ofs-test-xDsgFZ/percent%20sign/journal.db cannot be taken (Error: unable to open database file)
+      at fault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/engine/reduce.mjs:12:31)
+      at untakeable (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:175:10)
+      at asFault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:213:10)
+      at refuseOtherFormat (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:157:11)
+      at new Journal (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:36:27)
+      at new Runtime (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/runtime.mjs:27:21)
+      at open (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/index.mjs:11:19)
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs:21:26)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    code: 'invalid',
+    next: 'Give the host a home directory it can create and write.',
+    path: '/Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/tmp/ofs-test-xDsgFZ/percent%20sign/journal.db'
+  }
+
+test at review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs:10:9
+✖ a back\slash home opens a second time (6.921334ms)
+  Error: home /Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/tmp/ofs-test-vaMKcP/back\slash/journal.db cannot be taken (Error: unable to open database file)
+      at fault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/engine/reduce.mjs:12:31)
+      at untakeable (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:175:10)
+      at asFault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:213:10)
+      at refuseOtherFormat (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:157:11)
+      at new Journal (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:36:27)
+      at new Runtime (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/runtime.mjs:27:21)
+      at open (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/index.mjs:11:19)
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs:21:26)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    code: 'invalid',
+    next: 'Give the host a home directory it can create and write.',
+    path: '/Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/tmp/ofs-test-vaMKcP/back\\slash/journal.db'
+  }

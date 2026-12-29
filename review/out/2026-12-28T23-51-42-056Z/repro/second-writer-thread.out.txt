@@ -1,0 +1,34 @@
+✖ another process stays refused after a worker thread was refused the home (211.299708ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 298.24475
+
+✖ failing tests:
+
+test at second-writer-thread.test.mjs:22:7
+✖ another process stays refused after a worker thread was refused the home (211.299708ms)
+  AssertionError [ERR_ASSERTION]: a second process became a writer and ran effects ["5feedab1-4969-4bf0-b182-44fa7a79a8e9.1"]
+  + actual - expected
+  
+  + [
+  +   '5feedab1-4969-4bf0-b182-44fa7a79a8e9.1'
+  + ]
+  - 'conflict'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs:35:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/second-writer-thread.test.mjs:22:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ '5feedab1-4969-4bf0-b182-44fa7a79a8e9.1' ],
+    expected: 'conflict',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

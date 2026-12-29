@@ -1,0 +1,313 @@
+✖ a call left pending by a restart gets the same input again (127.746083ms)
+✖ only a word the factory declares satisfies a gate (131.435791ms)
+✖ a finished task carries no unbound error under another binding (136.505417ms)
+✖ an empty x-ref is refused as invalid or unsupported (107.435583ms)
+✖ an unresolved alias is refused as invalid or unsupported (10.98425ms)
+✖ a journal of another format is refused with its files unchanged (54.303208ms)
+✖ a watcher gets every progress item reported after its first item (132.537208ms)
+✖ limits.stall = Infinity leaves a 20 ms call alone (129.507167ms)
+✖ limits.wall = 2592000000 leaves a 20 ms call alone (8.084417ms)
+✖ watch closes after the terminal event even when after is beyond it (646.35775ms)
+✖ a symlinked factory root is unsupported with or without a trailing slash (124.568167ms)
+✖ an unknown flag is reported with an API 1 code (86.7275ms)
+✖ the README states the size the boundary test measures (75.405292ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 0
+ℹ fail 13
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 776.070625
+
+✖ failing tests:
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:8:7
+✖ a call left pending by a restart gets the same input again (127.746083ms)
+  AssertionError [ERR_ASSERTION]: same effect ID, same input
+  + actual - expected
+  ... Skipped lines
+  
+    {
+      answers: {
+        review: {
+  +       note: 'rewritten by the adapter',
+  -       note: 'tighter',
+          text: 'redo'
+        }
+      },
+      effect: '86a03e9d-9d7b-49ac-bf85-b69becff265b.3',
+      results: {
+  ...
+            review: {
+  +           note: 'rewritten by the adapter',
+  -           note: 'tighter',
+              text: 'redo'
+            }
+          },
+          text: 'first',
+          visit: 1
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:34:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f01-answers-shared.test.mjs:8:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: { effect: '86a03e9d-9d7b-49ac-bf85-b69becff265b.3', answers: { review: [Object] }, results: { draft: [Object] } },
+    expected: { effect: '86a03e9d-9d7b-49ac-bf85-b69becff265b.3', answers: { review: [Object] }, results: { draft: [Object] } },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:8:7
+✖ only a word the factory declares satisfies a gate (131.435791ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   code: 'accepted',
+  +   reopen: 'refused: answer: gate review does not declare that word'
+  -   code: 'answer',
+  -   reopen: 'opened'
+    }
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:30:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f02-snapshot-gate.test.mjs:8:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { code: 'accepted', reopen: 'refused: answer: gate review does not declare that word' },
+    expected: { code: 'answer', reopen: 'opened' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:8:7
+✖ a finished task carries no unbound error under another binding (136.505417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        'completed',
+  +     'unbound'
+  -     undefined
+      ],
+      [
+        'cancelled',
+  +     'unbound'
+  -     undefined
+      ]
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:27:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f03-finished-held.test.mjs:8:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 'completed', 'unbound' ], [ 'cancelled', 'unbound' ] ],
+    expected: [ [ 'completed', undefined ], [ 'cancelled', undefined ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:9
+✖ an empty x-ref is refused as invalid or unsupported (107.435583ms)
+  AssertionError [ERR_ASSERTION]: TypeError: Cannot convert undefined or null to object
+      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:17:14)
+      at expectedException (node:assert:578:17)
+      at expectsError (node:assert:703:21)
+      at strict.rejects (node:assert:769:3)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:16:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:3 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:9
+✖ an unresolved alias is refused as invalid or unsupported (10.98425ms)
+  AssertionError [ERR_ASSERTION]: ReferenceError: Unresolved alias (the anchor must be set before the alias): nope
+      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:17:14)
+      at expectedException (node:assert:578:17)
+      at expectsError (node:assert:703:21)
+      at strict.rejects (node:assert:769:3)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:16:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f04-refusal-codes.test.mjs:14:3 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:11:7
+✖ a journal of another format is refused with its files unchanged (54.303208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'journal.db',
+  -   'journal.db-wal'
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:23:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs:11:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'journal.db' ],
+    expected: [ 'journal.db', 'journal.db-wal' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:8:7
+✖ a watcher gets every progress item reported after its first item (132.537208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:27:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f06-progress-lost.test.mjs:8:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:9
+✖ limits.stall = Infinity leaves a 20 ms call alone (129.507167ms)
+  AssertionError [ERR_ASSERTION]: the call passed its stall limit of Infinity ms
+  + actual - expected
+  
+  + 'failed'
+  - 'waiting'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:25:12)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:3 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'waiting',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:9
+✖ limits.wall = 2592000000 leaves a 20 ms call alone (8.084417ms)
+  AssertionError [ERR_ASSERTION]: the call passed its wall limit of 2592000000 ms
+  + actual - expected
+  
+  + 'failed'
+  - 'waiting'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:25:12)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f07-limits-overflow.test.mjs:10:3 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'waiting',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:8:7
+✖ watch closes after the terminal event even when after is beyond it (646.35775ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'still open'
+  - 'closed'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:23:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f08-watch-beyond.test.mjs:8:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'still open',
+    expected: 'closed',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:9:7
+✖ a symlinked factory root is unsupported with or without a trailing slash (124.568167ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:13:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f09-symlink-slash.test.mjs:9:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:11:7
+✖ an unknown flag is reported with an API 1 code (86.7275ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'ERR_PARSE_ARGS_UNKNOWN_OPTION'
+  - 'invalid'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:17:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f10-cli-codes.test.mjs:11:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'ERR_PARSE_ARGS_UNKNOWN_OPTION',
+    expected: 'invalid',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:11:7
+✖ the README states the size the boundary test measures (75.405292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   724,
+  +   1605
+  -   723,
+  -   1604
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:16:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1397:25)
+      at Test.start (node:internal/test_runner/test:1257:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T22-43-11-633Z/repro/f11-readme-size.test.mjs:11:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 724, 1605 ],
+    expected: [ 723, 1604 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

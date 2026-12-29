@@ -1,0 +1,33 @@
+✖ a call the owner still runs is not started by a second process (172.075084ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 258.593208
+
+✖ failing tests:
+
+test at review/out/2026-12-28T23-27-34-054Z/repro/double-dispatch.test.mjs:12:7
+✖ a call the owner still runs is not started by a second process (172.075084ms)
+  AssertionError [ERR_ASSERTION]: the second process ran effects ["fc421d83-49f7-4196-8740-1a7e3e88caa8.1"]
+  + actual - expected
+  
+  + [
+  +   'fc421d83-49f7-4196-8740-1a7e3e88caa8.1'
+  + ]
+  - 'conflict'
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/double-dispatch.test.mjs:23:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/double-dispatch.test.mjs:12:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'fc421d83-49f7-4196-8740-1a7e3e88caa8.1' ],
+    expected: 'conflict',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

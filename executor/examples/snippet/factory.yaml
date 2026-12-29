@@ -1,0 +1,24 @@
+schemaVersion: "0.2.0"
+name: snippets
+description: Keeps a JavaScript snippet once it parses and its owner agrees.
+repositories: [{owner: local, name: snippets}]
+workerDefaults: {model: local}
+blueprint:
+  worker: lead
+  start: {to: propose}
+  stages:
+    propose:
+      worker: author
+      prompt: Return the JavaScript source from the request. Apply the owner's note if there is one.
+      outputs: JavaScript source text.
+      x-ref: {check: parses}
+      to: review
+    review:
+      worker: lead
+      inputs: The proposed source.
+      prompt: Report the proposed source to the owner.
+      gates:
+        decision: {prompt: Keep this source?, outputs: keep | revise}
+      to:
+        - {stage: propose, when: The owner answered revise.}
+        - {stage: end, when: The owner answered keep.}

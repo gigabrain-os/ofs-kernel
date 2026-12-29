@@ -1,0 +1,449 @@
+import { strict as assert } from "node:assert";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { request } from "../src/engine/reduce.mjs";
+import { open } from "../src/host/index.mjs";
+import { replayEvent } from "../src/host/replay.mjs";
+import { compile } from "../src/ofs/index.mjs";
+import { FACTORIES, factory, refusal, scratch, start, until, wiring } from "./support.mjs";
+
+/** @param {import("node:test").TestContext} t @param {string} home @param {Wiring} wired @param {object} [human] */
+async function boot(t, home, wired, human = {}) {
+  const api = await open({ ...wired, home, human });
+  t.after(() => api.close());
+  return { api, human };
+}
+
+/** @param {string} id @param {OpenGate | undefined} gate @param {string} text @param {string} [key] */
+function answer(id, gate, text, key = `answer-${gate?.id}`) {
+  return { kind: "answer", key, id, gate: gate?.id, text };
+}
+
+/** @param {JsonObject} data */
+function timeless({ at: _at, ...data }) {
+  return data;
+}
+
+/** A turn that stays open until the test releases it or the host aborts it. */
+function slowTurn() {
+  /** @type {AbortSignal[]} */
+  const signals = [];
+  /** @type {Report[]} */
+  const reports = [];
+  const wired = wiring(({ kind, signal, report }) => {
+    if (kind !== "work") return undefined;
+    signals.push(signal);
+    reports.push(report);
+    return new Promise(() => {});
+  });
+  return { wired, signals, reports };
+}
+
+await test("an exact duplicate returns the same task without another effect; other content conflicts", async (t) => {
+  const root = await scratch(t);
+  const wired = wiring();
+  const { api, human } = await boot(t, join(root, "home"), wired);
+  const dir = await factory(root, FACTORIES.gated);
+  const first = await api.send(start(dir));
+  assert.equal((await api.send(start(dir))).id, first.id);
+  await assert.rejects(api.send({ ...start(dir), request: "other" }), refusal("conflict"));
+  await assert.rejects(api.send({ ...start(dir), by: "user:ana" }), refusal("conflict"));
+  const events = await until(api, first.id);
+  const { gate } = await api.read(first.id);
+  await assert.rejects(
+    api.send({ kind: "cancel", key: "start", id: first.id }, human),
+    refusal("conflict"),
+  );
+  const go = answer(first.id, gate, "go", "decide");
+  await api.send(go, human);
+  await until(api, first.id, events.length);
+  const done = await api.send(go, human);
+  assert.equal(done.status, "completed", "a repeated answer returns the current snapshot");
+  await assert.rejects(api.send({ ...go, note: "why" }, human), refusal("conflict"));
+  assert.equal(wired.calls.filter((call) => call.kind === "work").length, 1);
+  assert.equal(new Set(wired.calls.map((call) => call.effect)).size, wired.calls.length);
+});
+
+await test("two starts sent together under one key make one task", async (t) => {
+  const root = await scratch(t);
+  const { api } = await boot(t, join(root, "home"), wiring());
+  const dir = await factory(root, FACTORIES.gated);
+  const [one, two] = await Promise.all([api.send(start(dir)), api.send(start(dir))]);
+  assert.equal(one.id, two.id);
+});
+
+await test("a home has one writer; the second open is refused and the first keeps working", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const { api } = await boot(t, home, wiring());
+  await assert.rejects(open({ ...wiring(), home, human: {} }), refusal("conflict"));
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  assert.equal((await until(api, id)).at(-1)?.type, "gate.opened");
+  await api.close();
+  const next = await open({ ...wiring(), home, human: {} });
+  assert.equal((await next.read(id)).status, "waiting");
+  await next.close();
+});
+
+await test("cancelling during a turn aborts the call and drops its late result", async (t) => {
+  const root = await scratch(t);
+  /** @type {AbortSignal[]} */
+  const signals = [];
+  /** @type {((value: unknown) => void)[]} */
+  const releases = [];
+  const wired = wiring(({ signal }) => {
+    signals.push(signal);
+    return new Promise((resolve) => releases.push(resolve));
+  });
+  const { api, human } = await boot(t, join(root, "home"), wired);
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  for await (const event of api.watch(id)) if (event.type === "requested") break;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(signals.length, 1, "the turn is running");
+  await assert.rejects(
+    api.send({ kind: "cancel", key: "stop", id, by: "user:ben" }),
+    refusal("forbidden"),
+  );
+  const cancelled = await api.send({ kind: "cancel", key: "stop", id, by: "user:ben" }, human);
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(signals[0]?.aborted, true);
+  releases[0]?.({ text: "too late" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const events = await until(api, id);
+  assert.equal(events.at(-1)?.type, "cancelled");
+  assert.equal(events.at(-1)?.data.by, "user:ben");
+  assert.ok(events.every((event) => event.type !== "returned"));
+  await assert.rejects(api.send(answer(id, undefined, "go"), human), refusal("invalid"));
+  await assert.rejects(api.send({ kind: "cancel", key: "again", id }, human), refusal("conflict"));
+});
+
+await test("a stale gate is a conflict, an undeclared word is answer, and neither changes the task", async (t) => {
+  const root = await scratch(t);
+  const { api, human } = await boot(t, join(root, "home"), wiring());
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  const first = await until(api, id);
+  const { gate, seq } = await api.read(id);
+  await api.send(answer(id, gate, "redo"), human);
+  await until(api, id, first.length);
+  const again = await api.read(id);
+  assert.notEqual(again.gate?.id, gate?.id, "each visit opens its own gate occurrence");
+  await assert.rejects(api.send(answer(id, gate, "go", "late"), human), refusal("conflict"));
+  for (const word of ["yes", "", "GO", "go | redo", 7, null, undefined]) {
+    const wrong = { ...answer(id, again.gate, "go", `wrong-${word}`), text: word };
+    await assert.rejects(api.send(wrong, human), refusal("answer"));
+  }
+  assert.deepEqual(await api.read(id), again);
+  assert.ok(again.seq > seq);
+  await assert.rejects(api.send(answer("absent", gate, "go", "nobody"), human), refusal("missing"));
+});
+
+await test("the human capability is the exact object of this open host", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const former = {};
+  const first = await open({ ...wiring(), home, human: former });
+  const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
+  await until(first, id);
+  const { gate } = await first.read(id);
+  await first.close();
+  const { api, human } = await boot(t, home, wiring());
+  for (const authority of [former, {}, undefined, true, "human", { ...human }]) {
+    await assert.rejects(api.send(answer(id, gate, "go"), authority), refusal("forbidden"));
+  }
+  await assert.rejects(
+    api.send({ ...answer(id, gate, "go"), human: true }, human),
+    refusal("invalid"),
+  );
+  assert.equal((await api.send(answer(id, gate, "go"), human)).status, "running");
+});
+
+await test("no judge result can serve as an answer or as work", async (t) => {
+  const root = await scratch(t);
+  const { api } = await boot(
+    t,
+    join(root, "home"),
+    wiring(() => ({ yes: true })),
+  );
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  const events = await until(api, id);
+  assert.equal(events.at(-1)?.type, "failed");
+  assert.equal((await api.read(id)).error?.code, "worker");
+  assert.ok(events.every((event) => !event.type.startsWith("gate.")));
+});
+
+await test("a call with no progress report for limits.stall fails with timeout and is aborted", async (t) => {
+  const root = await scratch(t);
+  const { wired, signals } = slowTurn();
+  const { api } = await boot(t, join(root, "home"), { ...wired, limits: { stall: 40 } });
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  const events = await until(api, id);
+  assert.equal(events.at(-1)?.type, "failed");
+  const snapshot = await api.read(id);
+  assert.equal(snapshot.error?.code, "timeout");
+  assert.match(snapshot.error?.message ?? "", /stall limit of 40 ms/);
+  assert.equal(signals[0]?.aborted, true);
+  assert.ok(
+    events.every((event) => event.type !== "routed" || event.data.from === "start"),
+    "a timeout never advances",
+  );
+});
+
+await test("every progress report restarts the stall clock; the wall limit still ends the call", async (t) => {
+  const root = await scratch(t);
+  const { wired, reports } = slowTurn();
+  const limits = { stall: 60, wall: 400 };
+  const { api } = await boot(t, join(root, "home"), { ...wired, limits });
+  const began = Date.now();
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  const beat = setInterval(() => reports[0]?.({ alive: true }), 15);
+  t.after(() => clearInterval(beat));
+  let progress = 0;
+  for await (const item of api.watch(id)) if (item.type === "progress") progress += 1;
+  const snapshot = await api.read(id);
+  assert.equal(snapshot.error?.code, "timeout");
+  assert.match(snapshot.error?.message ?? "", /wall limit of 400 ms/);
+  assert.ok(Date.now() - began >= 390, "the call outlived many stall periods");
+  assert.ok(progress > 5, `progress reached the watcher ${progress} times`);
+  assert.doesNotThrow(
+    () => reports[0]?.({ late: true }),
+    "a report after the call ended is ignored",
+  );
+});
+
+await test("a function that rejects fails the task; uncertain keeps its code and says how to recover", async (t) => {
+  const root = await scratch(t);
+  const uncertain = Object.assign(new Error("the provider may have run it"), { code: "uncertain" });
+  const wired = wiring((x) => {
+    throw x.request === "do it" ? uncertain : new Error("out of disk");
+  });
+  const { api } = await boot(t, join(root, "home"), wired);
+  const dir = await factory(root, FACTORIES.gated);
+  const first = await api.send(start(dir));
+  await until(api, first.id);
+  const { error } = await api.read(first.id);
+  assert.equal(error?.code, "uncertain");
+  assert.match(error?.next ?? "", new RegExp(`effect ${first.id}.1`));
+  const second = await api.send({ ...start(dir, "second"), request: "again" });
+  await until(api, second.id);
+  assert.deepEqual([(await api.read(second.id)).error?.code, wired.calls.length], ["worker", 2]);
+});
+
+await test("repositories without a workspace function, and a check without a binding, are unbound", async (t) => {
+  const root = await scratch(t);
+  const { turn, checks, calls } = wiring();
+  const { api } = await boot(t, join(root, "home"), { turn, checks });
+  const dir = await factory(root, FACTORIES.checked);
+  await assert.rejects(api.send(start(dir)), refusal("unbound"));
+  const bare = await open({ ...wiring(), checks: {}, home: join(root, "other"), human: {} });
+  t.after(() => bare.close());
+  await assert.rejects(bare.send(start(dir)), refusal("unbound"));
+  assert.equal(calls.length, 0);
+});
+
+await test("a workspace is prepared once and kept across a restart; results and answers survive it", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const before = wiring();
+  const first = await open({ ...before, home, human: {} });
+  const { id } = await first.send(start(await factory(root, FACTORIES.checked)));
+  const opened = await until(first, id);
+  const waiting = await first.read(id);
+  assert.equal(before.calls.filter((call) => "repositories" in call).length, 1);
+  await first.close();
+
+  const after = wiring();
+  const { api, human } = await boot(t, home, after);
+  assert.deepEqual(await api.read(id), waiting);
+  await api.send({ ...answer(id, waiting.gate, "redo"), note: "tighter" }, human);
+  await until(api, id, opened.length);
+  assert.equal(
+    after.calls.filter((call) => "repositories" in call).length,
+    0,
+    "workspace is not called again",
+  );
+  assert.ok(after.calls.every((call) => call.dir === waiting.dir));
+  const rework = after.calls.find((call) => call.kind === "work" && call.stage === "make");
+  const said = { review: { text: "redo", note: "tighter" } };
+  assert.equal(rework?.previous, "show 2");
+  assert.deepEqual(rework?.answers, said);
+  assert.deepEqual(rework?.results, {
+    make: { visit: 1, text: "make 1", answers: {} },
+    show: { visit: 2, text: "show 2", answers: said },
+  });
+  assert.equal(rework?.session, before.calls.find((call) => call.stage === "make")?.session);
+  const check = after.calls.find((call) => "text" in call && !("kind" in call));
+  assert.deepEqual(
+    [check?.text, check?.visit, Object.keys(/** @type {object} */ (check?.results))],
+    ["make 3", 3, ["make", "show"]],
+  );
+});
+
+await test("a changed binding holds a task at its gate and the pinned version releases it", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const first = await open({ ...wiring(), home, human: {} });
+  const { id } = await first.send(start(await factory(root, FACTORIES.checked)));
+  const opened = await until(first, id);
+  const waiting = await first.read(id);
+  await first.close();
+
+  for (const changed of ["sound", "turn"]) {
+    const wired = wiring();
+    const fn = changed === "turn" ? wired.turn : wired.checks?.sound;
+    Object.assign(/** @type {object} */ (fn), { version: "2" });
+    const human = {};
+    const held = await open({ ...wired, home, human });
+    const snapshot = await held.read(id);
+    assert.deepEqual({ ...snapshot, error: undefined }, { ...waiting, error: undefined }, changed);
+    assert.equal(snapshot.error?.code, "unbound", changed);
+    if (changed === "turn") {
+      const answered = await held.send(answer(id, waiting.gate, "redo"), human);
+      assert.deepEqual([answered.status, answered.error?.code], ["running", "unbound"]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(wired.calls.length, 0, "a held task dispatches nothing");
+    await held.close();
+  }
+
+  const moved = wiring();
+  Object.assign(/** @type {object} */ (moved.workspace), { version: "2" });
+  const { api } = await boot(t, home, moved);
+  const released = await api.read(id);
+  assert.equal(
+    released.error,
+    undefined,
+    "a changed workspace leaves a task that has its directory alone",
+  );
+  assert.equal(released.status, "running", "the answer given while held was recorded");
+  await until(api, id, opened.length);
+  assert.equal((await api.read(id)).status, "waiting");
+  assert.equal(
+    moved.calls.filter((call) => call.kind === "work").length,
+    2,
+    "the task continued on the pinned versions",
+  );
+});
+
+await test("a journal of another format version is refused with its files unchanged", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const first = await open({ ...wiring(), home, human: {} });
+  const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
+  await until(first, id);
+  await first.close();
+  const journal = join(home, "journal.db");
+  const db = new DatabaseSync(journal);
+  db.exec("PRAGMA user_version = 2");
+  db.close();
+  const files = await readdir(home);
+  const bytes = await readFile(journal);
+  await assert.rejects(open({ ...wiring(), home, human: {} }), refusal("unsupported"));
+  assert.deepEqual(await readdir(home), files);
+  assert.ok(bytes.equals(await readFile(journal)));
+});
+
+await test("replaying the journal through the reducer gives the same records, state and pending work", async (t) => {
+  const root = await scratch(t);
+  const { api, human } = await boot(t, join(root, "home"), wiring());
+  const dir = await factory(root, FACTORIES.checked);
+  const { id } = await api.send(start(dir));
+  const opened = await until(api, id);
+  await api.send(
+    { ...answer(id, (await api.read(id)).gate, "redo"), note: "again", by: "user:ana" },
+    human,
+  );
+  const reopened = await until(api, id, opened.length);
+  const waiting = await api.read(id);
+  await api.send(answer(id, waiting.gate, "go"), human);
+  const events = [...opened, ...reopened, ...(await until(api, id, waiting.seq))];
+  const { plan } = await compile(dir);
+  /** @type {Replay} */
+  let replay = { state: null, expected: [], seq: 0 };
+  for (const event of events) {
+    const { record, ...next } = replayEvent(plan, replay, event);
+    replay = next;
+    assert.deepEqual(
+      [record.type, timeless(record.data)],
+      [event.type, timeless(event.data)],
+      `event ${event.seq}`,
+    );
+    if (event.seq === waiting.seq) {
+      assert.deepEqual(replay.state?.gate, waiting.gate);
+      assert.equal(replay.state && request(plan, replay.state), null);
+    }
+  }
+  const { state } = replay;
+  const done = await api.read(id);
+  assert.deepEqual(
+    [state?.status, state?.output, events.length],
+    [done.status, done.output, done.seq],
+  );
+  assert.deepEqual(
+    events.map((event) => event.seq),
+    events.map((_, index) => index + 1),
+  );
+});
+
+await test("the host fails a task before its 33rd visit", async (t) => {
+  const root = await scratch(t);
+  const wired = wiring((x) =>
+    x.kind === "judge" ? { yes: x.prompt.startsWith("Another") } : undefined,
+  );
+  const { api } = await boot(t, join(root, "home"), wired);
+  const { id } = await api.send(start(await factory(root, FACTORIES.looping)));
+  const events = await until(api, id);
+  assert.equal((await api.read(id)).error?.code, "limit");
+  assert.equal(wired.calls.filter((call) => call.kind === "work").length, 32);
+  assert.equal(events.findLast((event) => event.type === "entered")?.data.visit, 32);
+});
+
+await test("records carry what reproduces and measures a call, and keep prompts out", async (t) => {
+  const root = await scratch(t);
+  const usage = { input: 0, output: 12 };
+  const wired = wiring((x) => (x.stage === "make" ? { text: "made", usage } : undefined));
+  const { api } = await boot(t, join(root, "home"), wired);
+  const { id } = await api.send(start(await factory(root, FACTORIES.checked)));
+  const events = await until(api, id);
+  const returned = events.filter((event) => event.type === "returned").map((event) => event.data);
+  const turnInput = wired.calls.find((call) => call.stage === "make");
+  assert.deepEqual(
+    returned.map((data) => [data.kind, data.binding, data.usage]),
+    [
+      ["work", "turn@1", usage],
+      ["check", "check:sound@1", undefined],
+      ["work", "turn@1", null],
+    ],
+  );
+  assert.equal(returned[0]?.bytes, Buffer.byteLength(JSON.stringify(turnInput)));
+  assert.ok(events.every((event) => typeof event.data.at === "string"));
+  assert.ok(
+    returned.every((data) => Number.isInteger(data.elapsed) && typeof data.effect === "string"),
+  );
+  assert.doesNotMatch(
+    JSON.stringify(events),
+    /Make it well|Lead the task|"prompt":"(Make|Show) it/,
+  );
+  assert.equal(events.find((event) => event.type === "prepared")?.data.binding, "workspace@1");
+});
+
+await test("open refuses wiring that API 1 does not describe", async (t) => {
+  const home = join(await scratch(t), "home");
+  const wired = wiring();
+  const unversioned = Object.assign(async () => ({ text: "" }), { version: "" });
+  for (const options of [
+    { ...wired, home, human: null },
+    { ...wired, home: "", human: {} },
+    { ...wired, turn: unversioned, home, human: {} },
+    { ...wired, checks: { sound: () => ({ ok: true }) }, home, human: {} },
+    { ...wired, limits: { stall: 0 }, home, human: {} },
+    { ...wired, limits: { stall: 0.5 }, home, human: {} },
+    { ...wired, limits: null, home, human: {} },
+    { ...wired, limits: { stall: Number.POSITIVE_INFINITY }, home, human: {} },
+    { ...wired, limits: { wall: 2 ** 31 }, home, human: {} },
+    null,
+  ]) {
+    await assert.rejects(open(options), refusal("invalid"));
+  }
+});

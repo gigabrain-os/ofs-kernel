@@ -1,0 +1,48 @@
+{
+  "name": "ofs-executor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A small local executor for Open Factory Spec 0.2.0 blueprints",
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "exports": {
+    ".": "./src/host/index.mjs",
+    "./cli": "./src/cli/main.mjs"
+  },
+  "bin": {
+    "ofs": "src/cli/main.mjs"
+  },
+  "files": [
+    "src",
+    "schemas",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "oxlint && oxlint -c .oxlintrc.type-aware.json --type-aware",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "contract": "node ../packet/tests/contract.mjs .",
+    "boundary": "node ../packet/tests/boundary.mjs .",
+    "check": "npm run -s format:check && npm run -s types:placement && npm run -s typecheck && npm run -s lint && npm run -s unused && npm run -s contract && npm run -s boundary",
+    "types:placement": "! grep -rnE \"@(typedef|callback|property|prop|template)\\\\b\" src",
+    "unused": "knip",
+    "test": "node --no-warnings --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "ajv": "^8",
+    "ajv-formats": "^3",
+    "yaml": "^2"
+  },
+  "devDependencies": {
+    "@babel/parser": "7.29.21",
+    "@biomejs/biome": "2.5.4",
+    "@types/node": "24.19.5",
+    "knip": "6.29.0",
+    "oxlint": "1.78.0",
+    "oxlint-tsgolint": "7.0.2001",
+    "typescript": "7.1.2"
+  }
+}

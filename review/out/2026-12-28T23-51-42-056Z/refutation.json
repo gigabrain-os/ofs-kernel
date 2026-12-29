@@ -1,0 +1,26 @@
+[
+  {
+    "id": "F1",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "BUILD.md 5 says 'One writer per home', and DUR-3 carries it. HELD (journal.mjs:13, 39) is per module instance, so a worker thread reaches refuseOtherFormat, whose openSync/closeSync (lines 148-153) drops the process's lock. Both reproductions re-ran as described: a second process ran the pending effect and the first host overwrote committed event 5. Cause confirmed on a copy: with the refuseOtherFormat call removed, the thread reproduction passes (refute/f1/). The second-installed-copy case remains inferred and untested."
+  },
+  {
+    "id": "F2",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "SPEC.md 3 says duplicate mapping keys MUST be rejected and PROFILE.md repeats it. read.mjs:98 names an alias key by its source text, and toJS() then merges it with the anchored key. Re-run: both tests fail with a missing rejection. The probe shows the 'make' stage losing its check and worker, and the first gate replaced, while the same factory with the name written out is refused as invalid (refute/out/probe.txt)."
+  },
+  {
+    "id": "F3",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "PROFILE.md accepts local workers only and separates invalid from valid-but-unsupported; SPEC.md 5.3 and factory.schema.json allow shared worker references in blueprint and stage worker. index.mjs:31-32 and 38-39 answer invalid. The reproduction's root case keeps a local foreman beside the shared one, so that tree is questionable by itself; the probe without a local foreman is also refused as invalid (foreman count, index.mjs:27-29), so the claim holds. A fix must match only the shared-reference form: the packet contract expects invalid for an unknown plain worker name."
+  },
+  {
+    "id": "F4",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "API.md says a rejected call fails the task. String(error) at calls.mjs:89 throws for a null-prototype object, and runtime.mjs:247-248 then stops the host. Re-run reproduces it, and three successive opens each repeated the call and stopped with uncertain. The trigger is an unusual rejection value from trusted code, which fits P1."
+  }
+]

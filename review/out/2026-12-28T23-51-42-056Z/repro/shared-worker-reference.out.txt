@@ -1,0 +1,76 @@
+✖ a shared worker staffing a stage is unsupported (69.781125ms)
+✖ a shared foreman staffing the root is unsupported (5.517458ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 154.21375
+
+✖ failing tests:
+
+test at shared-worker-reference.test.mjs:7:7
+✖ a shared worker staffing a stage is unsupported (69.781125ms)
+  AssertionError [ERR_ASSERTION]: Error: factory.yaml.blueprint.stages.make.worker: worker warp/core/task-worker@1.0.0 has no workers/ directory
+      at refuse (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/ofs/fault.mjs:7:24)
+      at compile (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/ofs/index.mjs:39:13)
+      at async waitForActual (node:assert:646:5)
+      at async strict.rejects (node:assert:769:25)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:9:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:7:1
+  + actual - expected
+  
+  + 'invalid'
+  - 'unsupported'
+  
+      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/test/support.mjs:117:12)
+      at expectedException (node:assert:578:17)
+      at expectsError (node:assert:703:21)
+      at strict.rejects (node:assert:769:3)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:9:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:7:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'invalid',
+    expected: 'unsupported',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at shared-worker-reference.test.mjs:12:7
+✖ a shared foreman staffing the root is unsupported (5.517458ms)
+  AssertionError [ERR_ASSERTION]: Error: factory.yaml.blueprint.worker: the root scope is staffed by the foreman
+      at refuse (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/ofs/fault.mjs:7:24)
+      at compile (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/ofs/index.mjs:32:11)
+      at async waitForActual (node:assert:646:5)
+      at async strict.rejects (node:assert:769:25)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:14:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:12:1
+  + actual - expected
+  
+  + 'invalid'
+  - 'unsupported'
+  
+      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/test/support.mjs:117:12)
+      at expectedException (node:assert:578:17)
+      at expectsError (node:assert:703:21)
+      at strict.rejects (node:assert:769:3)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:14:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-51-42-056Z/repro/shared-worker-reference.test.mjs:12:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'invalid',
+    expected: 'unsupported',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

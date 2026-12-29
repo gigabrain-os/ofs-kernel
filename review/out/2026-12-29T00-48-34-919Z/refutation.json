@@ -1,0 +1,44 @@
+[
+  {
+    "id": "F15",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "BUILD.md 5 requires resuming committed progress, and refuseOtherFormat parses a journal whose hot rollback journal the immutable open ignores. The repro fails here and passes on the previous snapshot. It does not depend on ulimit: with SIGKILL at a random moment (refute/random-kill.mjs, 100 runs each) the home stayed unopenable in 44 runs with 400 kB records and 2 with 2 kB records, against 0 for the previous snapshot. Precision: a cut-off commit breaks the home only when the half-written file fails to parse, which is frequent enough to stand as P0. A cut-off first commit of a new home fails too (refute/first-commit-kill.mjs)."
+  },
+  {
+    "id": "F16",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "open() takes any home path and BUILD.md 5 requires resume. url.pathname rewrites a relative path or a backslash and leaves '%20' for SQLite to decode. All three cases fail here and pass on the previous snapshot. The launcher run twice with '--home named' fails the second time, and src/cli/main.mjs:58 passes --home through unresolved. The relative case alone carries P0."
+  },
+  {
+    "id": "F18",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "README.md:129 is false for a journal at 0444 and for an existing home at 0555: open succeeds and the first start fails 'uncertain' (refute/unwritable-dir.mjs). The behaviour matches the previous snapshot, so the defect is the new claim. README.md:127 is false for the cut-off commits of F15, which never reach the locked open. The first half stands without F15."
+  },
+  {
+    "id": "F17",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "The immutable read takes no lock and can read a half-written file, so the second host gets 'unsupported' instead of 'conflict'. The repro failed in 3 further runs (142 to 168 of 300) and passed 3 of 3 on the previous snapshot. The second host is still refused, so DUR-3 holds and P1 is right. The holder commits without pause, so the rates overstate how often a real home would hit this."
+  },
+  {
+    "id": "F10",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "The 'fixed' status holds: the previous round's refused-home repro passes 3 of 3. It is resolved and does not count toward the outcome."
+  },
+  {
+    "id": "F11",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "The 'fixed' status holds: the refused-home claim is true in the same repro. The other false claims are counted under F18. It does not count toward the outcome."
+  },
+  {
+    "id": "F12",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "The 'fixed' status holds for the reported failure: the previous round's relative --home repro passes. The second command on that home fails for the separate cause in F16. It does not count toward the outcome."
+  }
+]

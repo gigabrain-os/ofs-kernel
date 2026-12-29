@@ -1,0 +1,123 @@
+[
+  {
+    "id": "F15",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "DUR-2",
+    "file": "executor/src/host/journal.mjs",
+    "line": 152,
+    "claim": "A home whose writer died during a commit can no longer be opened, so its pending call is never made again. BUILD.md 5: 'On restart resume committed progress.' This change introduced it.",
+    "evidence": "The immutable read ignores the rollback journal and sees the half-written file. The product's host, killed while committing a 1 MB result, leaves journal.db and journal.db-journal; the next open fails 'unsupported: ... database disk image is malformed'. The previous snapshot recovers the same home and reaches the gate (verify/crash-mid-commit.before.out.txt). Killing the first commit of a new home does the same (verify/cut-and-busy.out.txt). Existing crash tests stop between commits, never inside one.",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-48-34-919Z/repro/crash-mid-commit.test.mjs",
+    "status": "new"
+  },
+  {
+    "id": "F16",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "DUR-2",
+    "file": "executor/src/host/journal.mjs",
+    "line": 146,
+    "claim": "A home with a relative path, or with a percent escape or a backslash in its path, opens once and never again. This change introduced it.",
+    "evidence": "url.pathname is not a path setter: it puts '/' before a relative path, leaves '%20' for SQLite to decode and turns '\\' into '/'. All three fail the second open with 'invalid: ... unable to open database file'; the previous snapshot passes all three. 'launch.mjs --home named start' works once and fails the second time (verify/launcher-relative.out.txt). The new launcher test runs one command, so it passes. Tried on a copy: resolve() the path and encode '%' and '\\' before assigning it; the repro then passes (verify/reopen-home-path.fixed.out.txt).",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-48-34-919Z/repro/reopen-home-path.test.mjs",
+    "status": "new"
+  },
+  {
+    "id": "F18",
+    "kind": "violation",
+    "severity": "P1",
+    "principle": "PROC-6",
+    "file": "executor/README.md",
+    "line": 129,
+    "claim": "Two claims in the changed text are false: a journal the process may not write is 'invalid' (line 129), and the locked open 'rolls back a cut-off transaction' (line 127), which a commit cut off midway never reaches.",
+    "evidence": "With journal.db at 0444, or the home at 0555, open succeeds and the first start fails 'uncertain: the host stopped' (verify/write-denied.out.txt; the behaviour itself is as before). The second claim is F15.",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-48-34-919Z/repro/unwritable-journal.test.mjs",
+    "status": "new"
+  },
+  {
+    "id": "F17",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/host/journal.mjs",
+    "line": 157,
+    "claim": "A second host that opens while the holder is committing is told 'unsupported', with advice to use a host that reads another format, where it should be told 'conflict'. This change introduced it.",
+    "evidence": "The immutable read takes no lock and reads a file that is changing. With a holder appending 400 kB records without pause, 109 of 300 opens in the repro (683 of 1,500 in verify/cut-and-busy.out.txt) say unsupported; the previous snapshot says conflict every time. The second host is still refused.",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-48-34-919Z/repro/busy-home-conflict.test.mjs",
+    "status": "new"
+  },
+  {
+    "id": "F10",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "DUR-5",
+    "file": "executor/src/host/journal.mjs",
+    "line": 141,
+    "claim": "A home holding another format was written before it was refused.",
+    "evidence": "The repro passes. All refused cases in verify/refuse-probe.executor.out.txt and fallthrough.executor.out.txt leave their files and bytes unchanged.",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs",
+    "status": "fixed"
+  },
+  {
+    "id": "F11",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "PROC-6",
+    "file": "executor/README.md",
+    "line": 125,
+    "claim": "The README claimed a refused home keeps its files and bytes while it did not.",
+    "evidence": "The claim now holds in the same runs as F10. Other claims in the rewritten text fail: see F18.",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs",
+    "status": "fixed"
+  },
+  {
+    "id": "F12",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/examples/launch.mjs",
+    "line": 14,
+    "claim": "A relative --home failed the task in the launcher.",
+    "evidence": "The repro passes: the workspace function returns an absolute path. A second command on the same relative home fails in the journal, recorded as F16.",
+    "repro": "node --no-warnings --test review/out/2026-12-29T00-30-41-456Z/repro/relative-home.test.mjs",
+    "status": "fixed"
+  },
+  {
+    "id": "F13",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/cli/main.mjs",
+    "line": 231,
+    "claim": "Tabs and carriage returns printed as escape codes.",
+    "evidence": "Tabs and CRLF print as themselves, a lone CR prints as a code; the new test passes.",
+    "repro": null,
+    "status": "fixed"
+  },
+  {
+    "id": "F14",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/host/journal.mjs",
+    "line": 173,
+    "claim": "Permission failures were reported as unsupported.",
+    "evidence": "A home that cannot be created or read is 'invalid' with the cause. Write permission is covered by F18.",
+    "repro": null,
+    "status": "fixed"
+  },
+  {
+    "id": "U1",
+    "kind": "unsure",
+    "severity": "P2",
+    "principle": "ARCH-2",
+    "file": "executor/package.json",
+    "line": 12,
+    "claim": "Whether the ./cli export of run() belongs to the public surface.",
+    "evidence": "ARCH-2 in the register now answers it: the export sits outside the surface by the project owner's decision. This change leaves run(wiring, argv) as it was.",
+    "repro": null,
+    "status": "fixed-differently",
+    "scope": "unchanged"
+  }
+]

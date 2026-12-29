@@ -1,0 +1,169 @@
+{
+  "base": null,
+  "outcome": "reject",
+  "risk": {
+    "level": "core",
+    "blocks": [
+      "gate",
+      "review",
+      "repro",
+      "refute",
+      "report",
+      "diagram"
+    ],
+    "drivers": [
+      "src/engine/reduce.mjs",
+      "src/host/calls.mjs",
+      "src/host/commands.mjs",
+      "src/host/feeds.mjs",
+      "src/host/index.mjs",
+      "src/host/journal.mjs",
+      "src/host/runtime.mjs",
+      "types/cli.d.ts",
+      "types/engine.d.ts",
+      "types/host.d.ts",
+      "types/ofs.d.ts",
+      "types/plan.d.ts",
+      "types/test.d.ts"
+    ]
+  },
+  "checks": [
+    {
+      "id": "mergeable",
+      "principles": [],
+      "status": "skip",
+      "detail": "baseline review of the whole executor"
+    },
+    {
+      "id": "packet",
+      "principles": [
+        "PROC-1"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "frozen",
+      "principles": [
+        "PROC-2"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "dependencies",
+      "principles": [
+        "ARCH-3"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "suppressions",
+      "principles": [
+        "PROC-3"
+      ],
+      "status": "fail",
+      "detail": "src/host/index.mjs:8"
+    },
+    {
+      "id": "fixture-nouns",
+      "principles": [
+        "DATA-2"
+      ],
+      "status": "flag",
+      "detail": "writer in src/host/journal.mjs, publish in src/host/runtime.mjs, owner in src/ofs/profile.mjs"
+    },
+    {
+      "id": "format:check",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "types:placement",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "typecheck",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "lint",
+      "principles": [],
+      "status": "fail",
+      "detail": "src/host/feeds.mjs:29:9: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\nsrc/cli/main.mjs:118:18: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\ntest/engine.test.mjs:77:9: error unicorn(consistent-function-scoping): Function `answer` does not capture any variables from its parent scope help: Move `answer` to the outer scope to avoid recreating it on every call.\ntest/support.mjs:75:5: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\ntest/support.mjs:76:5: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\ntest/support.mjs:83:17: error unicorn(consistent-function-scoping): Function `reply` does not capture any variables from its parent scope help: Move `reply` to the outer scope to avoid recreating it on every call.\nsrc/ofs/read.mjs:39:20: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\ntest/ofs.test.mjs:133:38: error unicorn(no-array-sort): Use `Array#toSorted()` instead of `Array#sort()`. help: `Array#sort()` mutates the original array. Use `Array#toSorted()` to return a new sorted array without modifying the original.\ntest/ofs.test.mjs:211:17: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\ntest/ofs.test.mjs:212:5: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop.\ntest/ofs.test.mjs:213:5: warning eslint(no-await-in-loop): Unexpected `await` inside a loop. help: Collect all promises into an array and use `Promise.all()` to run them in parallel, rather than awaiting each one sequentially inside the loop."
+    },
+    {
+      "id": "unused",
+      "principles": [],
+      "status": "fail",
+      "detail": "Unused files (1)\nsrc/cli/main.mjs"
+    },
+    {
+      "id": "contract",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "boundary",
+      "principles": [
+        "ENG-1",
+        "ARCH-1",
+        "ARCH-4"
+      ],
+      "status": "pass",
+      "detail": ""
+    }
+  ],
+  "files": [
+    ".claude/settings.json",
+    ".gitignore",
+    ".npmrc",
+    ".oxlintrc.json",
+    ".oxlintrc.type-aware.json",
+    "biome.json",
+    "knip.json",
+    "package-lock.json",
+    "package.json",
+    "schemas/LICENSE",
+    "schemas/SOURCE.md",
+    "schemas/automation.schema.json",
+    "schemas/benchmark-suite.schema.json",
+    "schemas/benchmark-task.schema.json",
+    "schemas/common.schema.json",
+    "schemas/factory.schema.json",
+    "schemas/runner.schema.json",
+    "schemas/scorer.schema.json",
+    "schemas/webhook.schema.json",
+    "schemas/worker.schema.json",
+    "src/cli/main.mjs",
+    "src/engine/reduce.mjs",
+    "src/host/calls.mjs",
+    "src/host/commands.mjs",
+    "src/host/feeds.mjs",
+    "src/host/index.mjs",
+    "src/host/journal.mjs",
+    "src/host/runtime.mjs",
+    "src/ofs/fault.mjs",
+    "src/ofs/index.mjs",
+    "src/ofs/profile.mjs",
+    "src/ofs/read.mjs",
+    "src/ofs/schema.mjs",
+    "test/engine.test.mjs",
+    "test/ofs.test.mjs",
+    "test/support.mjs",
+    "tsconfig.json",
+    "types/cli.d.ts",
+    "types/engine.d.ts",
+    "types/host.d.ts",
+    "types/ofs.d.ts",
+    "types/plan.d.ts",
+    "types/test.d.ts"
+  ]
+}

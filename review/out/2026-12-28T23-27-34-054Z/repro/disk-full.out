@@ -1,0 +1,33 @@
+✖ a full disk is named as the reason the host stopped (72.582459ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 156.855375
+
+✖ failing tests:
+
+test at review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:10:7
+✖ a full disk is named as the reason the host stopped (72.582459ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /database or disk is full/. Input:
+  
+  'the host stopped: the journal did not take a command for task a36a51cd-dd6f-4a7d-a5cd-a1b2fe9e8d74 (cannot rollback - no transaction is active)'
+  
+      at Object.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:23:12)
+      at expectedException (node:assert:578:17)
+      at expectsError (node:assert:703:21)
+      at strict.rejects (node:assert:769:3)
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:22:3)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs:10:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'the host stopped: the journal did not take a command for task a36a51cd-dd6f-4a7d-a5cd-a1b2fe9e8d74 (cannot rollback - no transaction is active)',
+    expected: /database or disk is full/,
+    operator: 'match',
+    diff: 'simple'
+  }

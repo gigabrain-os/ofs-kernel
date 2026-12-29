@@ -1,0 +1,31 @@
+✖ repeating an answer with the same --key returns the task (315.657167ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 360.052208
+
+✖ failing tests:
+
+test at review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:12:7
+✖ repeating an answer with the same --key returns the task (315.657167ms)
+  AssertionError [ERR_ASSERTION]: conflict: task 74b43b6f-f411-45ae-ba81-4e81713e4954 has no open gate
+  next: Follow the task with: ofs watch 74b43b6f-f411-45ae-ba81-4e81713e4954
+  
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:22:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs:12:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

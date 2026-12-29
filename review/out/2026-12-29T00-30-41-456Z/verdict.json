@@ -1,0 +1,5 @@
+{
+  "outcome": "reject",
+  "reason": "Confirmed register violation: DUR-5, a home of another format is written before it is refused (F10); PROC-6 also stands for the claim that it is left as found (F11).",
+  "refuted": ["U1"]
+}

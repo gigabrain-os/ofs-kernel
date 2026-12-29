@@ -1,0 +1,62 @@
+[
+  {
+    "id": "F1",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "BUILD.md 5 requires one writer per home. journal.mjs:137-141 opens and closes journal.db outside SQLite before SQLite is asked for the lock. Both reproductions fail; the control case passes. With only the refuseOtherFormat call removed in a copy, both pass, so the cause is as claimed. The trigger is a second open() in the owning process, which test/host.test.mjs:81 already treats as a supported case."
+  },
+  {
+    "id": "F2",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "PROFILE.md requires no duplicate keys, declared gate order and no silent downgrade. read.mjs:90-96 parses true and 'true' as distinct keys and toJS() merges them. The reproduction compiles only 'Second?', so a human gate is lost without a refusal. The input is unusual, which fits P1."
+  },
+  {
+    "id": "F3",
+    "status": "upheld",
+    "severity": "P2",
+    "reason": "README.md says any value outside 1 to 2147483647 is refused; isDelay (index.mjs:72) accepts values above 0, and the reproduction shows 0.5 accepted. This reads the README as the change's description under PROC-6, which is the natural reading for a baseline review. The runtime effect is small: Node runs such a delay as 1 ms."
+  },
+  {
+    "id": "F4",
+    "status": "upheld",
+    "severity": "P2",
+    "reason": "PROC-3 bans any annotations in source and tests. They are present at test/support.mjs:112, test/durable.mjs:11 and :37, test/cli.test.mjs:21 and types/test.d.ts:3. The hard check pattern in review/config.json matches only {any} and {*}. PROC-3 is owned by that check rather than the agent gate, but principles.md rejects on a violation of any entry."
+  },
+  {
+    "id": "F5",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "DECISIONS.md 6 ties the held error to running or waiting tasks. runtime.mjs:343 falls back to task.held, which #record never clears. Both cases in the reproduction fail, and both pass in a copy that ignores held for final statuses. The README's own reading (a finished task shows its recorded outcome) is also contradicted."
+  },
+  {
+    "id": "F6",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "main.mjs:103-107 reads the gate from the current snapshot, so a repeat without --gate is refused before send sees the key, against the promise at main.mjs:245. The refusal leaves state unchanged, and the same repeat with --gate exits 0 and returns the completed task. The packet leaves this CLI edge open, which fits P1."
+  },
+  {
+    "id": "F7",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "launch.mjs:73 awaits the first feed.next() unraced. The reproduction exits 13 after read, and passes in a copy that races that first call. No journal data is lost: there are no new events in that case. The fault is the exit status of a successful command in the one launcher the README shows."
+  },
+  {
+    "id": "F8",
+    "status": "weakened",
+    "severity": "P2",
+    "reason": "The defect is real: the reproduction fails and passes once ROLLBACK is guarded by db.isTransaction. Only the diagnostic text is wrong. The host still stops with uncertain and recovery steps, as BUILD.md 5 asks, and the journal keeps the earlier state. No packet clause requires the underlying cause in the message, and reviewer.md ranks error context as a P2 clarity standard."
+  },
+  {
+    "id": "F9",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "API.md says no other stage shares a child session. The mutant keying sessions by worker passed all 102 tests and the contract on re-run. The code itself is correct. As recorded, it is unreproduced and counts as P2 for the outcome."
+  },
+  {
+    "id": "F10",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "API.md says workspace returns an absolute path, and calls.mjs enforces it. The mutant dropping that check passed all 102 tests and the contract on re-run. The code itself is correct. As recorded, it is unreproduced and counts as P2 for the outcome."
+  }
+]

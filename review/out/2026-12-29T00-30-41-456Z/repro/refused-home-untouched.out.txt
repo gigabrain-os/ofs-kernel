@@ -1,0 +1,81 @@
+✖ format 2 with a transaction cut off (70.367458ms)
+✖ format 2 in write-ahead mode, closed cleanly (33.486375ms)
+✖ format 2 with a write-ahead log and no -shm file (31.519666ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 224.056167
+
+✖ failing tests:
+
+test at review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:40:7
+✖ format 2 with a transaction cut off (70.367458ms)
+  AssertionError [ERR_ASSERTION]: the same files
+  + actual - expected
+  
+    [
+      'journal.db',
+  -   'journal.db-journal'
+    ]
+  
+      at refusedUnchanged (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:36:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:40:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'journal.db' ],
+    expected: [ 'journal.db', 'journal.db-journal' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:46:7
+✖ format 2 in write-ahead mode, closed cleanly (33.486375ms)
+  AssertionError [ERR_ASSERTION]: the same files
+  + actual - expected
+  
+    [
+      'journal.db',
+  +   'journal.db-shm',
+  +   'journal.db-wal'
+    ]
+  
+      at refusedUnchanged (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:36:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:46:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'journal.db', 'journal.db-shm', 'journal.db-wal' ],
+    expected: [ 'journal.db' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:49:7
+✖ format 2 with a write-ahead log and no -shm file (31.519666ms)
+  AssertionError [ERR_ASSERTION]: the same files
+  + actual - expected
+  
+    [
+      'journal.db',
+  +   'journal.db-shm',
+      'journal.db-wal'
+    ]
+  
+      at refusedUnchanged (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:36:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs:49:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'journal.db', 'journal.db-shm', 'journal.db-wal' ],
+    expected: [ 'journal.db', 'journal.db-wal' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

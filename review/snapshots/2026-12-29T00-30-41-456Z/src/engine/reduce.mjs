@@ -1,0 +1,336 @@
+const LAST_VISIT = 32;
+const START = "start";
+const END = "end";
+// OFS reserves this stage name, so the scope session can never collide with a child session.
+const SCOPE = "foreman";
+const WORD_SEPARATOR = " | ";
+
+export const FINAL = ["completed", "failed", "cancelled"];
+
+/** @param {FaultCode} code @param {string} message @param {string} next @param {string} [path] @returns {Fault} */
+export function fault(code, message, next, path) {
+  const error = Object.assign(new Error(message), { code, next });
+  return path === undefined ? error : Object.assign(error, { path });
+}
+
+/** @param {Plan} plan @param {TaskState | null} prior @param {EngineInput} input @returns {Step} */
+export function reduce(plan, prior, input) {
+  const run = input.type === "started" ? begin(plan, prior, input) : resume(plan, prior, input);
+  return { state: run.state, records: run.records, request: request(plan, run.state) };
+}
+
+/** @param {Plan} plan @param {TaskState} state @returns {WorkRequest | null} */
+export function request(plan, state) {
+  if (state.effect === null) return null;
+  const context = { effect: state.effect, stage: state.stage ?? START, visit: state.visit };
+  if (state.phase === "workspace") return { ...context, kind: "workspace" };
+  if (state.phase === "check") return checkRequest(plan, state, context);
+  const prior = state.last === null ? undefined : state.results[state.last];
+  const evidence = { previous: prior?.text ?? null, answers: prior?.answers ?? {} };
+  if (state.phase === "work") return workRequest(plan, state, { ...context, ...evidence });
+  const condition = conditionAt(plan, state);
+  const session = `${state.id}/${SCOPE}`;
+  return {
+    ...context,
+    ...evidence,
+    kind: "judge",
+    worker: plan.worker,
+    session,
+    prompt: condition,
+  };
+}
+
+/** @param {Plan} plan @param {TaskState} state @param {CallContext} context @returns {CheckRequest} */
+function checkRequest(plan, state, context) {
+  const { check } = stageOf(plan, state.stage);
+  if (check === null || state.text === null)
+    throw broken(`stage ${state.stage} has no check to run`);
+  return { ...context, kind: "check", check, text: state.text };
+}
+
+/** @param {Plan} plan @param {TaskState} state @param {CallContext & Pick<TurnRequest, "previous" | "answers">} base */
+function workRequest(plan, state, base) {
+  const stage = stageOf(plan, state.stage);
+  /** @type {TurnRequest} */
+  const turn = {
+    ...base,
+    kind: "work",
+    worker: stage.worker,
+    session: sessionOf(plan, state.id, base.stage),
+    prompt: stage.prompt,
+  };
+  if (stage.inputs !== null) turn.inputs = stage.inputs;
+  if (stage.outputs !== null) turn.outputs = stage.outputs;
+  return turn;
+}
+
+/** @param {Plan} plan @param {TaskState} state @returns {string} */
+function conditionAt(plan, state) {
+  const condition =
+    state.phase === "gate"
+      ? stageOf(plan, state.stage).gates[state.index]?.when
+      : edgesOf(plan, state)[state.index]?.when;
+  if (typeof condition !== "string") throw broken(`no condition at ${state.phase} ${state.index}`);
+  return condition;
+}
+
+/** @param {Plan} plan @param {string} task @param {string} stage @returns {string} */
+function sessionOf(plan, task, stage) {
+  const inline = stageOf(plan, stage).worker === plan.worker;
+  return `${task}/${inline ? SCOPE : stage}`;
+}
+
+/** @param {Plan} plan @param {string | null} name @returns {Stage} */
+function stageOf(plan, name) {
+  const stage = name === null ? undefined : plan.stages[name];
+  if (stage === undefined) throw broken(`the plan has no stage ${name}`);
+  return stage;
+}
+
+/** @param {Plan} plan @param {TaskState} state @returns {Edge[]} */
+function edgesOf(plan, state) {
+  return state.stage === null ? plan.start : stageOf(plan, state.stage).to;
+}
+
+/** @param {string} message @returns {Fault} */
+function broken(message) {
+  return fault("invalid", message, "Replay the journal with the plan pinned to this task.");
+}
+
+/** @param {Plan} plan @param {TaskState | null} prior @param {EngineInput & { type: "started" }} input @returns {Run} */
+function begin(plan, prior, input) {
+  if (prior !== null) {
+    throw fault("conflict", `task ${prior.id} has already started`, "Read the task instead.");
+  }
+  /** @type {TaskState} */
+  const state = {
+    id: input.id,
+    status: "running",
+    request: input.data.request,
+    dir: null,
+    effects: 0,
+    visit: 0,
+    stage: null,
+    phase: "edge",
+    index: 0,
+    effect: null,
+    text: null,
+    last: null,
+    results: {},
+    gate: null,
+    output: null,
+    error: null,
+  };
+  const run = { plan, state, records: [{ type: "started", data: input.data }] };
+  if (plan.workspace) ask(run, "workspace", 0);
+  else leave(run, 0);
+  return run;
+}
+
+/** @param {Plan} plan @param {TaskState | null} prior @param {Exclude<EngineInput, { type: "started" }>} input @returns {Run} */
+function resume(plan, prior, input) {
+  if (prior === null) {
+    throw fault("missing", "the task has not started", "Send a start command first.");
+  }
+  if (FINAL.includes(prior.status)) {
+    throw fault("conflict", `the task is already ${prior.status}`, "Start a new task.");
+  }
+  /** @type {Run} */
+  const run = { plan, state: structuredClone(prior), records: [] };
+  if (input.type === "gate.answered") answer(run, input.data);
+  else if (input.type === "cancelled") cancel(run, input.data);
+  else settle(run, input);
+  return run;
+}
+
+/** @param {Run} run @param {(EngineInput & { type: "gate.answered" })["data"]} data */
+function answer(run, data) {
+  const { state } = run;
+  const { gate } = state;
+  if (gate === null || gate.id !== data.gate) {
+    const next = "Read the task and answer the gate it shows now.";
+    throw fault("conflict", `gate ${data.gate} is not open`, next);
+  }
+  const words = gate.outputs.split(WORD_SEPARATOR);
+  if (typeof data.text !== "string" || !words.includes(data.text)) {
+    const next = `Answer with exactly one of: ${words.join(", ")}.`;
+    throw fault("answer", `gate ${gate.name} does not declare that word`, next);
+  }
+  const result = state.stage === null ? undefined : state.results[state.stage];
+  if (result === undefined) throw broken(`gate ${gate.id} is open on unfinished work`);
+  result.answers[gate.name] = { text: data.text, note: data.note };
+  const context = { name: gate.name, stage: state.stage, visit: state.visit };
+  run.records.push({ type: "gate.answered", data: { ...data, ...context } });
+  state.gate = null;
+  state.status = "running";
+  visitGates(run, state.index + 1);
+}
+
+/** @param {Run} run @param {{ by: string | null }} data */
+function cancel(run, data) {
+  run.records.push({ type: "cancelled", data });
+  finish(run, "cancelled");
+}
+
+/** @param {Run} run @param {EngineInput & { type: "prepared" | "returned" | "failed" }} input */
+function settle(run, input) {
+  const { state, plan } = run;
+  const call = request(plan, state);
+  if (call === null || call.effect !== input.data.effect) {
+    const next = "Drop this result; the task has moved on.";
+    throw fault("conflict", `effect ${input.data.effect} is not outstanding`, next);
+  }
+  if ((input.type === "prepared") !== (call.kind === "workspace") && input.type !== "failed") {
+    throw broken(`a ${input.type} result cannot settle a ${call.kind} call`);
+  }
+  const context = { kind: call.kind, stage: call.stage, visit: call.visit };
+  run.records.push({ type: input.type, data: { ...input.data, ...context } });
+  state.effect = null;
+  if (input.type === "failed") {
+    state.error = input.data.error;
+    finish(run, "failed");
+  } else advance(run, call, input.data);
+}
+
+/** @param {Run} run @param {WorkRequest} call @param {CallOutcome} outcome */
+function advance(run, call, outcome) {
+  const { state } = run;
+  if (call.kind === "workspace") {
+    if (typeof outcome.dir !== "string") throw broken("a workspace result carries a directory");
+    state.dir = outcome.dir;
+    leave(run, 0);
+  } else if (call.kind === "work") {
+    if (typeof outcome.text !== "string") throw broken("a work result carries text");
+    state.text = outcome.text;
+    if (stageOf(run.plan, state.stage).check === null) complete(run);
+    else ask(run, "check", 0);
+  } else if (call.kind === "check") {
+    if (outcome.ok === true) complete(run);
+    else {
+      const next = "Start a new task with a request the check accepts.";
+      fail(run, "check", outcome.reason ?? `check ${call.check} refused the result`, next);
+    }
+  } else judged(run, outcome.yes === true);
+}
+
+/** @param {Run} run @param {boolean} yes */
+function judged(run, yes) {
+  const { phase, index } = run.state;
+  if (phase === "gate") {
+    if (yes) openGate(run, index);
+    else visitGates(run, index + 1);
+  } else if (yes) route(run, index);
+  else leave(run, index + 1);
+}
+
+// The work of this visit is finished: its turn returned and its check, if any, passed.
+/** @param {Run} run */
+function complete(run) {
+  const { state } = run;
+  if (state.stage === null || state.text === null) throw broken("no work to complete");
+  state.results[state.stage] = { visit: state.visit, text: state.text, answers: {} };
+  state.last = state.stage;
+  state.text = null;
+  visitGates(run, 0);
+}
+
+/** @param {Run} run @param {number} index */
+function visitGates(run, index) {
+  const gate = stageOf(run.plan, run.state.stage).gates[index];
+  if (gate === undefined) leave(run, 0);
+  else if (gate.when === null) openGate(run, index);
+  else ask(run, "gate", index);
+}
+
+/** @param {Run} run @param {number} index */
+function openGate(run, index) {
+  const { state } = run;
+  const gate = stageOf(run.plan, state.stage).gates[index];
+  if (gate === undefined) throw broken(`stage ${state.stage} has no gate ${index}`);
+  const { name, prompt, outputs } = gate;
+  state.gate = { id: `${state.id}.v${state.visit}.g${index}`, name, prompt, outputs };
+  state.phase = "gate";
+  state.index = index;
+  state.status = "waiting";
+  const context = { stage: state.stage, visit: state.visit };
+  run.records.push({
+    type: "gate.opened",
+    data: { gate: state.gate.id, name, prompt, outputs, ...context },
+  });
+}
+
+// Evaluate the outgoing edges of the current position from `index`; the first true one is taken.
+/** @param {Run} run @param {number} index */
+function leave(run, index) {
+  const { state } = run;
+  const edge = edgesOf(run.plan, state)[index];
+  if (edge === undefined) {
+    const next = "Start a new task, or add a condition that covers this result to the factory.";
+    fail(run, "worker", `no condition of ${state.stage ?? START} held`, next);
+  } else if (edge.when === null) route(run, index);
+  else ask(run, "edge", index);
+}
+
+/** @param {Run} run @param {number} index */
+function route(run, index) {
+  const { state } = run;
+  const edge = edgesOf(run.plan, state)[index];
+  if (edge === undefined) throw broken(`no edge ${index} to follow`);
+  const decision = { from: state.stage ?? START, to: edge.stage, edge: index, visit: state.visit };
+  run.records.push({ type: "routed", data: decision });
+  if (edge.stage === END) {
+    state.output = state.last === null ? "" : (state.results[state.last]?.text ?? "");
+    run.records.push({ type: "completed", data: { output: state.output } });
+    finish(run, "completed");
+  } else enter(run, edge.stage);
+}
+
+/** @param {Run} run @param {string} stage */
+function enter(run, stage) {
+  const { state } = run;
+  if (state.visit >= LAST_VISIT) {
+    const next = "Start a new task; a task ends before its next visit beyond the limit.";
+    fail(run, "limit", `the task used all ${LAST_VISIT} visits`, next);
+    return;
+  }
+  state.visit += 1;
+  state.stage = stage;
+  const { worker } = stageOf(run.plan, stage);
+  const session = sessionOf(run.plan, state.id, stage);
+  run.records.push({ type: "entered", data: { stage, visit: state.visit, worker, session } });
+  ask(run, "work", 0);
+}
+
+// Issue the one outstanding request of the task under the next effect ID.
+/** @param {Run} run @param {Phase} phase @param {number} index */
+function ask(run, phase, index) {
+  const { state } = run;
+  state.phase = phase;
+  state.index = index;
+  state.effects += 1;
+  state.effect = `${state.id}.${state.effects}`;
+  const call = request(run.plan, state);
+  if (call === null) throw broken("an issued effect has a request");
+  const { effect, kind, stage, visit } = call;
+  const detail =
+    call.kind === "workspace"
+      ? {}
+      : call.kind === "check"
+        ? { check: call.check }
+        : { worker: call.worker, session: call.session, on: phase, index };
+  run.records.push({ type: "requested", data: { effect, kind, stage, visit, ...detail } });
+}
+
+/** @param {Run} run @param {FaultCode} code @param {string} message @param {string} next */
+function fail(run, code, message, next) {
+  const { state } = run;
+  state.error = { code, message, next };
+  const context = { stage: state.stage ?? START, visit: state.visit };
+  run.records.push({ type: "failed", data: { error: state.error, ...context } });
+  finish(run, "failed");
+}
+
+/** @param {Run} run @param {Status} status */
+function finish(run, status) {
+  Object.assign(run.state, { status, effect: null, gate: null });
+}

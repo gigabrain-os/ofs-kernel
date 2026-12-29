@@ -1,0 +1,29 @@
+✖ a home whose last commit was cut off opens and finishes the pending call (152.867ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 249.2455
+
+✖ failing tests:
+
+test at review/out/2026-12-29T00-48-34-919Z/repro/crash-mid-commit.test.mjs:28:7
+✖ a home whose last commit was cut off opens and finishes the pending call (152.867ms)
+  Error: /Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/tmp/ofs-test-F6ejhh/home/journal.db holds no journal this host can read (database disk image is malformed)
+      at fault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/engine/reduce.mjs:12:31)
+      at unsupported (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:195:10)
+      at asFault (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:211:12)
+      at refuseOtherFormat (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:157:11)
+      at new Journal (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/journal.mjs:36:27)
+      at new Runtime (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/runtime.mjs:27:21)
+      at open (file:///Users/dennisjefferson/__underworld/ofs-reference/executor/src/host/index.mjs:11:19)
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/repro/crash-mid-commit.test.mjs:37:21)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    code: 'unsupported',
+    next: 'Open this home with a host that reads that format; this one reads format 1.',
+    path: '/Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/tmp/ofs-test-F6ejhh/home/journal.db'
+  }

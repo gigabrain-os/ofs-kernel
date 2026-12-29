@@ -1,0 +1,185 @@
+{
+  "base": null,
+  "outcome": "review",
+  "risk": {
+    "level": "core",
+    "blocks": [
+      "gate",
+      "review",
+      "repro",
+      "refute",
+      "report",
+      "diagram"
+    ],
+    "drivers": [
+      "src/engine/reduce.mjs",
+      "src/host/calls.mjs",
+      "src/host/commands.mjs",
+      "src/host/feeds.mjs",
+      "src/host/index.mjs",
+      "src/host/journal.mjs",
+      "src/host/replay.mjs",
+      "src/host/runtime.mjs",
+      "types/cli.d.ts",
+      "types/engine.d.ts",
+      "types/host.d.ts",
+      "types/ofs.d.ts",
+      "types/plan.d.ts",
+      "types/test.d.ts"
+    ]
+  },
+  "checks": [
+    {
+      "id": "mergeable",
+      "principles": [],
+      "status": "skip",
+      "detail": "baseline review of the whole executor"
+    },
+    {
+      "id": "packet",
+      "principles": [
+        "PROC-1"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "frozen",
+      "principles": [
+        "PROC-2"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "dependencies",
+      "principles": [
+        "ARCH-3"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "suppressions",
+      "principles": [
+        "PROC-3"
+      ],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "fixture-nouns",
+      "principles": [
+        "DATA-2"
+      ],
+      "status": "flag",
+      "detail": "writer in src/host/journal.mjs, publish in src/host/runtime.mjs, owner in src/ofs/profile.mjs"
+    },
+    {
+      "id": "format:check",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "types:placement",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "typecheck",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "lint",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "unused",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "contract",
+      "principles": [],
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "boundary",
+      "principles": [
+        "ENG-1",
+        "ARCH-1",
+        "ARCH-4"
+      ],
+      "status": "pass",
+      "detail": ""
+    }
+  ],
+  "files": [
+    ".claude/settings.json",
+    ".gitignore",
+    ".npmrc",
+    ".oxlintrc.json",
+    ".oxlintrc.type-aware.json",
+    "README.md",
+    "biome.json",
+    "docs/DEMO.md",
+    "examples/launch.mjs",
+    "examples/snippet/factory.yaml",
+    "examples/snippet/workers/author/worker.md",
+    "examples/snippet/workers/lead/worker.md",
+    "knip.json",
+    "package-lock.json",
+    "package.json",
+    "schemas/LICENSE",
+    "schemas/SOURCE.md",
+    "schemas/automation.schema.json",
+    "schemas/benchmark-suite.schema.json",
+    "schemas/benchmark-task.schema.json",
+    "schemas/common.schema.json",
+    "schemas/factory.schema.json",
+    "schemas/runner.schema.json",
+    "schemas/scorer.schema.json",
+    "schemas/webhook.schema.json",
+    "schemas/worker.schema.json",
+    "src/cli/main.mjs",
+    "src/engine/reduce.mjs",
+    "src/host/calls.mjs",
+    "src/host/commands.mjs",
+    "src/host/feeds.mjs",
+    "src/host/index.mjs",
+    "src/host/journal.mjs",
+    "src/host/replay.mjs",
+    "src/host/runtime.mjs",
+    "src/ofs/fault.mjs",
+    "src/ofs/index.mjs",
+    "src/ofs/profile.mjs",
+    "src/ofs/read.mjs",
+    "src/ofs/schema.mjs",
+    "test/cli.test.mjs",
+    "test/crash-child.mjs",
+    "test/crash.test.mjs",
+    "test/durable.mjs",
+    "test/engine.test.mjs",
+    "test/host-faults.test.mjs",
+    "test/host.test.mjs",
+    "test/launcher.mjs",
+    "test/ofs.test.mjs",
+    "test/readme.test.mjs",
+    "test/support.mjs",
+    "tsconfig.json",
+    "types/cli.d.ts",
+    "types/engine.d.ts",
+    "types/host.d.ts",
+    "types/ofs.d.ts",
+    "types/plan.d.ts",
+    "types/test.d.ts"
+  ]
+}

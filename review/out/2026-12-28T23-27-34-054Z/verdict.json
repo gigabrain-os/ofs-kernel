@@ -1,0 +1,5 @@
+{
+  "outcome": "reject",
+  "reason": "DUR-3 is violated: a refused second open() drops the journal lock, so a second process can write the same home and re-run a call that is still open. The DATA-4, PROC-3 and PROC-6 violations also stand.",
+  "refuted": []
+}

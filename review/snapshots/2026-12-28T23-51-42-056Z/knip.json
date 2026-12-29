@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": ["src/host/index.mjs", "test/**/*.mjs"],
+  "project": ["src/**/*.mjs", "test/**/*.mjs"],
+  "ignoreDependencies": ["@babel/parser"]
+}

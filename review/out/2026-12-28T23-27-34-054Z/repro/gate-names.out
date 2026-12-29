@@ -1,0 +1,33 @@
+✖ a factory that declares two gates is refused or keeps both (68.956459ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 149.56425
+
+✖ failing tests:
+
+test at review/out/2026-12-28T23-27-34-054Z/repro/gate-names.test.mjs:8:7
+✖ a factory that declares two gates is refused or keeps both (68.956459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   'First?',
+      'Second?'
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/gate-names.test.mjs:15:10)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-28T23-27-34-054Z/repro/gate-names.test.mjs:8:1 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'Second?' ],
+    expected: [ 'First?', 'Second?' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

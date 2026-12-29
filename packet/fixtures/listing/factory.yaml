@@ -1,0 +1,25 @@
+schemaVersion: "0.2.0"
+name: catalog
+repositories: []
+workerDefaults: {model: local}
+blueprint:
+  worker: lead
+  start: {to: compose}
+  stages:
+    compose:
+      worker: writer
+      prompt: Write the catalog entry. Follow the owner's note if there is one.
+      outputs: Entry text.
+      to: approve
+    approve:
+      worker: lead
+      prompt: Summarize the entry for the owner.
+      gates:
+        decision: {prompt: Publish this entry?, outputs: publish | revise}
+      to:
+        - {stage: compose, when: The owner answered revise.}
+        - {stage: publish, when: The owner answered publish.}
+    publish:
+      worker: publisher
+      prompt: Publish the entry the owner approved.
+      to: end

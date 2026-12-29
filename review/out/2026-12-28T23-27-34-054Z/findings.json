@@ -1,0 +1,167 @@
+[
+  {
+    "id": "F1",
+    "kind": "violation",
+    "severity": "P0",
+    "principle": "DUR-3",
+    "file": "executor/src/host/journal.mjs",
+    "line": 141,
+    "claim": "A refused second open() in the owning process drops the owner's journal lock, so another process can open the home and run the same pending calls.",
+    "evidence": "BUILD.md 5 'One writer per home'. refuseOtherFormat (journal.mjs:132-142, called at :32) opens and closes journal.db outside SQLite; closing any descriptor releases the process's POSIX locks on that file. A second process then opened the home and ran effect <id>.1 while the owner's call for it was still open. With the header read removed in a temporary copy, single-writer.test.mjs passes. The existing test (test/host.test.mjs 'a home has one writer') only tries a second open in the same process. Reproduced on macOS, Node 24.20.0.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/single-writer.test.mjs ; node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/double-dispatch.test.mjs"
+  },
+  {
+    "id": "F2",
+    "kind": "violation",
+    "severity": "P1",
+    "principle": "DATA-4",
+    "file": "executor/src/ofs/read.mjs",
+    "line": 96,
+    "claim": "Gates named true and 'true' compile to one gate: a declared human gate is dropped with no refusal.",
+    "evidence": "PROFILE.md: no duplicate keys, preserve declared gate order, do not silently downgrade. uniqueKeys (read.mjs:90) treats the boolean and the string as distinct, toJS() (read.mjs:96) merges them and the last one wins. Compiled gates: ['Second?'] from ['First?','Second?'].",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/gate-names.test.mjs"
+  },
+  {
+    "id": "F3",
+    "kind": "violation",
+    "severity": "P2",
+    "principle": "PROC-6",
+    "file": "executor/README.md",
+    "line": 80,
+    "claim": "README says limits run from 1 ms and any other value is refused with invalid; open() accepts 0.5.",
+    "evidence": "START.md; isDelay (src/host/index.mjs:72) tests value > 0.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/readme-limits.test.mjs"
+  },
+  {
+    "id": "F4",
+    "kind": "violation",
+    "severity": "P2",
+    "principle": "PROC-3",
+    "file": "executor/test/support.mjs",
+    "line": 112,
+    "claim": "Tests and test types carry any annotations.",
+    "evidence": "PROC-3 'Source and tests are free of ... any annotations'. test/support.mjs:112, test/durable.mjs:11 and :37, test/cli.test.mjs:21, types/test.d.ts:3. The hard check passed because its pattern in review/config.json matches only {any} and {*}. PROC-3 is owned by the hard check, not the agent gate; recorded because principles.md rejects on any violation.",
+    "repro": null
+  },
+  {
+    "id": "F5",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/host/runtime.mjs",
+    "line": 343,
+    "claim": "Cancelling a held task, or answering it to completion, returns a finished snapshot that carries error unbound.",
+    "evidence": "DECISIONS.md 6: held tasks that are running or waiting carry error. snapshot() falls back to task.held, which is set at load and never cleared when the task finishes. An exact duplicate of the same cancel returns no error. The bare CLI prints the unbound error and 'or cancel it' under a task it just cancelled. The journal is correct.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/held-cancel.test.mjs"
+  },
+  {
+    "id": "F6",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/cli/main.mjs",
+    "line": 104,
+    "claim": "Repeating 'answer' with the same --key and no --gate fails with conflict instead of returning the task.",
+    "evidence": "main.mjs:245 says --key makes a retry idempotent; API.md: an exact duplicate returns the current snapshot. The gate is read from the current snapshot before send, so the repeat never reaches the key lookup.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/cli-retry.test.mjs"
+  },
+  {
+    "id": "F7",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/examples/launch.mjs",
+    "line": 73,
+    "claim": "The example launcher exits 13 (unsettled top-level await) after a successful command that adds no event, such as read.",
+    "evidence": "The first await feed.next() in sweep() is not raced against caughtUp(). The cursor write and api.close() are skipped. A refused command hides it because exitCode is already 1. examples/ has no test; the CLI tests use test/launcher.mjs.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/launcher-exit.test.mjs"
+  },
+  {
+    "id": "F8",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/host/journal.mjs",
+    "line": 71,
+    "claim": "On a full disk the stop message reports 'cannot rollback - no transaction is active' instead of the cause.",
+    "evidence": "SQLite has already rolled back on SQLITE_FULL, so ROLLBACK throws and replaces the original error. README promises the cause in the message; the existing tests mock StatementSync.run, which leaves the transaction open.",
+    "repro": "node --no-warnings --test review/out/2026-12-28T23-27-34-054Z/repro/disk-full.test.mjs"
+  },
+  {
+    "id": "F9",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/engine/reduce.mjs",
+    "line": 78,
+    "claim": "unreproduced: no test fails if two stages with the same non-scope worker share a session.",
+    "evidence": "API.md: 'no other stage shares it'. The current code is correct. A mutant keying child sessions by worker passes all 102 tests and the contract (repro/mutants.out; sh review/out/2026-12-28T23-27-34-054Z/repro/mutants.sh). Counts as P2.",
+    "repro": null
+  },
+  {
+    "id": "F10",
+    "kind": "finding",
+    "severity": "P1",
+    "principle": null,
+    "file": "executor/src/host/calls.mjs",
+    "line": 56,
+    "claim": "unreproduced: no test fails if a workspace function returns a relative directory and the host accepts it.",
+    "evidence": "API.md: workspace returns an absolute path. The current code is correct. A mutant dropping the isAbsolute check passes all 102 tests and the contract (repro/mutants.out). Counts as P2.",
+    "repro": null
+  },
+  {
+    "id": "U1",
+    "kind": "unsure",
+    "severity": "P2",
+    "principle": "ARCH-2",
+    "file": "executor/package.json",
+    "line": 12,
+    "claim": "Does the public surface include the package export './cli' (run(wiring, argv)), or only the host module API.md names?",
+    "evidence": "API.md: 'Export only async open(...) from src/host/index.mjs'. README documents run() as an export; DECISIONS.md records no use cases, rejected design or compatibility decision for it. Settled by the owner saying whether package exports count.",
+    "repro": null
+  },
+  {
+    "id": "N1",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/ofs/schema.mjs",
+    "line": 20,
+    "claim": "Any mistake inside a conditional 'to' list is reported as '...to: must be string'.",
+    "evidence": "Only the first ajv error is reported, which comes from the string branch of oneOf. An unknown key on an edge and an empty when both produce it, so the message does not locate the fault.",
+    "repro": null
+  },
+  {
+    "id": "N2",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/host/feeds.mjs",
+    "line": 171,
+    "claim": "Live watchers share one event object; README:112 says events are copies.",
+    "evidence": "Editing data.error.message in one task watcher changed what the home-feed watcher received. Task state is unaffected.",
+    "repro": null
+  },
+  {
+    "id": "N3",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/src/host/replay.mjs",
+    "line": 18,
+    "claim": "Replay compares only the record type, while the comment says every event has to be the record the reducer expects.",
+    "evidence": "A journal whose data disagrees with the pinned plan (for example another routed target of the same type) replays without refusal.",
+    "repro": null
+  },
+  {
+    "id": "N4",
+    "kind": "finding",
+    "severity": "P2",
+    "principle": null,
+    "file": "executor/package.json",
+    "line": 17,
+    "claim": "README points to docs/DEMO.md and examples/launch.mjs, which the package omits; DEMO.md was recorded on Node 22.20.0.",
+    "evidence": "npm pack lists src, schemas, README.md and package.json only (contract passes on the unpacked copy). BUILD.md asks for Node 24 and engines says >=24.2.",
+    "repro": null
+  }
+]

@@ -1,0 +1,9 @@
+# Give this directory alone to the implementer
+
+> Build the reference described in BUILD.md in a new, empty project. Treat API.md and PROFILE.md as binding. Read upstream/SPEC.md for the sections named in the profile. Keep the packet read-only. Run both supplied test programs, add the fault tests and demonstrate a useful local run. Return the code, a transcript of the demo, size totals, supported input matrix and all failing cases. Do not consult another runtime. Finish with a list of things you intentionally left out.
+
+Tests use Node 24. Install @babel/parser 7.29.21 as a dev dependency of the implementation for the boundary test. Allowed runtime libraries are yaml, ajv and ajv-formats. Use the provided schema files as assets. Keep all first-party production JS in src. Ship only src, schemas, dependency manifests and docs. Preserve the MIT notices. The boundary script checks source imports and size, not malicious behavior, packaging, exported semantics or sandboxing. Audit the packed file list and run the contract against an unpacked copy without examples in its module path.
+
+Examples are inputs. Never special-case names, prompts or answers. The repair fixture declares one repository. The test double answers with an empty temporary directory and still passes source as text. The test double uses a trivial predicate to exercise the veto. For a useful offline demo bind a genuine syntax parser or static validator as a trusted check, show its refusal and run a corrected request. Do not execute generated programs.
+
+If a requirement appears ambiguous, choose the least powerful interpretation, document it and add a test. In particular answer with a word the gate does not declare fails with code answer. A stale gate fails with conflict. No judge result can serve as an answer. Preserve the same authority object only for the lifetime of one open host.

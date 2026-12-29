@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import process from "node:process";
+import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+import { open } from "../host/index.mjs";
+
+const USAGE = `usage: ofs [--home DIR] [--json] COMMAND
+  start FACTORY_DIR REQUEST [--key K] [--by WHO]   start a task and follow it to its next pause
+  read TASK                                        show the current snapshot
+  watch TASK [--after SEQ]                         show the record, then follow to the next pause
+  answer TASK [WORD] [--gate ID] [--note TEXT] [--key K] [--by WHO]
+  cancel TASK [--key K] [--by WHO]
+  feed [--after POS] [--follow]                    events of every task in the home
+The home is --home, else $OFS_HOME, else ~/.ofs. One process at a time writes a home.`;
+const OPTIONS = /** @type {const} */ ({
+  home: { type: "string" },
+  json: { type: "boolean" },
+  key: { type: "string" },
+  by: { type: "string" },
+  gate: { type: "string" },
+  note: { type: "string" },
+  after: { type: "string" },
+  follow: { type: "boolean" },
+});
+const SHOWN = [
+  "stage",
+  "visit",
+  "kind",
+  "worker",
+  "name",
+  "to",
+  "text",
+  "yes",
+  "ok",
+  "reason",
+].concat(["prompt", "outputs", "output", "request", "note", "dir", "by"]);
+const OBSERVER = "this terminal has no trusted functions";
+const FINAL = new Set(["completed", "failed", "cancelled"]);
+/** @type {Record<string, (context: CliContext) => Promise<void>>} */
+const COMMANDS = { start, read, watch, answer, cancel, feed };
+
+// Run one command against a home. A launcher calls this with the operator's trusted functions.
+/** @param {Wiring} [wiring] @param {string[]} [argv] @returns {Promise<void>} */
+export async function run(wiring, argv = process.argv.slice(2)) {
+  const json = argv.includes("--json");
+  /** @type {Api | undefined} */
+  let api;
+  try {
+    const { flags, positionals } = parse(argv);
+    const [name = "", ...args] = positionals;
+    const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+    if (command === undefined) throw usage(name === "" ? "name a command" : `no command ${name}`);
+    const human = {};
+    const home = flags.home ?? process.env.OFS_HOME ?? join(homedir(), ".ofs");
+    api = await open({ ...(wiring ?? { turn: observe, checks: {} }), home, human });
+    await command({ api, human, flags, args, wired: wiring !== undefined });
+  } catch (error) {
+    process.exitCode = 1;
+    process.stderr.write(`${describeError(error, json)}\n`);
+  } finally {
+    await api?.close();
+  }
+}
+
+/** @param {CliContext} context */
+async function start({ api, flags, args, wired }) {
+  const [dir, ...words] = args;
+  if (dir === undefined || words.length === 0)
+    throw usage("start takes a factory directory and a request");
+  if (!wired) {
+    const next =
+      "Run start through the operator's launcher, which wires turn, checks and workspace.";
+    throw Object.assign(new Error("this terminal has no trusted functions"), {
+      code: "unbound",
+      next,
+    });
+  }
+  const command = {
+    kind: "start",
+    key: keyOf(flags, "start"),
+    dir: resolve(dir),
+    request: words.join(" "),
+  };
+  const { id } = await api.send(withSender(command, flags));
+  print(flags, await follow(api, id, 0, flags));
+}
+
+/** @param {CliContext} context */
+async function read({ api, flags, args }) {
+  print(flags, await api.read(taskOf(args)));
+}
+
+/** @param {CliContext} context */
+async function watch({ api, flags, args }) {
+  print(flags, await follow(api, taskOf(args), numberOf(flags.after), flags));
+}
+
+/** @param {CliContext} context */
+async function answer({ api, human, flags, args }) {
+  const id = taskOf(args);
+  const before = await api.read(id);
+  const gate =
+    flags.gate ?? before.gate?.id ?? (flags.key && (await answeredGate(api, id, before.seq)));
+  if (gate === undefined) {
+    const next = `Follow the task with: ofs watch ${id}`;
+    throw Object.assign(new Error(`task ${id} has no open gate`), { code: "conflict", next });
+  }
+  if (args[1] === undefined && before.gate !== undefined) print(flags, before);
+  const text =
+    args[1] ?? (await ask(`${before.gate?.prompt ?? "answer"} [${before.gate?.outputs ?? ""}] `));
+  const note = flags.note === undefined ? {} : { note: flags.note };
+  const command = { kind: "answer", key: keyOf(flags, "answer"), id, gate, text, ...note };
+  await api.send(withSender(command, flags), human);
+  print(flags, await follow(api, id, before.seq, flags));
+}
+
+// The gate last answered: with --key, a retry after that gate closed repeats the same command.
+/** @param {Api} api @param {string} id @param {number} seq @returns {Promise<unknown>} */
+async function answeredGate(api, id, seq) {
+  let gate;
+  for await (const item of api.watch(id)) {
+    if (item.type === "gate.answered") ({ gate } = item.data);
+    if ("seq" in item && item.seq >= seq) break;
+  }
+  return gate;
+}
+
+/** @param {CliContext} context */
+async function cancel({ api, human, flags, args }) {
+  const command = { kind: "cancel", key: keyOf(flags, "cancel"), id: taskOf(args) };
+  print(flags, await api.send(withSender(command, flags), human));
+}
+
+/** @param {CliContext} context */
+async function feed({ api, flags }) {
+  const events = api.watch(null, numberOf(flags.after));
+  for (;;) {
+    const item = await (flags.follow ? events.next() : Promise.race([events.next(), idle()]));
+    if (item.done) break;
+    process.stdout.write(`${describeItem(item.value, flags, true)}\n`);
+  }
+  await events.return?.();
+}
+
+// The record ends where a turn of the event loop passes with nothing more to replay.
+/** @returns {Promise<FeedResult>} */
+function idle() {
+  return new Promise((done) => {
+    setImmediate(done, { done: true, value: undefined });
+  });
+}
+
+// Print what happens to a task after `after` until it pauses at a gate, is held or ends.
+/** @param {Api} api @param {string} id @param {number} after @param {CliFlags} flags @returns {Promise<Snapshot>} */
+async function follow(api, id, after, flags) {
+  /** @param {number} seen */
+  const settled = async (seen) => {
+    const snapshot = await api.read(id);
+    const paused = snapshot.status !== "running" || snapshot.error !== undefined;
+    return paused && snapshot.seq <= seen ? snapshot : null;
+  };
+  let snapshot = await settled(after);
+  if (snapshot !== null) return snapshot;
+  for await (const item of api.watch(id, after)) {
+    process.stdout.write(`${describeItem(item, flags, false)}\n`);
+    if ("seq" in item) snapshot = await settled(item.seq);
+    if (snapshot !== null) break;
+  }
+  return snapshot ?? api.read(id);
+}
+
+/** @param {CliFlags} flags @param {Snapshot} snapshot */
+function print(flags, snapshot) {
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify(snapshot)}\n`);
+    return;
+  }
+  const { id, status, stage, gate, output, error, dir } = snapshot;
+  const lines = [`task ${id} is ${status}${stage === undefined ? "" : ` at ${stage}`}`];
+  if (dir !== undefined) lines.push(`workspace ${dir}`);
+  if (gate !== undefined) {
+    lines.push(`gate ${gate.name}: ${gate.prompt}`, `answer with one of: ${gate.outputs}`);
+    lines.push(`  ofs answer ${id} WORD --gate ${gate.id}`);
+  }
+  if (output !== undefined) lines.push(`output: ${output}`);
+  if (error !== undefined) {
+    const held = FINAL.has(status) ? "" : "held, ";
+    lines.push(`${held}${error.code}: ${error.message}`, `next: ${error.next}`);
+  }
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
+/** @param {FeedItem} item @param {CliFlags} flags @param {boolean} home @returns {string} */
+function describeItem(item, flags, home) {
+  if (flags.json) return JSON.stringify(item);
+  const where = "seq" in item ? String(home ? item.pos : item.seq).padStart(4) : "   ~";
+  const fields = SHOWN.filter(
+    (field) => item.data[field] !== undefined && item.data[field] !== null,
+  ).map((field) => `${field}=${JSON.stringify(item.data[field])}`);
+  const error = /** @type {FaultData | undefined} */ (item.data.error);
+  if (error !== undefined) fields.push(`${error.code}: ${error.message}`);
+  if (item.type === "progress") fields.push(JSON.stringify(item.data));
+  return [where, home ? item.id : "", item.type.padEnd(13), ...fields].filter(Boolean).join(" ");
+}
+
+// A fault prints as it is. Any other error is this command failing as given, reported as invalid.
+/** @param {unknown} error @param {boolean} json @returns {string} */
+function describeError(error, json) {
+  const fault = /** @type {Partial<Fault>} */ (
+    error instanceof Error ? error : new Error(String(error))
+  );
+  const { message, next = USAGE, path } = fault;
+  const code = typeof fault.next === "string" ? fault.code : "invalid";
+  if (json) return JSON.stringify({ code, message, next, path });
+  const at = path === undefined ? "" : ` (${path})`;
+  return `${code}: ${message}${at}\nnext: ${next}`;
+}
+
+/** @param {string[]} argv @returns {{ flags: CliFlags, positionals: string[] }} */
+function parse(argv) {
+  try {
+    const { values, positionals } = parseArgs({
+      args: argv,
+      options: OPTIONS,
+      allowPositionals: true,
+    });
+    return { flags: values, positionals };
+  } catch (error) {
+    throw usage(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Stands in for turn in a terminal that only inspects, answers and cancels: every task stays held. */
+async function observe() {
+  throw new Error(OBSERVER);
+}
+observe.version = "observer";
+
+/** @param {string} message @returns {Error} */
+function usage(message) {
+  return Object.assign(new Error(message), { code: "invalid", next: USAGE });
+}
+
+/** @param {string[]} args @returns {string} */
+function taskOf(args) {
+  if (args[0] === undefined) throw usage("name a task");
+  return args[0];
+}
+
+/** @param {string | undefined} text @returns {number} */
+function numberOf(text) {
+  return text === undefined ? 0 : Number(text);
+}
+
+// A key that makes this invocation one command; pass --key to make a retry idempotent.
+/** @param {CliFlags} flags @param {string} kind @returns {string} */
+function keyOf(flags, kind) {
+  return flags.key ?? `${kind}-${Date.now()}-${process.pid}`;
+}
+
+/** @param {JsonObject} command @param {CliFlags} flags @returns {JsonObject} */
+function withSender(command, flags) {
+  return flags.by === undefined ? command : { ...command, by: flags.by };
+}
+
+/** @param {string} question @returns {Promise<string>} */
+async function ask(question) {
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return (await terminal.question(question)).trim();
+  } finally {
+    terminal.close();
+  }
+}
+
+if (import.meta.main) await run();

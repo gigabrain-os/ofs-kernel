@@ -1,0 +1,126 @@
+{
+  "executor": "executor",
+  "packet": "packet",
+  "refute": true,
+  "agent": {
+    "model": "claude-sonnet-5-6",
+    "effort": "high",
+    "escalationEffort": "xhigh"
+  },
+  "frozenJson": [
+    ".oxlintrc.json",
+    ".oxlintrc.type-aware.json",
+    "biome.json",
+    "knip.json",
+    "tsconfig.json",
+    ".claude/settings.json"
+  ],
+  "frozenText": [
+    ".npmrc"
+  ],
+  "runtimeDependencies": [
+    "ajv",
+    "ajv-formats",
+    "yaml"
+  ],
+  "quickChecks": [
+    "format:check",
+    "types:placement",
+    "typecheck",
+    "lint",
+    "unused",
+    "contract",
+    "boundary"
+  ],
+  "suppressions": [
+    "@ts-ignore",
+    "@ts-expect-error",
+    "@ts-nocheck",
+    "oxlint-disable",
+    "eslint-disable",
+    "biome-ignore",
+    "@type \\{unknown\\} \\*/ \\(",
+    "[:<,|({]\\s*any\\b"
+  ],
+  "fixtureNouns": {
+    "reject": [
+      "catalog",
+      "equipment",
+      "editorial",
+      "classify",
+      "finalize",
+      "publisher",
+      "parses",
+      "consent",
+      "revise"
+    ]
+  },
+  "risk": [
+    {
+      "level": "owner",
+      "paths": [
+        ".claude/",
+        ".oxlintrc",
+        "biome.json",
+        "knip.json",
+        "tsconfig.json",
+        ".npmrc"
+      ]
+    },
+    {
+      "level": "core",
+      "paths": [
+        "src/engine/",
+        "src/host/",
+        "types/"
+      ]
+    },
+    {
+      "level": "standard",
+      "paths": [
+        "src/ofs/",
+        "src/cli/",
+        "schemas/",
+        "package.json",
+        "package-lock.json"
+      ]
+    },
+    {
+      "level": "light",
+      "paths": [
+        "test/",
+        "docs/",
+        "README",
+        "GUIDE",
+        ".gitignore"
+      ]
+    }
+  ],
+  "unmatchedPathLevel": "core",
+  "blocks": {
+    "owner": [],
+    "core": [
+      "gate",
+      "review",
+      "repro",
+      "refute",
+      "report",
+      "diagram"
+    ],
+    "standard": [
+      "gate",
+      "review",
+      "repro",
+      "report"
+    ],
+    "light": [
+      "gate",
+      "review",
+      "report"
+    ]
+  },
+  "retiredReproductions": [
+    "2026-12-28T22-43-11-633Z/repro/f05-wal-format.test.mjs",
+    "2026-12-29T00-30-41-456Z/repro/refused-home-untouched.test.mjs"
+  ]
+}

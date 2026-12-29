@@ -1,0 +1,7 @@
+thread: conflict
+other process ran effects: ["ab9cf896-1085-4298-9145-8d8b41eeff27.1"]
+event 5 after the other process: 5 draft 1
+first host: {"id":"ab9cf896-1085-4298-9145-8d8b41eeff27","status":"waiting","seq":6,"stage":"draft","gate":{"id":"ab9cf896-1085-4298-9145-8d8b41eeff27.v1.g0","name":"review","prompt":"Good?","outputs":"go | redo"}}
+event 5 after the first host: from the first host
+[ [Object: null prototype] { integrity_check: 'ok' } ]
+1/1 started, 2/2 routed, 3/3 entered, 4/4 requested, 5/5 returned, 6/6 gate.opened

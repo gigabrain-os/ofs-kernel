@@ -1,0 +1,23 @@
+schemaVersion: "0.2.0"
+name: editorial
+repositories: []
+workerDefaults: {model: local}
+blueprint:
+  worker: lead
+  start: {to: draft}
+  stages:
+    draft:
+      worker: lead
+      prompt: Write a plain-language notice.
+      gates:
+        editor:
+          prompt: Approve this notice?
+          outputs: approve
+        owner:
+          prompt: Confirm the final copy?
+          outputs: confirm
+      to: finalize
+    finalize:
+      worker: lead
+      prompt: Return the approved notice without publishing it.
+      to: end

@@ -1,0 +1,26 @@
+✖ a journal the process may not write is refused at open as invalid (7.041625ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 91.728
+
+✖ failing tests:
+
+test at review/out/2026-12-29T00-48-34-919Z/repro/unwritable-journal.test.mjs:9:7
+✖ a journal the process may not write is refused at open as invalid (7.041625ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/repro/unwritable-journal.test.mjs:15:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+      at async file:///Users/dennisjefferson/__underworld/ofs-reference/review/out/2026-12-29T00-48-34-919Z/repro/unwritable-journal.test.mjs:9:1 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'invalid' },
+    operator: 'rejects',
+    diff: 'simple'
+  }

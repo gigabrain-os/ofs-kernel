@@ -1,0 +1,5 @@
+{
+  "outcome": "reject",
+  "reason": "Confirmed register violations survive refutation: a home cut off mid-commit, or whose path is relative or holds '%' or a backslash, cannot be reopened (DUR-2, F15 and F16), and the README makes false claims (PROC-6, F18).",
+  "refuted": []
+}

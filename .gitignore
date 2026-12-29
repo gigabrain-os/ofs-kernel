@@ -1,0 +1,8 @@
+node_modules/
+**/.claude/.cc-writes/
+# Scratch space the reviewing agents fill while they work. Findings, reports and reproductions are kept.
+review/out/*/tmp/
+review/out/*/work/
+review/out/*/verify/
+review/out/*/refute/
+review/out/*.log

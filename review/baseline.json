@@ -1,0 +1,32 @@
+{
+  "packet": "0e65f1eac2b5a38a68571e519c22aebef97ba125b8373846da7b545636aca324",
+  "frozen": {
+    ".oxlintrc.json": "4052008e20f45b73ab5ce5a0301a31e9724c5c1953f91195f25950732fd4795a",
+    ".oxlintrc.type-aware.json": "1598c78e7a8e0df0228ef0ccdc29d5d8f59350522b62ff080e3cb6c82020e609",
+    "biome.json": "e2acb622fdf6ee73a340ac1eac9a7658a6d593c30cde1db72f8b437289a141c1",
+    "knip.json": "2093fd740100ebc605d9d7573275cc860d75d6813e2dc1ce2554b0a74371dab7",
+    "tsconfig.json": "27a5cb7c5b3703788868f6db002b31664321d010fdfaadda0b076d2680677664",
+    ".claude/settings.json": "04e6837606fda0d2592c71b0a343a45eab820a5042b9a87516595b6ac004061c",
+    ".npmrc": "2275f98d437e6aca02541a7b1672641d361f1c43fd5f5dcc59a8e2030d5a377d"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "oxlint && oxlint -c .oxlintrc.type-aware.json --type-aware",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "contract": "node ../packet/tests/contract.mjs .",
+    "boundary": "node ../packet/tests/boundary.mjs .",
+    "check": "npm run -s format:check && npm run -s types:placement && npm run -s typecheck && npm run -s lint && npm run -s unused && npm run -s contract && npm run -s boundary",
+    "types:placement": "! grep -rnE \"@(typedef|callback|property|prop|template)\\\\b\" src",
+    "unused": "knip"
+  },
+  "devDependencies": {
+    "@babel/parser": "7.29.21",
+    "@biomejs/biome": "2.5.4",
+    "@types/node": "24.19.5",
+    "knip": "6.29.0",
+    "oxlint": "1.78.0",
+    "oxlint-tsgolint": "7.0.2001",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "F10",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "DUR-5 and API.md ('before it writes anything') say what the finding says. journal.mjs:141 opens a read-only SQLite probe that creates sidecar files, and line 150 passes SQLITE_READONLY on to the writer. The repro fails 3 of 3 on the current code and passes 3 of 3 on the previous snapshot. refuse-probe.mjs re-run: cut-off format 2 rewrites journal.db and deletes journal.db-journal; write-ahead homes gain -shm, and -wal when closed cleanly; the previous snapshot changes nothing."
+  },
+  {
+    "id": "F11",
+    "status": "weakened",
+    "severity": "P2",
+    "reason": "The PROC-6 violation stands: README.md:123-125 and journal.mjs:5-7 claim the home is left as found, and write-ahead homes of format 1 and 2 gain files. P0 is too high: a false sentence causes no wrong behaviour, lost work or authority hole, and the behaviour is already counted in F10. The cut-off case is disclosed (README.md:125-126, journal.mjs:148-149), so that part of the evidence overstates it. The violation still counts toward the outcome."
+  },
+  {
+    "id": "F12",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "launch.mjs passes a relative --home to its workspace function, which returns a relative dir; API.md requires an absolute path. The repro fails on the current code with that message and passes on the previous snapshot. It affects the example launcher only. A relative OFS_HOME takes the same path in the previous code, so only the --home route is new."
+  },
+  {
+    "id": "F1",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "The 'fixed' status holds: the earlier repro passes and journal.mjs reaches journal.db only through existsSync and SQLite. Fixed, so it does not count toward the outcome."
+  },
+  {
+    "id": "F2",
+    "status": "upheld",
+    "severity": "P0",
+    "reason": "The 'fixed' status holds: the earlier repro passes 2 of 2. It does not count toward the outcome."
+  },
+  {
+    "id": "F3",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "The 'fixed' status holds: the earlier repro passes 2 of 2. It does not count toward the outcome."
+  },
+  {
+    "id": "F4",
+    "status": "upheld",
+    "severity": "P1",
+    "reason": "The 'fixed' status holds: the earlier repro passes. It does not count toward the outcome."
+  },
+  {
+    "id": "U1",
+    "status": "refuted",
+    "severity": "P2",
+    "reason": "The current ARCH-2 entry answers the question: the ./cli export, run(wiring, argv), sits outside the public surface by the project owner's decision. A DECISIONS.md entry is required for a change to it, and this diff leaves the export and its signature as they were."
+  }
+]

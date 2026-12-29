@@ -1,0 +1,5 @@
+{
+  "outcome": "reject",
+  "reason": "DUR-3 and DATA-4 are confirmed violations: a refused open() in a worker thread lets a second process write the home and lose committed work, and an aliased duplicate key silently drops a stage's check or a human gate.",
+  "refuted": []
+}

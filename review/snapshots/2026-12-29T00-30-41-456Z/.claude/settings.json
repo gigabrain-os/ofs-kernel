@@ -1,0 +1,25 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [],
+    "network": { "allowedDomains": [] }
+  },
+  "permissions": {
+    "additionalDirectories": ["../packet"],
+    "blockReadsOutsideWorkingDirectories": true,
+    "deny": [
+      "WebSearch",
+      "WebFetch",
+      "WebFetch(domain:*)",
+      "mcp__claude-artifacts",
+      "Read(~/__underworld/gigabrain/**)",
+      "Read(~/__underworld/gigbrain/**)",
+      "Read(~/__underworld/projects/**)"
+    ]
+  },
+  "disableClaudeAiConnectors": true,
+  "enableAllProjectMcpServers": false,
+  "autoMemoryEnabled": false
+}
