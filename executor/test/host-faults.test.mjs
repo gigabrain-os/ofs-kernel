@@ -7,7 +7,17 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { open } from "../src/host/index.mjs";
-import { FACTORIES, factory, refusal, scratch, start, until, waitFor, wiring } from "./support.mjs";
+import {
+  FACTORIES,
+  factory,
+  refusal,
+  scratch,
+  start,
+  turns,
+  until,
+  waitFor,
+  wiring,
+} from "./support.mjs";
 
 // A waiting task in a home that is then opened under another turn version, which holds the task.
 /** @param {import("node:test").TestContext} t @param {string} yaml */
@@ -27,6 +37,8 @@ async function heldAtGate(t, yaml) {
   return { api, human, id, gate: gate?.id };
 }
 
+// Real time on purpose: Node runs a delay beyond a timer's range as 1 ms, and only a real timer
+// shows whether a limit at the edge of that range outlasts a call of 20 ms.
 /** @type {TurnScript} */
 function shortWork(x) {
   if (x.kind !== "work") return undefined;
@@ -184,9 +196,7 @@ await test("a watcher that lags behind the end of a task still gets its progress
   await waitFor(() => running !== undefined);
   running?.report({ note: "half" });
   running?.finish();
-  for (let status = ""; status !== "completed"; { status } = await api.read(id)) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
+  for (let status = ""; status !== "completed"; { status } = await api.read(id)) await turns();
   for (let item = await feed.next(); !item.done; item = await feed.next()) seen.push(item.value);
   const types = seen.map((item) => item?.type);
   assert.equal(types.filter((type) => type === "progress").length, 1);
@@ -206,7 +216,7 @@ await test("watch closes when the task ends even if its cursor is beyond the las
   await until(api, id, events.length);
   const result = await Promise.race([
     pending.then((item) => (item.done ? "closed" : "yielded")),
-    new Promise((resolve) => setTimeout(resolve, 500, "still open")),
+    turns(50).then(() => "still open"),
   ]);
   assert.equal(result, "closed");
 });
@@ -244,7 +254,7 @@ await test("a changed workspace version holds a task that has no directory yet",
     ["running", undefined, "unbound"],
   );
   assert.match(snapshot.error?.message ?? "", /workspace is pinned at version 1/);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await turns(10);
   assert.equal(moved.calls.length, 0, "a held task dispatches nothing");
   await held.close();
 
@@ -285,6 +295,29 @@ await test("a rejected check fails with check, a rejected workspace with worker"
     );
     assert.equal(events.at(-1)?.data.kind, name === "sound" ? "check" : "workspace");
   }
+});
+
+await test("an answer sent the moment a host opens starts the next call once", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const first = await open({ ...wiring(), home, human: {} });
+  const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
+  const events = await until(first, id);
+  const { gate } = await first.read(id);
+  await first.close();
+  // A function that takes a while, so the call is still running when the host looks again.
+  const wired = wiring(async (x) => {
+    await turns(3);
+    return x.kind === "work" ? { text: "again" } : { yes: true };
+  });
+  const human = {};
+  const api = await open({ ...wired, home, human });
+  t.after(() => api.close());
+  // No turn of the event loop passes between the open and the answer.
+  await api.send({ kind: "answer", key: "at-once", id, gate: gate?.id, text: "redo" }, human);
+  await until(api, id, events.length);
+  const effects = wired.calls.map((call) => call.effect);
+  assert.equal(new Set(effects).size, effects.length, `each effect is called once: ${effects}`);
 });
 
 await test("a stale gate is a conflict whatever the word is", async (t) => {
@@ -679,17 +712,23 @@ await test("a home the process may not read or write is refused at open as inval
   }
 });
 
+// A host in another process that commits large results without a pause, task after task.
 const HOLDER = `
-  const { Journal } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "../src/host/journal.mjs")).href)});
-  const journal = new Journal(process.argv[1]);
-  process.stdout.write("up");
+  const { open } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, "../src/host/index.mjs")).href)});
+  const [home, dir] = process.argv.slice(1);
+  const turn = async (x) => (x.kind === "work" ? { text: "y".repeat(400_000) } : { yes: x.prompt.startsWith("Another") });
+  turn.version = "1";
+  const api = await open({ home, turn, checks: {}, human: {} });
   for (let i = 0; ; i++) {
-    journal.append({ id: "t" + i, seq: 0, records: [{ type: "x", data: "y".repeat(400_000) }] });
+    const { id } = await api.send({ kind: "start", key: "k" + i, dir, request: "hold" });
+    for await (const event of api.watch(id)) if (event.type === "returned") process.stdout.write("up");
   }`;
 
 await test("every second writer is refused with conflict while the holder commits", async (t) => {
-  const home = join(await scratch(t), "home");
-  const args = ["--no-warnings", "--input-type=module", "-e", HOLDER, home];
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const dir = await factory(root, FACTORIES.looping);
+  const args = ["--no-warnings", "--input-type=module", "-e", HOLDER, home, dir];
   const holder = spawn(process.execPath, args);
   t.after(() => holder.kill("SIGKILL"));
   await new Promise((up) => holder.stdout?.once("data", up));

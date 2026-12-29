@@ -3,17 +3,29 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
+import * as fc from "fast-check";
 import { open } from "../src/host/index.mjs";
 import { durable, readLog } from "./durable.mjs";
+import { settings } from "./property.mjs";
 import { FACTORIES, factory, scratch } from "./support.mjs";
 
 const CHILD = join(import.meta.dirname, "crash-child.mjs");
 
-/** @param {string} root @param {string} dir @param {CrashPoint} point @returns {Promise<string | number | null>} */
-function runChild(root, dir, point) {
-  const args = [CHILD, join(root, "home"), dir, join(root, "store"), JSON.stringify(point)];
+/** @param {string} root @param {string} dir @param {CrashPoint} point @param {string[]} words @returns {Promise<string | number | null>} */
+function runChild(root, dir, point, words) {
+  const home = join(root, "home");
+  const args = [
+    CHILD,
+    home,
+    dir,
+    join(root, "store"),
+    JSON.stringify(point),
+    JSON.stringify(words),
+  ];
+  // A child that hangs is ended, so its run fails instead of holding the suite.
   const child = spawn(process.execPath, ["--no-warnings", ...args], {
     stdio: ["ignore", "inherit", "inherit"],
+    timeout: 30_000,
   });
   return new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal ?? code)));
 }
@@ -42,18 +54,20 @@ async function observe(root) {
   };
 }
 
-/** @param {import("node:test").TestContext} t @param {string} dir @param {CrashPoint} [point] */
-async function survive(t, dir, point) {
+/** @param {import("node:test").TestContext} t @param {string} dir @param {string[]} words @param {CrashPoint} [point] */
+async function survive(t, dir, words, point) {
   const root = await scratch(t);
   if (point !== undefined)
-    assert.equal(await runChild(root, dir, point), "SIGKILL", JSON.stringify(point));
-  assert.equal(await runChild(root, dir, {}), 0, `restart after ${JSON.stringify(point)}`);
+    assert.equal(await runChild(root, dir, point, words), "SIGKILL", JSON.stringify(point));
+  assert.equal(await runChild(root, dir, {}, words), 0, `restart after ${JSON.stringify(point)}`);
   return observe(root);
 }
 
-await test("a crash at any commit or dispatch boundary loses nothing and repeats no work", async (t) => {
-  const dir = await factory(await scratch(t), FACTORIES.checked);
-  const whole = await survive(t, dir);
+// One run of a factory with these gate answers, crashed once at every event and around every
+// call, each time restarted: the journal, the feed and the work are those of the uninterrupted run.
+/** @param {import("node:test").TestContext} t @param {string} dir @param {string[]} words */
+async function crashEverywhere(t, dir, words) {
+  const whole = await survive(t, dir, words);
   assert.equal(whole.events.at(-1).type, "completed");
   assert.deepEqual(whole.feed, whole.events, "the feed consumer saw the journal");
   assert.equal(
@@ -73,7 +87,7 @@ await test("a crash at any commit or dispatch boundary loses nothing and repeats
   t.diagnostic(
     `${points.length} crash points over ${whole.events.length} events and ${whole.work.length} calls`,
   );
-  const runs = await Promise.all(points.map((point) => survive(t, dir, point)));
+  const runs = await Promise.all(points.map((point) => survive(t, dir, words, point)));
   runs.forEach((run, index) => {
     const at = JSON.stringify(points[index]);
     assert.deepEqual(run.events, whole.events, `same journal after a crash at ${at}`);
@@ -103,4 +117,67 @@ await test("a crash at any commit or dispatch boundary loses nothing and repeats
     repeated >= whole.work.length,
     `${repeated} crashes during a call were resumed by effect ID`,
   );
+  return points.length;
+}
+
+await test("a crash at any commit or dispatch boundary loses nothing and repeats no work", async (t) => {
+  const dir = await factory(await scratch(t), FACTORIES.checked);
+  const points = await crashEverywhere(t, dir, []);
+  t.diagnostic(`${points} crash points`);
 });
+
+const LIMIT = { timeout: 120_000 };
+const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
+const runArb = fc.record({
+  space: fc.boolean(),
+  stages: fc.array(fc.record({ child: fc.boolean(), check: fc.boolean() }), {
+    minLength: 1,
+    maxLength: 3,
+  }),
+  back: fc.nat(2),
+  words: fc.array(fc.constant("redo"), { maxLength: 2 }),
+});
+
+// A chain of stages that ends at a gate; redo sends the task back to one of them.
+/** @param {{ space: boolean, stages: { child: boolean, check: boolean }[], back: number }} run @returns {string} */
+function chain({ space, stages, back }) {
+  const lines = stages.flatMap(({ child, check }, index) => {
+    const last = index === stages.length - 1;
+    return [
+      `    s${index}:`,
+      `      worker: ${child ? "maker" : "lead"}`,
+      `      prompt: Do step ${index}.`,
+      ...(check ? ["      x-ref: {check: sound}"] : []),
+      ...(last ? [] : [`      to: s${index + 1}`]),
+    ];
+  });
+  const repositories = space ? "[{owner: acme, name: tools}]" : "[]";
+  return `${HEAD}repositories: ${repositories}
+blueprint:
+  worker: lead
+  start: {to: s0}
+  stages:
+${lines.join("\n")}
+      gates:
+        review: {prompt: Good?, outputs: go | redo}
+      to:
+        - {stage: s${back % stages.length}, when: The reviewer answered redo.}
+        - {stage: end, when: The reviewer answered go.}
+`;
+}
+
+await test(
+  "generated runs survive a crash at every commit and dispatch boundary",
+  LIMIT,
+  async (t) => {
+    const root = await scratch(t);
+    let points = 0;
+    await fc.assert(
+      fc.asyncProperty(runArb, async (run) => {
+        points += await crashEverywhere(t, await factory(root, chain(run)), run.words);
+      }),
+      settings(4),
+    );
+    t.diagnostic(`${points} crash points`);
+  },
+);

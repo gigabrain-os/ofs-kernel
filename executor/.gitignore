@@ -1,3 +1,5 @@
 node_modules
 examples/.home
 *.tgz
+.stryker-tmp
+reports

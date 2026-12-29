@@ -137,7 +137,13 @@ export function start(dir, key = "start") {
   return { kind: "start", key, dir, request: "do it" };
 }
 
+// Let the event loop go round: the host commits and dispatches on its turns, not on a clock.
+/** @param {number} [count] */
+export async function turns(count = 1) {
+  for (let turn = 0; turn < count; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 /** @param {() => boolean} ready */
 export async function waitFor(ready) {
-  while (!ready()) await new Promise((resolve) => setTimeout(resolve, 5));
+  while (!ready()) await turns();
 }

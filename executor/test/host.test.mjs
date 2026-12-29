@@ -3,11 +3,20 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { request } from "../src/engine/reduce.mjs";
+import { reduce } from "../src/engine/reduce.mjs";
 import { open } from "../src/host/index.mjs";
-import { replayEvent } from "../src/host/replay.mjs";
 import { compile } from "../src/ofs/index.mjs";
-import { FACTORIES, factory, refusal, scratch, start, until, wiring } from "./support.mjs";
+import {
+  FACTORIES,
+  factory,
+  refusal,
+  scratch,
+  start,
+  turns,
+  until,
+  waitFor,
+  wiring,
+} from "./support.mjs";
 
 /** @param {import("node:test").TestContext} t @param {string} home @param {Wiring} wired @param {object} [human] */
 async function boot(t, home, wired, human = {}) {
@@ -176,8 +185,14 @@ await test("no judge result can serve as an answer or as work", async (t) => {
 await test("a call with no progress report for limits.stall fails with timeout and is aborted", async (t) => {
   const root = await scratch(t);
   const { wired, signals } = slowTurn();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { api } = await boot(t, join(root, "home"), { ...wired, limits: { stall: 40 } });
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  await waitFor(() => signals.length === 1);
+  t.mock.timers.tick(39);
+  await turns(5);
+  assert.equal((await api.read(id)).status, "running", "the call has its whole stall period");
+  t.mock.timers.tick(1);
   const events = await until(api, id);
   assert.equal(events.at(-1)?.type, "failed");
   const snapshot = await api.read(id);
@@ -194,18 +209,25 @@ await test("every progress report restarts the stall clock; the wall limit still
   const root = await scratch(t);
   const { wired, reports } = slowTurn();
   const limits = { stall: 60, wall: 400 };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { api } = await boot(t, join(root, "home"), { ...wired, limits });
-  const began = Date.now();
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
-  const beat = setInterval(() => reports[0]?.({ alive: true }), 15);
-  t.after(() => clearInterval(beat));
+  const feed = api.watch(id);
+  await feed.next();
+  await waitFor(() => reports.length === 1);
+  // A report every 50 ms keeps the 60 ms stall clock from running out, eight times over.
+  for (let elapsed = 50; elapsed <= 400; elapsed += 50) {
+    assert.equal((await api.read(id)).status, "running", `still running before ${elapsed} ms`);
+    reports[0]?.({ alive: true });
+    t.mock.timers.tick(50);
+    await turns(5);
+  }
   let progress = 0;
-  for await (const item of api.watch(id)) if (item.type === "progress") progress += 1;
+  for await (const item of feed) if (item.type === "progress") progress += 1;
   const snapshot = await api.read(id);
   assert.equal(snapshot.error?.code, "timeout");
   assert.match(snapshot.error?.message ?? "", /wall limit of 400 ms/);
-  assert.ok(Date.now() - began >= 390, "the call outlived many stall periods");
-  assert.ok(progress > 5, `progress reached the watcher ${progress} times`);
+  assert.equal(progress, 8, "every report reached the watcher");
   assert.doesNotThrow(
     () => reports[0]?.({ late: true }),
     "a report after the call ended is ignored",
@@ -302,7 +324,7 @@ await test("a changed binding holds a task at its gate and the pinned version re
       const answered = await held.send(answer(id, waiting.gate, "redo"), human);
       assert.deepEqual([answered.status, answered.error?.code], ["running", "unbound"]);
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await turns(10);
     assert.equal(wired.calls.length, 0, "a held task dispatches nothing");
     await held.close();
   }
@@ -359,22 +381,30 @@ await test("replaying the journal through the reducer gives the same records, st
   await api.send(answer(id, waiting.gate, "go"), human);
   const events = [...opened, ...reopened, ...(await until(api, id, waiting.seq))];
   const { plan } = await compile(dir);
-  /** @type {Replay} */
-  let replay = { state: null, expected: [], seq: 0 };
+  // An event the reducer did not announce is the next recorded input; the rest must follow from it.
+  /** @type {TaskState | null} */
+  let state = null;
+  /** @type {EngineRecord[]} */
+  let expected = [];
+  /** @type {WorkRequest | null} */
+  let pending = null;
   for (const event of events) {
-    const { record, ...next } = replayEvent(plan, replay, event);
-    replay = next;
+    if (expected.length === 0) {
+      const input = /** @type {EngineInput} */ ({ type: event.type, id, data: event.data });
+      ({ state, records: expected, request: pending } = reduce(plan, state, input));
+    }
+    const record = expected.shift();
     assert.deepEqual(
-      [record.type, timeless(record.data)],
+      [record?.type, timeless(record?.data ?? {})],
       [event.type, timeless(event.data)],
       `event ${event.seq}`,
     );
     if (event.seq === waiting.seq) {
-      assert.deepEqual(replay.state?.gate, waiting.gate);
-      assert.equal(replay.state && request(plan, replay.state), null);
+      assert.deepEqual(state?.gate, waiting.gate);
+      assert.equal(pending, null);
     }
   }
-  const { state } = replay;
+  assert.deepEqual(expected, [], "the journal holds every record the reducer emitted");
   const done = await api.read(id);
   assert.deepEqual(
     [state?.status, state?.output, events.length],

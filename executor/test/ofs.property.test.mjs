@@ -1,0 +1,378 @@
+// Properties of the compiler over generated factories (PROFILE.md): a factory inside the profile
+// compiles to the plan its files declare, and one change that leaves the profile is refused by
+// the host as invalid, unsupported or unbound before any function is called.
+import { strict as assert } from "node:assert";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import * as fc from "fast-check";
+import { stringify } from "yaml";
+import { open } from "../src/host/index.mjs";
+import { compile } from "../src/ofs/index.mjs";
+import { settings } from "./property.mjs";
+import { refusal, scratch, turns, wiring } from "./support.mjs";
+
+const NAMES = ["alpha", "beta", "gamma", "delta"];
+const GATES = ["first", "second", "third"];
+const condition = fc.constantFrom("It holds.", "It is ready.", "More is needed.");
+const maybe = /** @param {string[]} texts */ (...texts) =>
+  fc.option(fc.constantFrom(...texts), { nil: undefined });
+
+/** @param {string[]} targets @param {boolean} conditional @returns {fc.Arbitrary<StageSpec>} */
+function stageArb(targets, conditional) {
+  const words = conditional ? ["go", "go | redo", "keep | drop | hold"] : ["go"];
+  const gate = fc.record({
+    prompt: fc.constantFrom("Good?", "Sure?"),
+    when: fc.option(condition, { nil: undefined }),
+    outputs: fc.constantFrom(...words),
+  });
+  const to = conditional
+    ? fc.array(fc.record({ stage: fc.constantFrom(...targets), when: condition }), {
+        minLength: 1,
+        maxLength: 3,
+      })
+    : fc.constantFrom(...targets);
+  return fc.record({
+    worker: fc.constantFrom("lead", "hand", "aide"),
+    prompt: fc.constantFrom("Do it.", "Look at it:\n  closely."),
+    inputs: maybe("Some text.", "A list."),
+    outputs: maybe("Some text.", "A list."),
+    check: maybe("sound"),
+    gates: fc.array(gate, { maxLength: 3 }),
+    to,
+  });
+}
+
+/** @param {EdgesFile} to @returns {string[]} */
+function targetsOf(to) {
+  return typeof to === "string" ? [to] : to.map((edge) => edge.stage);
+}
+
+/** @param {FactorySpec} spec @returns {boolean} */
+function reachesEnd(spec) {
+  const seen = new Set();
+  const pending = targetsOf(spec.start);
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    if (name === "end") return true;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    pending.push(...targetsOf(spec.stages[name]?.to ?? []));
+  }
+  return false;
+}
+
+const workerArb = fc.record({
+  description: maybe("Does things."),
+  model: fc.option(fc.constantFrom("big", null), { nil: undefined }),
+  body: fc.constantFrom("Work well.\n", "# Title\n\n- *raw*\n", ""),
+});
+
+/** @type {fc.Arbitrary<FactorySpec>} */
+const specArb = fc
+  .integer({ min: 1, max: NAMES.length })
+  .chain((count) => {
+    const names = NAMES.slice(0, count);
+    const stage = fc.boolean().chain((conditional) => stageArb([...names, "end"], conditional));
+    const start = fc.oneof(
+      fc.constantFrom(...names),
+      fc.array(fc.record({ stage: fc.constantFrom(...names), when: condition }), {
+        minLength: 1,
+        maxLength: 2,
+      }),
+    );
+    return fc.record({
+      description: maybe("A factory."),
+      repositories: fc.subarray([
+        { owner: "acme", name: "tools" },
+        { owner: "acme", name: "site" },
+      ]),
+      model: fc.constantFrom("local", "small"),
+      workers: fc.record({ lead: workerArb, hand: workerArb, aide: workerArb }),
+      start,
+      stages: fc.record(Object.fromEntries(names.map((name) => [name, stage]))),
+    });
+  })
+  .filter(reachesEnd);
+
+/** @param {Record<string, unknown>} object @returns {Record<string, unknown>} */
+function defined(object) {
+  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
+}
+
+// The files of a factory as plain data: factory.yaml and the frontmatter and body of each worker.
+/** @param {FactorySpec} drawn @returns {FactoryFiles} */
+function filesOf(drawn) {
+  // A copy, so a change to the files leaves the drawn factory as it was.
+  const spec = structuredClone(drawn);
+  /** @type {Record<string, unknown>} */
+  const stages = {};
+  for (const [name, stage] of Object.entries(spec.stages)) {
+    const { check, gates, ...rest } = stage;
+    const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
+    stages[name] = defined({
+      ...rest,
+      "x-ref": check === undefined ? undefined : { check },
+      gates: named.length === 0 ? undefined : Object.fromEntries(named),
+    });
+  }
+  const factory = defined({
+    schemaVersion: "0.2.0",
+    name: "sample",
+    description: spec.description,
+    repositories: spec.repositories,
+    workerDefaults: { model: spec.model },
+    blueprint: { worker: "lead", start: { to: spec.start }, stages },
+  });
+  /** @type {FactoryFiles["workers"]} */
+  const workers = {};
+  for (const [name, { body, ...frontmatter }] of Object.entries(spec.workers)) {
+    const role = name === "lead" ? { workerRole: "foreman" } : {};
+    workers[name] = { frontmatter: { ...defined(frontmatter), ...role }, body };
+  }
+  return { factory, workers, extra: "", directory: null };
+}
+
+/** @param {string} root @param {FactoryFiles} files @returns {Promise<string>} */
+async function write(root, files) {
+  const dir = await mkdtemp(join(root, "factory-"));
+  await writeFile(join(dir, "factory.yaml"), stringify(files.factory) + files.extra);
+  for (const [name, { frontmatter, body }] of Object.entries(files.workers)) {
+    await mkdir(join(dir, "workers", name), { recursive: true });
+    const head = Object.keys(frontmatter).length === 0 ? "" : stringify(frontmatter);
+    await writeFile(join(dir, "workers", name, "worker.md"), `---\n${head}---\n${body}`);
+  }
+  if (files.directory !== null) await mkdir(join(dir, files.directory));
+  return dir;
+}
+
+/** @param {EdgesFile} to @returns {Edge[]} */
+function edgesOf(to) {
+  return typeof to === "string" ? [{ stage: to, when: null }] : to;
+}
+
+// What PROFILE.md and BUILD.md 1 and 2 say the files compile to.
+/** @param {FactorySpec} spec @returns {Compiled} */
+function compiledOf(spec) {
+  /** @type {Record<string, Stage>} */
+  const stages = {};
+  for (const [name, stage] of Object.entries(spec.stages)) {
+    stages[name] = {
+      worker: stage.worker,
+      prompt: stage.prompt,
+      inputs: stage.inputs ?? null,
+      outputs: stage.outputs ?? null,
+      check: stage.check ?? null,
+      gates: stage.gates.map((gate, index) => {
+        return { name: GATES[index] ?? "", ...gate, when: gate.when ?? null };
+      }),
+      to: edgesOf(stage.to),
+    };
+  }
+  /** @type {Record<string, WorkerBinding>} */
+  const workers = {};
+  for (const [name, { body, model }] of Object.entries(spec.workers)) {
+    workers[name] = { system: body, model: model ?? spec.model };
+  }
+  const workspace = spec.repositories.length > 0;
+  const plan = { worker: "lead", start: edgesOf(spec.start), stages, workspace };
+  return { plan, workers, repositories: spec.repositories };
+}
+
+/** @param {FactoryFiles} files @returns {BlueprintData} */
+const blueprintOf = (files) => /** @type {BlueprintData} */ (files.factory.blueprint);
+
+/** @param {FactoryFiles} files @param {number} pick @returns {StageData} */
+function stageAt(files, pick) {
+  const stages = Object.values(blueprintOf(files).stages);
+  const stage = stages[pick % stages.length];
+  assert.ok(stage);
+  return stage;
+}
+
+/** @param {FactoryFiles} files @param {number} pick @param {unknown} outputs */
+function addGate(files, pick, outputs) {
+  const stage = stageAt(files, pick);
+  stage.gates = { ...stage.gates, extra: { prompt: "Go on?", outputs } };
+}
+
+/** @param {FactoryFiles} files @param {number} pick @returns {boolean} */
+function addWordsBesideOneTarget(files, pick) {
+  const stages = Object.values(blueprintOf(files).stages);
+  const direct = stages.filter((stage) => typeof stage.to === "string");
+  if (direct.length === 0) return false;
+  const stage = direct[pick % direct.length];
+  if (stage === undefined) return false;
+  stage.gates = { ...stage.gates, extra: { prompt: "Go on?", outputs: "go | stop" } };
+  return true;
+}
+
+// Point an edge somewhere else and keep its form, so the target is the only thing that changes.
+/** @param {{ to?: EdgesFile }} from @param {string} stage */
+function retarget(from, stage) {
+  if (typeof from.to === "string") from.to = stage;
+  else if (from.to?.[0] !== undefined) from.to[0].stage = stage;
+}
+
+/** @param {FactoryFiles} files */
+function cutOffEnd(files) {
+  const first = Object.keys(blueprintOf(files).stages)[0] ?? "";
+  for (const stage of Object.values(blueprintOf(files).stages)) {
+    if (typeof stage.to === "string") stage.to = stage.to === "end" ? first : stage.to;
+    else for (const edge of stage.to ?? []) if (edge.stage === "end") edge.stage = first;
+  }
+}
+
+/** @param {FactoryFiles} files @param {string} name @returns {Mapping} */
+function frontmatterOf(files, name) {
+  const worker = files.workers[name];
+  assert.ok(worker);
+  return worker.frontmatter;
+}
+
+// One change each, with the refusal the packet names for it. A change returns false where the
+// drawn factory gives it nothing to change.
+/** @type {[string, FaultCode, (files: FactoryFiles, pick: number) => boolean | void][]} */
+const CHANGES = [
+  ["another version", "unsupported", (f) => void (f.factory.schemaVersion = "0.1")],
+  ["no version", "invalid", (f) => void delete f.factory.schemaVersion],
+  ["an unknown root field", "invalid", (f) => void (f.factory.strange = true)],
+  ["an unknown root extension", "unsupported", (f) => void (f.factory["x-other"] = true)],
+  [
+    "hooks that are not strict",
+    "unsupported",
+    (f) => void (f.factory.hooks = [{ format: "cursor", path: "/hooks", strict: false }]),
+  ],
+  [
+    "a deferred repository",
+    "unsupported",
+    (f) => void (f.factory.repositories = [{ owner: "acme", name: "late", deferred: true }]),
+  ],
+  [
+    "a code forge on a repository",
+    "unsupported",
+    (f) => void (f.factory.repositories = [{ owner: "acme", name: "hub", codeForge: "hub" }]),
+  ],
+  ["no blueprint", "unsupported", (f) => void delete f.factory.blueprint],
+  [
+    "a shared blueprint",
+    "unsupported",
+    (f) => void (f.factory.blueprint = { extends: "warp/core@^1" }),
+  ],
+  ["an extra execution setting", "unsupported", (f) => void (f.factory.networkPolicy = {})],
+  ["a duplicate key", "invalid", (f) => void (f.extra = "name: again\n")],
+  ["another OFS resource", "unsupported", (f) => void (f.directory = "automations")],
+  ["a root staffed by another worker", "invalid", (f) => void (blueprintOf(f).worker = "hand")],
+  ["an unknown blueprint field", "invalid", (f) => void (blueprintOf(f).strange = true)],
+  ["a start edge to end", "invalid", (f) => retarget(blueprintOf(f).start, "end")],
+  ["a start edge to an absent stage", "invalid", (f) => retarget(blueprintOf(f).start, "absent")],
+  ["an end that start cannot reach", "invalid", (f) => cutOffEnd(f)],
+  ["an edge to an absent stage", "invalid", (f, n) => retarget(stageAt(f, n), "absent")],
+  ["a stage staffed by nobody", "invalid", (f, n) => void (stageAt(f, n).worker = "nobody")],
+  ["a stage without a worker", "invalid", (f, n) => void delete stageAt(f, n).worker],
+  ["a stage without to", "invalid", (f, n) => void delete stageAt(f, n).to],
+  ["an unknown stage field", "invalid", (f, n) => void (stageAt(f, n).strange = true)],
+  ["an unknown stage extension", "unsupported", (f, n) => void (stageAt(f, n)["x-note"] = "hi")],
+  [
+    "a shared stage",
+    "unsupported",
+    (f, n) => {
+      const stage = stageAt(f, n);
+      for (const field of Object.keys(stage)) if (field !== "to") delete stage[field];
+      stage.extends = "warp/core@^1";
+    },
+  ],
+  [
+    "a nested scope",
+    "unsupported",
+    (f, n) => {
+      const stage = stageAt(f, n);
+      delete stage.prompt;
+      stage.start = { to: "inner" };
+      stage.stages = { inner: { worker: "lead", prompt: "In.", to: "end" } };
+    },
+  ],
+  ["a check nobody bound", "unbound", (f, n) => void (stageAt(f, n)["x-ref"] = { check: "ghost" })],
+  [
+    "x-ref with an argument",
+    "unsupported",
+    (f, n) => void (stageAt(f, n)["x-ref"] = { check: "sound", args: [1] }),
+  ],
+  ["x-ref as code", "unsupported", (f, n) => void (stageAt(f, n)["x-ref"] = { run: "rm" })],
+  ["a gate answer in prose", "unsupported", (f, n) => addGate(f, n, "go or explain")],
+  ["gate words without spaces", "unsupported", (f, n) => addGate(f, n, "go|stop")],
+  ["a repeated gate word", "unsupported", (f, n) => addGate(f, n, "go | go")],
+  ["several words beside one target", "unsupported", (f, n) => addWordsBesideOneTarget(f, n)],
+  [
+    "an unknown gate field",
+    "invalid",
+    (f, n) => {
+      const stage = stageAt(f, n);
+      stage.gates = { ...stage.gates, extra: { prompt: "Go on?", outputs: "go", strange: true } };
+    },
+  ],
+  ["two foremen", "invalid", (f) => void (frontmatterOf(f, "hand").workerRole = "foreman")],
+  [
+    "a second foreman in a new worker",
+    "invalid",
+    (f) => void (f.workers.zed = { frontmatter: { workerRole: "foreman" }, body: "" }),
+  ],
+  ["no foreman", "invalid", (f) => void delete frontmatterOf(f, "lead").workerRole],
+  ["a spawn list", "unsupported", (f) => void (frontmatterOf(f, "hand").spawnableBy = ["lead"])],
+  ["a shared worker", "unsupported", (f) => void (frontmatterOf(f, "aide").extends = "warp/a/b@1")],
+  ["a worker runner", "unsupported", (f) => void (frontmatterOf(f, "aide").runner = "box")],
+  ["an unknown worker field", "invalid", (f) => void (frontmatterOf(f, "hand").mood = "good")],
+];
+
+await test("a generated factory inside the profile compiles to the plan its files declare", async (t) => {
+  const root = await scratch(t);
+  await fc.assert(
+    fc.asyncProperty(specArb, async (spec) => {
+      // fast-check draws records without a prototype; the plan is plain JSON data.
+      const declared = JSON.parse(JSON.stringify(compiledOf(spec)));
+      assert.deepEqual(await compile(await write(root, filesOf(spec))), declared);
+    }),
+    settings(150),
+  );
+});
+
+await test("one change that leaves the profile is refused before any function is called", {
+  timeout: 120_000,
+}, async (t) => {
+  const root = await scratch(t);
+  const wired = wiring();
+  const api = await open({ ...wired, home: join(root, "home"), human: {} });
+  t.after(() => api.close());
+  const bare = await open({ turn: wired.turn, checks: {}, home: join(root, "bare"), human: {} });
+  t.after(() => bare.close());
+  /** @type {Set<string>} */
+  const applied = new Set();
+  let key = 0;
+  const changeArb = fc.record({ index: fc.nat(CHANGES.length - 1), pick: fc.nat(11) });
+  await fc.assert(
+    fc.asyncProperty(specArb, changeArb, async (spec, { index, pick }) => {
+      const [name, code, change] = CHANGES[index] ?? [];
+      assert.ok(name && code && change);
+      const files = filesOf(spec);
+      fc.pre(change(files, pick) !== false);
+      applied.add(name);
+      const command = {
+        kind: "start",
+        key: `k${key++}`,
+        dir: await write(root, files),
+        request: "r",
+      };
+      await assert.rejects(api.send(command), refusal(code), name);
+      if (spec.repositories.length === 0 && spec.stages.alpha?.check === undefined) return;
+      // The same factory unchanged, on a host that binds neither a workspace nor the check.
+      const unbound = { ...command, dir: await write(root, filesOf(spec)) };
+      await assert.rejects(bare.send(unbound), refusal("unbound"), "no binding");
+    }),
+    settings(400),
+  );
+  assert.deepEqual(wired.calls, [], "no function was called");
+  assert.deepEqual([...applied].toSorted(), CHANGES.map(([name]) => name).toSorted());
+  for (const host of [api, bare]) {
+    const idle = turns(10).then(() => "idle");
+    assert.equal(await Promise.race([host.watch(null).next(), idle]), "idle", "no task began");
+  }
+});

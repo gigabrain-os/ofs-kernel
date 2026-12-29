@@ -29,7 +29,12 @@
     "check": "npm run -s format:check && npm run -s types:placement && npm run -s typecheck && npm run -s lint && npm run -s unused && npm run -s contract && npm run -s boundary",
     "types:placement": "! grep -rnE \"@(typedef|callback|property|prop|template)\\\\b\" src",
     "unused": "knip",
-    "test": "node --no-warnings --test \"test/*.test.mjs\""
+    "test": "node --no-warnings --test \"test/*.test.mjs\"",
+    "mutate": "stryker run",
+    "model": "node model/check.mjs",
+    "lock": "npm run -s check && npm test && node lock.mjs verify",
+    "lock:write": "node lock.mjs write",
+    "lock:verify": "node lock.mjs verify"
   },
   "dependencies": {
     "ajv": "^8",
@@ -39,7 +44,9 @@
   "devDependencies": {
     "@babel/parser": "7.29.21",
     "@biomejs/biome": "2.5.4",
+    "@stryker-mutator/core": "10.3.0",
     "@types/node": "24.19.5",
+    "fast-check": "5.0.1",
     "knip": "6.29.0",
     "oxlint": "1.78.0",
     "oxlint-tsgolint": "7.0.2001",

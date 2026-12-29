@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { reduce, request } from "../src/engine/reduce.mjs";
+import { reduce } from "../src/engine/reduce.mjs";
 
 /** @type {Plan} */
 const LOOP = {
@@ -23,7 +23,7 @@ const LOOP = {
   },
 };
 
-/** @param {Plan} plan @param {(call: WorkRequest) => CallOutcome} respond @returns {{ state: TaskState, types: string[] }} */
+/** @param {Plan} plan @param {(call: WorkRequest) => CallOutcome} respond @returns {{ state: TaskState, types: string[], request: WorkRequest | null }} */
 function drive(plan, respond) {
   const data = { factory: "/f", request: "r", by: null };
   let step = reduce(plan, null, { type: "started", id: "t", data });
@@ -32,7 +32,7 @@ function drive(plan, respond) {
     step = reduce(plan, step.state, { type: "returned", data: respond(step.request) });
     types.push(...step.records.map((record) => record.type));
   }
-  return { state: step.state, types };
+  return { state: step.state, types, request: step.request };
 }
 
 /** @param {WorkRequest} call @param {boolean} yes @returns {CallOutcome} */
@@ -74,9 +74,9 @@ await test("the first true condition wins and later ones are never asked", () =>
 });
 
 await test("a judge opens a gate and cannot satisfy it; only a declared word does", () => {
-  const { state } = drive(LOOP, (call) => reply(call, true));
+  const { state, request } = drive(LOOP, (call) => reply(call, true));
   assert.equal(state.status, "waiting");
-  assert.equal(request(LOOP, state), null, "a waiting task has no outstanding work");
+  assert.equal(request, null, "a waiting task has no outstanding work");
   const gate = state.gate?.id ?? "";
   assert.throws(
     () => reduce(LOOP, state, { type: "returned", data: { effect: "t.2", yes: true } }),

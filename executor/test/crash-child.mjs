@@ -1,13 +1,16 @@
 // Drives one task to its end and records the home feed. Dies at the crash point it is given.
+// The gates of the task are answered with the words it is given, in order, then with go.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { open } from "../src/host/index.mjs";
 import { durable, readLog } from "./durable.mjs";
 
-const [home = "", dir = "", store = "", point = "{}"] = process.argv.slice(2);
+const [home = "", dir = "", store = "", point = "{}", answers = "[]"] = process.argv.slice(2);
 /** @type {CrashPoint} */
 const crash = JSON.parse(point);
+/** @type {string[]} */
+const words = JSON.parse(answers);
 const die = () => process.kill(process.pid, "SIGKILL");
 const feedLog = join(store, "feed.log");
 const human = {};
@@ -22,9 +25,18 @@ const api = await open({
   }),
 });
 
+// The word for a gate follows from its place among the gates the journal holds, so a restart
+// gives the same gate the same answer.
 /** @param {string} id @param {string} gate */
-const approve = (id, gate) =>
-  api.send({ kind: "answer", key: `go-${gate}`, id, gate, text: "go" }, human);
+async function approve(id, gate) {
+  let opened = 0;
+  for await (const event of api.watch(id)) {
+    if (event.type === "gate.opened") opened += 1;
+    if (event.type === "gate.opened" && event.data.gate === gate) break;
+  }
+  const text = words[opened - 1] ?? "go";
+  return api.send({ kind: "answer", key: `go-${gate}`, id, gate, text }, human);
+}
 
 const seen = readLog(feedLog);
 const feed = api.watch(null, seen.at(-1)?.pos ?? 0);
