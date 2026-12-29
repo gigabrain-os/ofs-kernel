@@ -28,7 +28,7 @@ const OPTIONS = /** @type {const} */ ({
 });
 // The fields of an event that a line of the record shows, in this order.
 const SHOWN =
-  "stage visit kind worker name to text yes ok reason prompt outputs output request note dir by";
+  "stage scope visit kind worker name to text yes ok reason prompt outputs output request note dir by";
 const OBSERVER = "this terminal has no trusted functions";
 const FINAL = new Set(["completed", "failed", "cancelled"]);
 /** @type {Record<string, (context: CliContext) => Promise<void>>} */

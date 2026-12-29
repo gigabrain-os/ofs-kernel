@@ -52,7 +52,7 @@
   "package.json#lock": "801e17b6d5abacf536fd5fe52cf8ca62f0fc43fad0d904fe06748eb6170ca3ce",
   "stryker.config.json": "65045aa6345e5ccf96ddec4bc31142a79bdecd950b7fa6873dcee69457eb711a",
   "test/annotate.test.mjs": "b20d8983896d5a6b65554611a37bc2b556d24916b98ee270eda9e01366023173",
-  "test/cli.test.mjs": "c4cf71595e02fe22efe43daea3c46ea0098a45a45b8280001e35664a8cabcafd",
+  "test/cli.test.mjs": "0cc8c6a3d0c6ab0b28c6bca0233baa5a94725c0b5bfc84976bebf2c411fa0f27",
   "test/compilation.test.mjs": "c0a4e2feecac704903fb5b804e7001963b02ed7b75dfd86cc240749cd708ba38",
   "test/continue.test.mjs": "2cbdf198f8404fbd4a2977c5615973e161db1c7d16b14dd886986f9fd2cd9825",
   "test/crash-child.mjs": "0f43dfe6abd8d396b48f691fa1b70156547584cad228354013acba7ce3c613f5",

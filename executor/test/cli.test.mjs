@@ -249,13 +249,19 @@ await test("the client runs a factory with nested scopes from start to completed
 
   const started = await ofs(home, LAUNCHER, ["start", ALMANAC, "read", "the", "gauge"]);
   assert.equal(started.code, 0, started.err);
-  assert.match(started.out, /^ {3}4 entered {7}stage="measure" visit=1 worker="collector"$/m);
   assert.match(
     started.out,
-    /^ {2}14 requested {5}stage="start" visit=3 kind="judge" worker="arbiter"$/m,
+    /^ {3}4 entered {7}stage="measure" scope="gather" visit=1 worker="collector"$/m,
   );
-  assert.match(started.out, /^ {2}22 entered {7}stage="stamp" visit=5 worker="clerk"$/m);
-  assert.match(started.out, /^ {2}26 exited {8}stage="seal" visit=6$/m);
+  assert.match(
+    started.out,
+    /^ {2}14 requested {5}stage="start" scope="settle" visit=3 kind="judge" worker="arbiter"$/m,
+  );
+  assert.match(
+    started.out,
+    /^ {2}22 entered {7}stage="stamp" scope="seal" visit=5 worker="clerk"$/m,
+  );
+  assert.match(started.out, /^ {2}26 exited {8}stage="seal" scope="settle" visit=6$/m);
   assert.match(
     started.out,
     /^ {2}29 gate\.opened {3}stage="settle" visit=7 name="keeper" prompt="Keep this figure\?" outputs="keep \| redo"$/m,
@@ -284,7 +290,7 @@ await test("the client runs a factory with nested scopes from start to completed
 
   const answered = await ofs(home, LAUNCHER, ["answer", id, "keep", "--gate", `${id}.v7.g0`]);
   assert.equal(answered.code, 0, answered.err);
-  assert.match(answered.out, /entered {7}stage="proof" visit=9 worker="clerk"$/m);
+  assert.match(answered.out, /entered {7}stage="proof" scope="issue" visit=9 worker="clerk"$/m);
   assert.match(answered.out, /exited {8}stage="issue" visit=10$/m);
   assert.match(answered.out, /^ {2}47 completed {5}output="proof 9"$/m);
   assert.match(answered.out, /is completed at issue\noutput: proof 9\n$/);
