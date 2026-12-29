@@ -197,11 +197,11 @@ Nonblank lines as `packet/tests/boundary.mjs` counts them.
 
 | Layer | Baseline | Locked | End |
 |---|---|---|---|
-| engine | 309 | 309 | 291 |
+| engine | 309 | 309 | 292 |
 | ofs | 429 | 429 | 351 |
-| host | 943 | 943 | 885 |
+| host | 943 | 943 | 839 |
 | cli | 282 | 282 | 257 |
-| total | 1,963 | 1,963 | 1,784 |
+| total | 1,963 | 1,963 | 1,739 |
 
 The owner's aim during the descent was below 1,600. It was not reached; "What is left" says why.
 
@@ -246,7 +246,6 @@ differed. `bytes` is unchanged. An adapter that hashes the serialised input woul
 |---|---|---|
 | `engine/reduce.mjs` | 288 | the engine property (every record against the plan), `engine.test.mjs`, the contract script |
 | `ofs/index.mjs`, `profile.mjs`, `read.mjs`, `schema.mjs`, `fault.mjs` | 351 | the compiler property (40 single changes, each refused with its code), `ofs.test.mjs` |
-| `host/replay.mjs` | 66 | the replay-equivalence test for valid journals; nothing holds its refusals |
 | `host/runtime.mjs` | about 300 | the host property against the model, crash tests, the five model traces, `host.test.mjs`, `host-faults.test.mjs` |
 | `host/journal.mjs` | 164 | `home-lock.test.mjs`, the busy-writer test, crash tests, the review's reproductions |
 | `host/feeds.mjs` | about 130 | the host property (replay from any cursor, late watchers), `host.test.mjs`, the contract script |
@@ -281,6 +280,29 @@ holds. The tests are frozen in this phase, so these are holes to close after it:
 | `ofs/index.mjs`: `model: null` in a worker file no longer falls back to the default | a worker with a null model |
 | `ofs/profile.mjs`: no check of extra fields on `start`, on an edge, on a gate (3) | an `x-` field in those three places |
 
+## The journal check in its reduced form, and tests for the holes
+
+The owner decided to keep the check that a host refuses a journal it cannot reproduce, in a
+reduced form, and allowed tests for the holes. `replay.mjs` is gone again. At load the records
+the reducer emits have to be the journal's events, field for field; a mismatch, or an input the
+reducer refuses, refuses the open with `unsupported` and the advice to restore the journal
+(about 20 lines in `runtime.mjs`, with the engine's result-type check).
+
+Against the locked source on 21 kinds of damage: 14 the same, 5 stricter or with better advice
+(an announced event with changed data was accepted at `locked`; four cases said `invalid` with
+no advice about the journal), and 1 weaker: **a `started` event whose request is not text now
+opens**. The reducer does not look at the request. The owner may want that one check back.
+
+Tests added after the tag `locked`, so `lock.json` was recorded again (63 files):
+`test/error-paths.test.mjs` (11 kinds of journal damage, each refused twice so the home is
+shown free; a refused watcher; `after` that is no whole number; a watcher of a closed host; a
+stopped host with awaited and unawaited calls; `bytes` on a judge call; repository key order)
+and four cases in `test/ofs.test.mjs` (an `x-` field on start, an edge and a gate; a worker with
+`model: null`). Run against the source before the repair, 13 of them fail. 176 tests in all.
+
+Still not held by a test: the `>`/`>=` equivalent in `feeds.mjs`, the key order of a turn's
+input, and a pinned plan without a stage's worker.
+
 ## Rule learned
 
 Passing tests are no evidence for code that only damaged or hostile input reaches. Before such a
@@ -288,6 +310,6 @@ guard goes, run that input on the locked source and on the changed one and compa
 
 ## Checks at the end
 
-`npm run lock` green (155 tests, manifest of 62 files unchanged). `node review/run.mjs check`
+`npm run lock` green (176 tests, manifest of 63 files). `node review/run.mjs check`
 passes; its one flag, `fixture-nouns`, was there at the baseline. StrykerJS has not been run: the
 owner asked for one run at the end, after a check-in.
