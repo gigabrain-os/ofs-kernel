@@ -24,20 +24,16 @@ export function request(plan, state) {
   if (state.effect === null) return null;
   const context = { effect: state.effect, stage: state.stage ?? START, visit: state.visit };
   if (state.phase === "workspace") return { ...context, kind: "workspace" };
-  if (state.phase === "check") return checkRequest(plan, state, context);
+  if (state.phase === "check") {
+    const { check } = stageOf(plan, state.stage);
+    if (check === null || state.text === null) throw broken(`no check to run at ${state.stage}`);
+    return { ...context, kind: "check", check, text: state.text };
+  }
   const prior = state.last === null ? undefined : state.results[state.last];
   const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
   if (state.phase === "work") return workRequest(plan, state, turn);
   const session = `${state.id}/${SCOPE}`;
   return { ...turn, kind: "judge", worker: plan.worker, session, prompt: conditionAt(plan, state) };
-}
-
-/** @param {Plan} plan @param {TaskState} state @param {CallContext} context @returns {CheckRequest} */
-function checkRequest(plan, state, context) {
-  const { check } = stageOf(plan, state.stage);
-  if (check === null || state.text === null)
-    throw broken(`stage ${state.stage} has no check to run`);
-  return { ...context, kind: "check", check, text: state.text };
 }
 
 /** @param {Plan} plan @param {TaskState} state @param {CallContext & Pick<TurnRequest, "previous" | "answers">} base */
