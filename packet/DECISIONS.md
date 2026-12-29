@@ -61,6 +61,14 @@ These add no operation, callback or command. Each fixes one reading of the exist
 - **Deviations, on purpose** Shared components (extends on workers and blueprints, with params, staffing and gate overrides) are not implemented: a blueprint is shared by copying its folder. Nested scopes are held back. A gate accepts declared words, not prose. A factory needs a blueprint.
 - **Rule** Follow the specification unless there is a strong reason to diverge, and record each divergence here.
 
+## 10 · A commit reaches the storage
+
+- **Problem** The first rule is commit before effect. On macOS an ordinary flush reaches the drive's cache, not the storage, so a power cut could lose commits whose effects were already dispatched, and could damage the file.
+- **Decided** A commit is not reported, and no effect is dispatched, before its bytes are on the storage. On macOS the journal asks for the full flush. Other systems are unchanged.
+- **Cost** About 0.3 seconds a task on macOS, measured. Accepted: it is invisible beside the time of a turn.
+- **Open at a home** reads the last event of each task, not every event. A journal in which the terminal event of a task is not its last event, other than annotated events after it, is refused as one that does not replay.
+- **Test** What can be tested without cutting power: that the journal opens with the full flush requested on macOS, and that a journal with an event after a terminal event is refused at open.
+
 ## Held back
 
 Nested scopes, settings for a stage in the factory file and a version for each worker. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.
