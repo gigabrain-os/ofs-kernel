@@ -17,7 +17,10 @@ type DeclaredFactory = DeclaredSettings & {
   blueprint?: { worker: string; start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
 };
 
-type DeclaredHarness = { type?: string | null; model?: string | null; reasoningLevel?: string | null; auth?: JsonObject | null };
+type DeclaredHarness = JsonObject & { type?: string | null; model?: string | null; reasoningLevel?: string | null; auth?: JsonObject | null };
+
+/** A repository named by a hook source or by requiredRepos. */
+type DeclaredRepository = Repository & { codeForge?: string };
 
 /** The one rule of inheritance: the first level that declares a value, null counting as omitted, or what stands for none. */
 type Inherit = <T>(none: T, ...levels: (T | null | undefined)[]) => T;
@@ -29,8 +32,8 @@ type DeclaredSettings = {
   runner?: string | null;
   secrets?: string[];
   mcpServers?: Record<string, JsonObject>;
-  hooks?: (JsonObject & { repository?: Repository })[];
-  requiredRepos?: Repository[];
+  hooks?: (JsonObject & { repository?: DeclaredRepository })[];
+  requiredRepos?: DeclaredRepository[];
   networkPolicy?: JsonObject | null;
 };
 

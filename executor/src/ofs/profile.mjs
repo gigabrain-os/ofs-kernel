@@ -2,14 +2,10 @@ import { refuse } from "./fault.mjs";
 
 const FACTORY = "factory.yaml";
 const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"];
-const SHARED = ["secrets", "mcpServers", "hooks", "networkPolicy"];
-const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", ...SHARED].concat([
-  "workerDefaults",
-  "blueprint",
-]);
+const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", "blueprint"];
+const ROOT_SETTINGS = ["secrets", "mcpServers", "hooks", "networkPolicy", "workerDefaults"];
 const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", "x-ref"];
 const WORKER_FIELDS = ["description", "workerRole", ...SETTINGS, "requiredRepos", "networkPolicy"];
-const HOOK_FIELDS = ["format", "path", "repository", "strict", "onAsk", "allowDeferred"];
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
 // As object keys, whole numbers move ahead of the others and __proto__ names the prototype, so a
 // stage or gate under such a name would lose its declared place.
@@ -19,7 +15,7 @@ const DISPLACED_NAME = /^(?:0|[1-9]\d*|__proto__)$/;
 // checked the type of every field read here, so only what the profile adds is checked.
 /** @param {DeclaredFactory} factory @returns {FactoryFile} */
 export function supportedFactory(factory) {
-  only(factory, FACTORY_FIELDS, FACTORY);
+  only(factory, FACTORY_FIELDS.concat(ROOT_SETTINGS), FACTORY);
   const { repositories, workerDefaults, blueprint } = factory;
   if (blueprint === undefined) {
     throw refuse("unsupported", "a factory without a blueprint is outside the profile", FACTORY);
@@ -76,44 +72,36 @@ const inherit = (none, ...levels) => levels.find((value) => (value ?? null) !== 
 
 // A harness is handed on whole or not at all; the sparse override of OFS is left out.
 /** @param {DeclaredHarness} harness @param {string} path @returns {Harness} */
-function whole({ type, model, reasoningLevel = null, auth = null }, path) {
+function whole({ type, model, reasoningLevel = null, auth = null, ...rest }, path) {
   if (typeof type !== "string" || typeof model !== "string") {
     throw refuse("unsupported", "a harness has a type and a model", path);
   }
-  return { type, model, reasoningLevel, auth };
+  return { type, model, reasoningLevel, auth, ...rest };
 }
 
 // What the profile adds to the schema for the settings written at one level, where they are
-// written: no reference outside the tree, no unknown extension, and only declared repositories.
+// written: no reference out of the tree, and no repository the factory does not declare. What
+// lies inside a value that is handed on is the enforcing function's to judge.
 /** @param {DeclaredSettings} level @param {string} path @param {Repository[]} repositories */
 function supportedSettings(level, path, repositories) {
-  const { model, harness, runner, mcpServers = {}, hooks = [], requiredRepos = [] } = level;
+  const { model, harness, runner, hooks = [], requiredRepos = [] } = level;
   if ([model, harness?.model].some((name) => name?.startsWith("router:"))) {
     throw refuse("unsupported", "a model router is outside the profile", `${path}.model`);
   }
   if (runner?.includes("/")) {
     throw refuse("unsupported", "a shared runner is outside the profile", `${path}.runner`);
   }
-  only(harness, ["type", "model", "reasoningLevel", "auth"], `${path}.harness`);
-  only(harness?.auth, ["source", "secretName"], `${path}.harness.auth`);
-  only(level.networkPolicy, ["allowedHosts", "deniedHosts"], `${path}.networkPolicy`);
-  for (const [name, server] of Object.entries(mcpServers)) {
-    only(server, ["command", "args", "env", "url", "headers"], `${path}.mcpServers.${name}`);
-  }
-  const named = hooks.map((hook, index) => {
-    only(hook, HOOK_FIELDS, `${path}.hooks.${index}`);
-    return { entry: hook.repository, at: `${path}.hooks.${index}.repository` };
-  });
-  for (const [index, entry] of requiredRepos.entries()) {
-    named.push({ entry, at: `${path}.requiredRepos.${index}` });
-  }
-  for (const { entry, at } of named) {
-    if (entry === undefined) continue;
-    only(entry, ["owner", "name"], at);
-    if (!repositories.some(({ owner, name }) => owner === entry.owner && name === entry.name)) {
+  /** @param {DeclaredRepository | undefined} named @param {string} at */
+  const declared = (named, at) => {
+    if (named?.codeForge !== undefined) {
+      throw refuse("unsupported", "a code forge is outside the profile", `${at}.codeForge`);
+    }
+    if (named && !repositories.some((r) => r.owner === named.owner && r.name === named.name)) {
       throw refuse("invalid", "the factory declares no such repository", at);
     }
-  }
+  };
+  hooks.forEach((hook, index) => declared(hook.repository, `${path}.hooks.${index}.repository`));
+  requiredRepos.forEach((entry, index) => declared(entry, `${path}.requiredRepos.${index}`));
 }
 
 /** @param {DeclaredStage} stage @param {string} path @returns {StageFile} */
@@ -185,9 +173,9 @@ function localWorker(worker, path) {
   return worker;
 }
 
-/** @param {Mapping | null | undefined} object @param {string[]} supported @param {string} path */
+/** @param {Mapping} object @param {string[]} supported @param {string} path */
 function only(object, supported, path) {
-  const extra = Object.keys(object ?? {}).find((key) => !supported.includes(key));
+  const extra = Object.keys(object).find((key) => !supported.includes(key));
   if (extra === undefined) return;
   const what = extra.startsWith("x-")
     ? "this extension is unknown here"

@@ -438,9 +438,10 @@ const ROWS = [
     refused: ["invalid", `${MAKER}.mcpServers`],
   },
   {
-    name: "an extension key on an MCP server",
+    name: "an extension key on an MCP server is handed on",
     root: "mcpServers: {files: {command: serve, x-note: hi}}\n",
-    refused: ["unsupported", "factory.yaml.mcpServers.files.x-note"],
+    model: "m",
+    settings: { ...NONE, mcpServers: { files: { command: "serve", "x-note": "hi" } } },
   },
   // Hooks.
   {
@@ -545,9 +546,68 @@ const ROWS = [
     refused: ["unsupported", `${MAKER}.hooks.0.repository.codeForge`],
   },
   {
-    name: "an extension key on a hook source",
-    maker: "hooks: [{format: cursor, path: /a, x-note: hi}]",
-    refused: ["unsupported", `${MAKER}.hooks.0.x-note`],
+    name: "extension keys on a hook source and on its repository are handed on",
+    maker:
+      "hooks: [{format: cursor, path: /a, x-note: hi, repository: {owner: acme, name: tools, x-ref: main}}]",
+    model: "m",
+    settings: {
+      ...NONE,
+      hooks: [
+        {
+          format: "cursor",
+          path: "/a",
+          "x-note": "hi",
+          repository: { owner: "acme", name: "tools", "x-ref": "main" },
+        },
+      ],
+    },
+  },
+  {
+    name: "extension keys on a harness and on its auth are handed on",
+    maker:
+      "harness: {type: codex, model: g, x-tier: fast, auth: {source: environment, x-scope: ci}}",
+    model: "g",
+    settings: {
+      ...NONE,
+      harness: {
+        type: "codex",
+        model: "g",
+        reasoningLevel: null,
+        auth: { source: "environment", "x-scope": "ci" },
+        "x-tier": "fast",
+      },
+    },
+  },
+  {
+    name: "an extension key on a default harness is handed on",
+    defaults: "{harness: {type: cli, model: hm, x-tier: {level: 2}}}",
+    model: "hm",
+    settings: {
+      ...NONE,
+      harness: {
+        type: "cli",
+        model: "hm",
+        reasoningLevel: null,
+        auth: null,
+        "x-tier": { level: 2 },
+      },
+    },
+  },
+  {
+    name: "an extension key on a network policy is handed on",
+    root: "networkPolicy: {allowedHosts: [example.com], x-mode: audit}\n",
+    model: "m",
+    settings: { ...NONE, networkPolicy: { allowedHosts: ["example.com"], "x-mode": "audit" } },
+  },
+  {
+    name: "an extension key on the worker itself",
+    maker: "x-note: hi",
+    refused: ["unsupported", `${MAKER}.x-note`],
+  },
+  {
+    name: "an extension key on workerDefaults",
+    defaults: "{model: m, x-note: hi}",
+    refused: ["unsupported", `${DEFAULTS}.x-note`],
   },
   { name: "worker hooks of null", maker: "hooks: null", refused: ["invalid", `${MAKER}.hooks`] },
   // requiredRepos.

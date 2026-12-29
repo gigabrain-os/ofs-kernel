@@ -24,20 +24,20 @@ export async function compile(given) {
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
   const foremen = [];
-  const { runner } = factory.workerDefaults;
-  const runners = [{ runner, path: "factory.yaml.workerDefaults.runner" }];
+  /** @type {Record<string, string | null | undefined>} */
+  const runners = { "factory.yaml.workerDefaults.runner": factory.workerDefaults.runner };
   for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir))) {
     const label = `workers/${name}/worker.md`;
     validate("worker", frontmatter, label);
     const declares = /** @type {DeclaredSettings} */ (frontmatter);
     workers[name] = { system: body, ...supportedWorker(declares, factory, label) };
-    runners.push({ runner: declares.runner, path: `${label}.runner` });
+    runners[`${label}.runner`] = declares.runner;
     if (frontmatter.workerRole === "foreman") foremen.push(name);
   }
   // A runner is only checked to be there, as a file of the tree: nothing reads it.
-  for (const { runner: named, path } of runners) {
-    if (typeof named === "string" && !(await isFile(dir, `runners/${named}.yaml`))) {
-      throw refuse("invalid", `runners/${named}.yaml is a regular file inside the factory`, path);
+  for (const [path, runner] of Object.entries(runners)) {
+    if (typeof runner === "string" && !(await isFile(dir, `runners/${runner}.yaml`))) {
+      throw refuse("invalid", `runners/${runner}.yaml is a regular file inside the factory`, path);
     }
   }
   const { blueprint } = factory;

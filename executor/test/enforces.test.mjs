@@ -282,7 +282,8 @@ await test("every turn call carries the settings of its worker: work and judge, 
   const root = "secrets: [A]\nnetworkPolicy: {allowedHosts: [example.com]}\n";
   const workers = {
     lead: "---\nworkerRole: foreman\nmcpServers: {files: {command: serve}}\n---\nLead.\n",
-    maker: "---\nharness: {type: cli, model: hm}\nsecrets: [B, B]\nnetworkPolicy: {}\n---\nMake.\n",
+    maker:
+      "---\nharness: {type: cli, model: hm, x-tier: fast}\nsecrets: [B, B]\nnetworkPolicy: {}\n---\nMake.\n",
   };
   const dir = await factory(
     base,
@@ -299,7 +300,7 @@ await test("every turn call carries the settings of its worker: work and judge, 
     networkPolicy: { allowedHosts: ["example.com"] },
   };
   const maker = {
-    harness: { type: "cli", model: "hm", reasoningLevel: null, auth: null },
+    harness: { type: "cli", model: "hm", reasoningLevel: null, auth: null, "x-tier": "fast" },
     runner: null,
     secrets: ["B", "B"],
     mcpServers: {},

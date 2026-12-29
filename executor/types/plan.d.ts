@@ -17,7 +17,7 @@ type Plan = { worker: string; start: Edge[]; stages: Record<string, Stage>; work
 type Repository = { owner: string; name: string };
 
 /** A harness as a factory wrote it, whole: reasoningLevel and auth are null when absent. */
-type Harness = { type: string; model: string; reasoningLevel: string | null; auth: JsonObject | null };
+type Harness = JsonObject & { type: string; model: string; reasoningLevel: string | null; auth: JsonObject | null };
 
 /** The effective settings of a worker, after inheritance. The executor gives them no meaning. */
 type Settings = {
