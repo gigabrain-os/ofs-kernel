@@ -1,9 +1,9 @@
 {
   "../packet/.gitignore": "cf237c7aff44efbe6e502e645c3e06da03a69d7bdeb43392108ef3348143417e",
-  "../packet/API.md": "cb76ffa7a22276efedde8a462b9bf4c4f09fe48ae3654feb39ce28789188feb0",
+  "../packet/API.md": "f3748aa3a24c647f87e1f312f97c56eda915da3e31386ba4abd8188fb77d9d85",
   "../packet/BUILD.md": "7831c0bf1810575fecfe923d1ceeb548f7d3ac29f1fb25009d99d23b881ff515",
   "../packet/CONFORMANCE.md": "2ae442eba99268dc35ccc1824fe6dae69295a55204a1f91fbff7e28b85bd6f29",
-  "../packet/DECISIONS.md": "e9c61e7880c78db42a7fe877f575e4cf2517d724abcd7549860915e706d9d27c",
+  "../packet/DECISIONS.md": "dbe06b5c940a4f2858758c4cfbd37bd2af9981d37ccf3aa7d8b9f2a12ffe2d8d",
   "../packet/PROFILE.md": "028b8f5606d41b31cb95a0a8ae22098fa9dc30d348cdd0e14ce1eaf376eb731d",
   "../packet/START.md": "bb1a72de6ebf7a2beffa5dd507187440e94ee178ba5eeec5d7c59eda1537bc4f",
   "../packet/fixtures/almanac/factory.yaml": "99b801187ffde33c0471cb07abdb5793209dbafc0ee827144910a8c2fb1353cc",
