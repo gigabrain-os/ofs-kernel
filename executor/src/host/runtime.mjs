@@ -113,14 +113,14 @@ export class Runtime {
   /** @param {StartCommand} sent @param {string} content @returns {Promise<Snapshot>} */
   async #start(sent, content) {
     const compiled = await compile(sent.dir);
-    this.#requireEnforced(compiled);
-    const text = JSON.stringify(compiled);
-    const plan = hashOf(text);
-    const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
     // Compiling read files; the home may have changed meanwhile.
     this.#requireOpen();
     const repeated = this.#repeated(sent.key, content);
     if (repeated !== null) return repeated;
+    this.#requireEnforced(compiled);
+    const text = JSON.stringify(compiled);
+    const plan = hashOf(text);
+    const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
     const { dir: factory, request: asked, by, stage, from } = sent;
     const id = randomUUID();
     const begun = this.#started(id, { factory, request: asked, by, stage, from, plan });

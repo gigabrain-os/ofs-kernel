@@ -52,7 +52,7 @@
   "test/crash-child.mjs": "4d508450814bb6b3a05b281182c64dcd4a8e06ed3df01adddbd22282ac03f4bd",
   "test/crash.test.mjs": "120710b5ae7864652ae754dc8392fa9e1ff22717ead2604313f6298d411b5ed8",
   "test/durable.mjs": "3aef049673f045b7080826d561d64d5b0aed59536a1c7cc4c28543073e27af08",
-  "test/enforces.test.mjs": "590998f3c8d433e73accdd5318140fdad93363b7398996da6ca0a2495a8ce655",
+  "test/enforces.test.mjs": "bb13ad654a4c289c3fb401cbc06d5f6aec563773e874df5450570c7676651446",
   "test/engine.property.test.mjs": "d7ec96fef03e56eb4b35e00b97490dfb3b0330321fe4743b3b5524dfe6233cde",
   "test/engine.test.mjs": "29b7cca33951ac0778b3c8d4fa487a2fac934334d6313479023eacab610299f1",
   "test/error-paths.test.mjs": "5151d6e95c8da6733a0f573334f7a87b920268c7cef2f0cdfeae5805994c2c3c",

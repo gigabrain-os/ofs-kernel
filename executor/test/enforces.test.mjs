@@ -198,6 +198,7 @@ await test(".enforces is missing, or an array of distinct known names; anything 
   for (const enforces of bad) {
     await assert.rejects(opened(enforces), (error) => {
       assert.match(String(error), /turn\.enforces lists distinct names/, JSON.stringify(enforces));
+      assert.equal(Object(error).path, "turn.enforces");
       return refusal("invalid")(error);
     });
   }
@@ -220,6 +221,29 @@ await test(".enforces is copied once at open", async (t) => {
   t.after(() => refusing.close());
   Object.assign(other.turn, { enforces: ["secrets"] });
   await assert.rejects(refusing.send(start(needy)), refusal("unsupported"));
+});
+
+await test("a start whose host closed while its factory compiled is refused as closed, whatever it compiled to", async (t) => {
+  const base = await scratch(t);
+  const needy = await factory(base, tree("secrets: [A]\n", "{model: m}"), PLAIN);
+  const unbound = await factory(
+    base,
+    tree("", "{model: m}").replace("[]", "[{owner: a, name: b}]"),
+    PLAIN,
+  );
+  for (const dir of [needy, unbound]) {
+    const api = await open({
+      ...wiring(),
+      workspace: undefined,
+      home: join(dir, "home"),
+      human: {},
+    });
+    // send runs as far as the first file read of the compiler; the host closes before it resumes.
+    const sending = api.send(start(dir));
+    const closing = api.close();
+    await assert.rejects(sending, refusal("conflict"));
+    await closing;
+  }
 });
 
 await test("a repeated key after the settings were edited returns the old task", async (t) => {

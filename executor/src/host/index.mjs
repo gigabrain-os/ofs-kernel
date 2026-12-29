@@ -35,7 +35,7 @@ function bind(options) {
   const { enforces = [] } = taken;
   const names = Array.isArray(enforces) ? [...enforces] : [null];
   if (new Set(names).size !== names.length || names.some((name) => !SETTINGS.includes(name))) {
-    throw unwired(`turn.enforces lists distinct names of ${SETTINGS.join(", ")}`, "turn");
+    throw unwired(`turn.enforces lists distinct names of ${SETTINGS.join(", ")}`, "turn.enforces");
   }
   return {
     home,
