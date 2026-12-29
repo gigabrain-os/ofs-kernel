@@ -184,3 +184,103 @@ or holds, with my reading of whether the packet asks for it. They are candidates
 - Not run: StrykerJS (moved to after the descent by the owner).
 - `node review/run.mjs check` fails its `frozen` check until the owner records the new dev
   dependencies with `node review/run.mjs baseline`.
+
+# Phase 2: the descent
+
+Started from the tag `locked`. Each kept step is one commit whose message gives the lines before
+and after; `npm run lock` passed after each, under an outer time limit so a hang counts as a
+failure. No test, no file of the manifest, nothing in `packet/` or `review/` was changed.
+
+## Size
+
+Nonblank lines as `packet/tests/boundary.mjs` counts them.
+
+| Layer | Baseline | Locked | End |
+|---|---|---|---|
+| engine | 309 | 309 | 288 |
+| ofs | 429 | 429 | 351 |
+| host | 943 | 943 | 808 |
+| cli | 282 | 282 | 257 |
+| total | 1,963 | 1,963 | 1,704 |
+
+The owner's aim during the descent was below 1,600. It was not reached; "What is left" says why.
+
+## What came out, by reason
+
+| Reason | Lines | Steps |
+|---|---|---|
+| Checked twice | 113 | `host/replay.mjs` copied every journal field before the reducer read it (53). `ofs/profile.mjs` re-checked the type of every field the schema had already checked; measured, none of those checks refused anything in the whole suite (60). |
+| Two paths for one thing | 68 | One way to build a dispatch (17). One function makes a call and records it (13). Progress is published like events (5). The stages of the plan are built once, not read and then compiled (in the 60 above). Workers are compiled where the factory is (7). Cancellation, a judge's verdict and the check request are handled where the input is told apart (18). SQLite code and held home explained in one place (7). `--after`, `--by`, `--note` passed as given (16, less 1). |
+| State kept by hand that the language keeps | 33 | A watcher is one generator: check, subscribe, replay, live. The `replay`/`live`/`done` state, the page buffer, the idle subscriber and the chain that ordered calls to `next()` go (2 + 6 + 21). A call's promise settles once by itself (4). |
+| Guards for what cannot happen | 6 | The engine's check that a result has the type of its call (3); the wrong-kind input is built by the host from the call. Small ones in the dispatch path. |
+| Lists written one name per line | 22 | Three lists of names as one line of words each. |
+| Other | 17 | Inlined one-use helpers (`byteSize`, `numberOf`, `codeOf`, `held`), a named advice text. |
+
+## Put back
+
+| What | Why |
+|---|---|
+| Closing the journal when a task fails to load at open (+6) | Removing it passed the lock. Without it the home stays locked inside the process until the garbage collector runs. No test holds it: a hole in the tests. |
+| A repository held as `owner` then `name` (+2) | The rewrite of the profile kept the key order of the file. Found by comparing compiled output with the locked source. No test holds the order. |
+
+## Tried and not kept
+
+| What | Why |
+|---|---|
+| Dropping the check of `after` in `watch` | Passes the lock, and API 1 does not ask for it. But it is the only thing that refuses `ofs watch T --after abc`; without it the watcher silently shows nothing. Kept the check. A hole in the tests. |
+| Inlining `textOf` in `ofs/read.mjs` | The formatter gave the lines back. |
+| One SQL statement for the task feed and the home feed | Would scan the whole table for each page. |
+| Reading the journal on each wake instead of queueing live items | Loses the order of progress and events. |
+
+## A difference that remains
+
+A turn's input has the same keys and values as at `locked`, in another key order (`system` and
+`model` now come before `kind`). Found by running one scripted task on the locked source and on
+the end state and comparing every event, snapshot, refusal and function input; nothing else
+differed. `bytes` is unchanged. An adapter that hashes the serialised input would see it.
+
+## What is left, and what holds it
+
+| Module | Lines | Held by |
+|---|---|---|
+| `engine/reduce.mjs` | 288 | the engine property (every record against the plan), `engine.test.mjs`, the contract script |
+| `ofs/index.mjs`, `profile.mjs`, `read.mjs`, `schema.mjs`, `fault.mjs` | 351 | the compiler property (40 single changes, each refused with its code), `ofs.test.mjs` |
+| `host/runtime.mjs` | about 300 | the host property against the model, crash tests, the five model traces, `host.test.mjs`, `host-faults.test.mjs` |
+| `host/journal.mjs` | 164 | `home-lock.test.mjs`, the busy-writer test, crash tests, the review's reproductions |
+| `host/feeds.mjs` | about 130 | the host property (replay from any cursor, late watchers), `host.test.mjs`, the contract script |
+| `host/calls.mjs`, `commands.mjs`, `index.mjs` | about 215 | the clock tests, the malformed-command cases of the host property, the contract script |
+| `cli/main.mjs` | 257 | `cli.test.mjs`; lines 93-95 and the terminal prompt are reached by no test |
+
+Every module was tried. What remains is mostly of three kinds: the JSDoc line each function
+needs for the type check (about 120 lines), comments that say why (about 130), and behaviour
+a test or the packet holds. Going below 1,600 would mean removing comments or packing more into
+each line, which is denser and not simpler.
+
+## Hand check of the rewritten code
+
+24 faults put by hand into the code the descent rewrote (watcher, replay in `load`, the call
+path, the profile, the CLI flags, the judge branch), each keeping the line count so the README
+size test cannot catch it for the wrong reason, run against `npm test` and the contract script.
+
+| Outcome | Count |
+|---|---|
+| A test fails | 16 |
+| The suite hangs until its time limit | 1 |
+| Survives | 7 |
+
+Each survivor is behaviour that is the same as at `locked` (compared directly) and that no test
+holds. The tests are frozen in this phase, so these are holes to close after it:
+
+| Survivor | What no test asks |
+|---|---|
+| `feeds.mjs`: `>` to `>=` on a live item | equivalent, as at `locked` |
+| `feeds.mjs`: a watcher opened after `close()` no longer ends at once | watching a closed host |
+| `runtime.mjs`: `bytes` recorded for work only | `bytes` on a judge call |
+| `ofs/index.mjs`: `model: null` in a worker file no longer falls back to the default | a worker with a null model |
+| `ofs/profile.mjs`: no check of extra fields on `start`, on an edge, on a gate (3) | an `x-` field in those three places |
+
+## Checks at the end
+
+`npm run lock` green (155 tests, manifest of 62 files unchanged). `node review/run.mjs check`
+passes; its one flag, `fixture-nouns`, was there at the baseline. StrykerJS has not been run: the
+owner asked for one run at the end, after a check-in.
