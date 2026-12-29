@@ -85,14 +85,17 @@ function whole({ type, model, reasoningLevel = null, auth = null, ...rest }, pat
 /** @param {DeclaredSettings} level @param {string} path @param {Repository[]} repositories */
 function supportedSettings(level, path, repositories) {
   const { model, harness, runner, hooks = [], requiredRepos = [] } = level;
-  if ([model, harness?.model].some((name) => name?.startsWith("router:"))) {
-    throw refuse("unsupported", "a model router is outside the profile", `${path}.model`);
+  if ((model ?? harness?.model)?.startsWith("router:")) {
+    const field = harness === undefined ? "model" : "harness.model";
+    throw refuse("unsupported", "a model router is outside the profile", `${path}.${field}`);
   }
   if (runner?.includes("/")) {
     throw refuse("unsupported", "a shared runner is outside the profile", `${path}.runner`);
   }
-  /** @param {DeclaredRepository | undefined} named @param {string} at */
-  const declared = (named, at) => {
+  // An entry of requiredRepos is read here and dropped, so an extension key on it is refused.
+  /** @param {DeclaredRepository | undefined} named @param {string} at @param {boolean} [read] */
+  const declared = (named, at, read) => {
+    if (read && named) only(named, ["owner", "name", "codeForge"], at);
     if (named?.codeForge !== undefined) {
       throw refuse("unsupported", "a code forge is outside the profile", `${at}.codeForge`);
     }
@@ -101,7 +104,7 @@ function supportedSettings(level, path, repositories) {
     }
   };
   hooks.forEach((hook, index) => declared(hook.repository, `${path}.hooks.${index}.repository`));
-  requiredRepos.forEach((entry, index) => declared(entry, `${path}.requiredRepos.${index}`));
+  requiredRepos.forEach((entry, index) => declared(entry, `${path}.requiredRepos.${index}`, true));
 }
 
 /** @param {DeclaredStage} stage @param {string} path @returns {StageFile} */

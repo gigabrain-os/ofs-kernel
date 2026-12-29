@@ -233,7 +233,12 @@ const ROWS = [
   {
     name: "a harness model that names a router",
     maker: 'harness: {type: codex, model: "router:team/fast"}',
-    refused: ["unsupported", `${MAKER}.model`],
+    refused: ["unsupported", `${MAKER}.harness.model`],
+  },
+  {
+    name: "a default harness model that names a router",
+    defaults: '{harness: {type: cli, model: "router:team/fast"}}',
+    refused: ["unsupported", `${DEFAULTS}.harness.model`],
   },
   // Root fields the profile leaves out.
   {
@@ -621,6 +626,11 @@ const ROWS = [
     name: "requiredRepos that name no declared repository",
     maker: "requiredRepos: [{owner: acme, name: tools}, {owner: acme, name: other}]",
     refused: ["invalid", `${MAKER}.requiredRepos.1`],
+  },
+  {
+    name: "an extension key on a requiredRepos entry",
+    maker: "requiredRepos: [{owner: acme, name: tools}, {owner: acme, name: tools, x-ref: main}]",
+    refused: ["unsupported", `${MAKER}.requiredRepos.1.x-ref`],
   },
   {
     name: "requiredRepos with a code forge",

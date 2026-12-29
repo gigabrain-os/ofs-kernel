@@ -31,7 +31,8 @@ function bind(options) {
   const bound = {};
   for (const [name, fn] of Object.entries(checks)) bound[name] = trusted(fn, `checks.${name}`);
   // The settings turn says it enforces are copied here, once: none when it names none.
-  const { enforces = [] } = trusted(turn, "turn");
+  const taken = trusted(turn, "turn");
+  const { enforces = [] } = taken;
   const names = Array.isArray(enforces) ? [...enforces] : [null];
   if (new Set(names).size !== names.length || names.some((name) => !SETTINGS.includes(name))) {
     throw unwired(`turn.enforces lists distinct names of ${SETTINGS.join(", ")}`, "turn");
@@ -39,7 +40,7 @@ function bind(options) {
   return {
     home,
     human,
-    turn: trusted(turn, "turn"),
+    turn: taken,
     enforces: names,
     checks: bound,
     workspace: workspace === undefined ? undefined : trusted(workspace, "workspace"),

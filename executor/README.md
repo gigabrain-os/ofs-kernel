@@ -171,4 +171,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 319 of 600, ofs 435, host 951, cli 257, total 1,962 of 3,000.
+lines: engine 319 of 600, ofs 438, host 952, cli 257, total 1,966 of 3,000.
