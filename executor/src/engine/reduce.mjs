@@ -90,6 +90,7 @@ function begin(plan, prior, input) {
   if (prior !== null) {
     throw fault("conflict", `task ${prior.id} has already started`, "Read the task instead.");
   }
+  if (typeof input.data.request !== "string") throw broken("a task starts with a request as text");
   /** @type {TaskState} */
   const state = {
     id: input.id,

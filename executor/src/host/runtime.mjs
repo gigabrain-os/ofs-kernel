@@ -314,8 +314,12 @@ export class Runtime {
       const message = `the pinned plan of task ${task.id} has no worker ${worker}`;
       throw fault("unsupported", message, REOPEN);
     }
-    // A turn receives the whole request of the engine beside the pinned model and prompt of its worker.
-    return dispatchTo(turn, "turn", { ...shared, ...staffed, ...pending });
+    // A turn receives the whole request of the engine beside the pinned model and prompt of its
+    // worker, with its fields in the order API 1 names them.
+    const { kind, session, prompt, previous, answers } = pending;
+    const { model, system } = staffed;
+    const named = { kind, worker, model, session, system, prompt, previous, answers };
+    return dispatchTo(turn, "turn", { ...shared, ...named, ...pending });
   }
 }
 

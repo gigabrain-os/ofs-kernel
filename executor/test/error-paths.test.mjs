@@ -49,6 +49,10 @@ const DAMAGE = [
     "an announced event with other data",
     (home) => rewrite(home, "gate.opened", (e) => ({ ...e, data: { ...e.data, outputs: "yes" } })),
   ],
+  [
+    "a start whose request is no text",
+    (home) => rewrite(home, "started", (e) => ({ ...e, data: { ...e.data, request: 7 } })),
+  ],
   ["an announced event deleted", (home) => rewrite(home, "entered", () => null)],
   ["a recorded input deleted", (home) => rewrite(home, "returned", () => null)],
   [
@@ -196,6 +200,45 @@ await test("a judge call records the size of its input, as a work call does", as
     const input = wired.calls.find((call) => call.effect === data.effect);
     assert.equal(data.bytes, Buffer.byteLength(JSON.stringify(input)), `bytes of ${data.kind}`);
   }
+});
+
+await test("a turn receives its fields in one order, call after call", async (t) => {
+  const root = await scratch(t);
+  const wired = wiring();
+  const human = {};
+  const api = await open({ ...wired, home: join(root, "home"), human });
+  t.after(() => api.close());
+  const yaml = FACTORIES.gated.replace(
+    "prompt: Draft it.",
+    "prompt: Draft it.\n      inputs: a request\n      outputs: a draft",
+  );
+  const { id } = await api.send(start(await factory(root, yaml)));
+  const first = await until(api, id);
+  const { gate } = await api.read(id);
+  await api.send({ kind: "answer", key: "go", id, gate: gate?.id, text: "go" }, human);
+  await until(api, id, first.length);
+  const head =
+    "effect task request stage visit dir results kind worker model session system prompt previous answers";
+  const orders = new Set(wired.calls.map((call) => `${call.kind}: ${Object.keys(call).join(" ")}`));
+  assert.deepEqual([...orders].toSorted(), [`judge: ${head}`, `work: ${head} inputs outputs`]);
+});
+
+await test("a watcher whose cursor lies ahead does not get the event at its cursor", async (t) => {
+  const root = await scratch(t);
+  const human = {};
+  const api = await open({ ...wiring(), home: join(root, "home"), human });
+  t.after(() => api.close());
+  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
+  await until(api, id);
+  const { gate, seq } = await api.read(id);
+  // Events after seq + 1 are asked for while seq is the last one: seq + 1 itself is not among them.
+  const ahead = api.watch(id, seq + 1);
+  const first = ahead.next();
+  await turns(3);
+  await api.send({ kind: "answer", key: "go", id, gate: gate?.id, text: "go" }, human);
+  const item = (await first).value;
+  assert.equal(item !== undefined && "seq" in item ? item.seq : null, seq + 2);
+  await ahead.return?.();
 });
 
 await test("a repository reaches workspace as owner then name, however the file orders them", async (t) => {
