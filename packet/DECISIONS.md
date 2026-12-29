@@ -57,7 +57,7 @@ These add no operation, callback or command. Each fixes one reading of the exist
 
 ## 9 · Where this executor stands to OFS
 
-- **Decided** Conformance to OFS belongs to the platform, layer by layer. The executor owns reading the factory and running the blueprint. Every other resource of the tree belongs to a program outside it, which names the sections and the version of OFS it implements.
+- **Decided** OFS fixes the configuration and the file structure, and this executor is pinned to it: every factory it accepts is a valid OFS tree, and it adds settings only under x- keys. How a factory is executed is the implementation's, except the execution rules the specification states, which are kept. Conformance belongs to the platform, layer by layer. The executor owns reading the factory and running the blueprint. Every other resource of the tree belongs to a program outside it, which names the sections and the version of OFS it implements.
 - **Deviations, on purpose** Shared components (extends on workers and blueprints, with params, staffing and gate overrides) are not implemented: a blueprint is shared by copying its folder. Nested scopes are held back. A gate accepts declared words, not prose. A factory needs a blueprint.
 - **Rule** Follow the specification unless there is a strong reason to diverge, and record each divergence here.
 
