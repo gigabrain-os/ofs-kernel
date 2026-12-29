@@ -164,7 +164,8 @@ function settle(run, input) {
     const next = "Drop this result; the task has moved on.";
     throw fault("conflict", `effect ${input.data.effect} is not outstanding`, next);
   }
-  if ((input.type === "prepared") !== (call.kind === "workspace") && input.type !== "failed") {
+  const settles = call.kind === "workspace" ? "prepared" : "returned";
+  if (input.type !== settles && input.type !== "failed") {
     throw broken(`a ${input.type} result cannot settle a ${call.kind} call`);
   }
   const context = { kind: call.kind, stage: call.stage, visit: call.visit };

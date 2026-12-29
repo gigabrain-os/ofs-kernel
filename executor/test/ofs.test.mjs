@@ -13,6 +13,17 @@ const SECOND_FOREMAN = { maker: "---\nworkerRole: foreman\n---\nAlso leads.\n" }
 const REFUSED = [
   ["a duplicate key", "invalid", (y) => `${y}name: again\n`],
   [
+    "an extension on start",
+    "unsupported",
+    (y) => y.replace("start: {to: make}", "start: {to: make, x-a: 1}"),
+  ],
+  [
+    "an extension on an edge",
+    "unsupported",
+    (y) => y.replace("answered redo.}", "answered redo., x-a: 1}"),
+  ],
+  ["an extension on a gate", "unsupported", (y) => y.replace("go | redo}", "go | redo, x-a: 1}")],
+  [
     "a stage repeated through an alias key",
     "invalid",
     (y) =>
@@ -288,4 +299,10 @@ await test("keys that read as one name, such as true and 'true', are refused", a
     assert.match(String(error), /the key true is given twice/);
     return refusal("invalid")(error);
   });
+});
+
+await test("a worker whose model is null runs on the factory's default", async (t) => {
+  const maker = "---\nmodel: null\n---\nMake it well.\n";
+  const dir = await factory(await scratch(t), BASE, { maker });
+  assert.equal((await compile(dir)).workers.maker?.model, "local");
 });

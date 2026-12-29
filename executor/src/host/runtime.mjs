@@ -5,7 +5,6 @@ import { call, failure, outcome } from "./calls.mjs";
 import { normalize } from "./commands.mjs";
 import { Feeds } from "./feeds.mjs";
 import { Journal } from "./journal.mjs";
-import { replayEvent } from "./replay.mjs";
 
 const RECOVER = "Make the home writable, open it again and send the command again with its key.";
 const REOPEN = "Open the home again.";
@@ -153,23 +152,42 @@ export class Runtime {
     return this.#unfinished.get(id) ?? this.#load(id);
   }
 
-  // Derive a task from its journal: the reducer replays each recorded input and must emit the rest.
+  // Derive a task from its journal, and refuse a journal the reducer does not reproduce. An event
+  // the reducer did not announce is the next recorded input; the records it emits for that input
+  // have to be the events that follow, field for field.
   /** @param {string} id @returns {Task} */
   #load(id) {
     const pinned = this.#journal.pinned(id);
     if (pinned === null) {
       throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
     }
-    /** @type {Replay} */
-    let replay = { state: null, expected: [], seq: 0 };
+    /** @type {TaskState | null} */
+    let state = null;
+    /** @type {EngineRecord[]} */
+    let expected = [];
+    let seq = 0;
     for (
       let page = this.#journal.page(id, 0);
       page.length > 0;
-      page = this.#journal.page(id, replay.seq)
+      page = this.#journal.page(id, seq)
     ) {
-      for (const event of page) replay = replayEvent(pinned.plan, replay, event);
+      for (const { type, data, ...event } of page) {
+        seq = event.seq;
+        try {
+          if (expected.length === 0) {
+            const input = /** @type {EngineInput} */ ({ type, id, data });
+            ({ state, records: expected } = reduce(pinned.plan, state, input));
+          }
+          const record = expected.shift();
+          const announced = { type: record?.type, data: { ...record?.data, at: data.at } };
+          if (JSON.stringify(announced) !== JSON.stringify({ type, data }))
+            throw new Error("other");
+        } catch {
+          const next = "Restore the journal from a copy; its events and its pinned plan disagree.";
+          throw fault("unsupported", `event ${seq} of task ${id} does not replay`, next);
+        }
+      }
     }
-    const { state, seq } = replay;
     if (state === null) throw fault("unsupported", `task ${id} has no events`, REOPEN);
     return { id, pinned, state, seq, held: this.#heldBy(pinned, state), running: null };
   }
