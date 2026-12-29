@@ -251,7 +251,7 @@ try{
   const kept=await until(t.id,'waiting');
   a.deepEqual(await api.read(b.id),lost);
   const born=api.watch(t.id),birth=(await born.next()).value;await born.return();
-  a.equal(birth.type,'started');a.equal(birth.data.from,b.id);a.equal(birth.data.stage,'change');a.equal(log[0].data.from,null);a.equal(log[0].data.stage,null);
+  a.equal(birth.type,'started');a.match(birth.data.plan,/^[0-9a-f]{64}$/);a.equal(birth.data.from,b.id);a.equal(birth.data.stage,'change');a.equal(log[0].data.from,null);a.equal(log[0].data.stage,null);
   a.equal(spaces.length,made+1);a.equal(spaces.at(-1).task,t.id);
   a.deepEqual(spaces.at(-1).from,{task:b.id,dir:lost.dir});
   const redo=calls.filter(x=>x.task===t.id && x.kind==='work');
