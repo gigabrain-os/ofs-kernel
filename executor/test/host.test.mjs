@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { reduce } from "../src/engine/reduce.mjs";
+import { Feeds } from "../src/host/feeds.mjs";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
 import {
@@ -166,6 +167,24 @@ await test("the human capability is the exact object of this open host", async (
     refusal("invalid"),
   );
   assert.equal((await api.send(answer(id, gate, "go"), human)).status, "running");
+});
+
+// The feeds alone, over a journal with nothing committed: a home's commits would cost more than
+// the queue this test is about.
+await test("a watcher 20,000 items behind receives all of them in order", async () => {
+  const journal = { pinned: () => ({}), last: () => 0, page: () => [] };
+  const feeds = new Feeds(/** @type {any} */ (journal), () => true);
+  const feed = feeds.watch("t", 0);
+  const waiting = feed.next();
+  await turns();
+  // The watcher reads nothing more while the reports and the end of the task queue up for it.
+  for (let n = 0; n < 20_000; n++) feeds.publish([{ id: "t", type: "progress", data: { n } }]);
+  feeds.publish([{ id: "t", seq: 1, pos: 1, type: "completed", data: {} }]);
+  const seen = [(await waiting).value];
+  for await (const item of feed) seen.push(item);
+  const end = seen.pop();
+  assert.ok(seen.every((item, n) => item?.type === "progress" && item.data.n === n));
+  assert.deepEqual([seen.length, end?.type], [20_000, "completed"]);
 });
 
 await test("no judge result can serve as an answer or as work", async (t) => {

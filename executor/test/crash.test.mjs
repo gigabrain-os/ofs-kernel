@@ -158,6 +158,15 @@ const runArb = fc.record({
   again: fc.option(fc.nat(2), { nil: null }),
 });
 
+const PLAIN = {
+  space: false,
+  stages: [{ child: false, check: false }],
+  back: 0,
+  words: [],
+  stage: null,
+  again: null,
+};
+
 // A chain of stages that ends at a gate; redo sends the task back to one of them.
 /** @param {{ space: boolean, stages: { child: boolean, check: boolean }[], back: number }} run @returns {string} */
 function chain({ space, stages, back }) {
@@ -201,7 +210,8 @@ await test(
         t.diagnostic(`first task enters at ${given.stage}, the second at ${given.again}`);
         points += await crashEverywhere(t, await factory(root, chain(run)), given);
       }),
-      settings(4),
+      // The first run is certain to continue a task with no entry stage; four more are drawn.
+      { ...settings(5), examples: [[PLAIN]] },
     );
     t.diagnostic(`${points} crash points`);
   },

@@ -24,6 +24,7 @@ CREATE TABLE commands (key TEXT PRIMARY KEY, id TEXT NOT NULL, content TEXT NOT 
 CREATE TABLE events (pos INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, seq INTEGER NOT NULL,
   type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE (id, seq)) STRICT;
 PRAGMA user_version = ${FORMAT};`;
+const FLUSH = "PRAGMA synchronous = FULL; PRAGMA fullfsync = ON";
 const EVENT = "SELECT id, seq, pos, type, data FROM events";
 
 /** The one journal of a home. Holding it open is what makes this host the single writer. */
@@ -40,8 +41,9 @@ export class Journal {
       throw asFault(error, path);
     }
     try {
-      // An exclusive lock taken here stays with the connection until it closes or the process dies.
-      this.#db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+      // A commit is flushed to the storage where the system can. An exclusive lock taken here stays
+      // with the connection until it closes or the process dies.
+      this.#db.exec(`${FLUSH}; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE`);
       const format = Number(this.#db.prepare("PRAGMA user_version").get()?.user_version);
       const tables = this.#db.prepare("SELECT count(*) AS n FROM sqlite_schema").get()?.n;
       if (format === 0 && tables === 0) this.#db.exec(TABLES);
@@ -95,11 +97,12 @@ export class Journal {
     return row === undefined ? null : { id: String(row.id), content: String(row.content) };
   }
 
+  // A task has ended exactly when its last event that is not a remark is a terminal one.
   /** @returns {string[]} */
   unfinished() {
     const final = FINAL.map((type) => `'${type}'`).join(", ");
-    const done = `SELECT id FROM events WHERE type IN (${final})`;
-    const rows = this.#db.prepare(`SELECT id FROM tasks WHERE id NOT IN (${done})`).all();
+    const last = `SELECT type FROM events WHERE id = tasks.id AND type <> 'annotated' ORDER BY seq DESC LIMIT 1`;
+    const rows = this.#db.prepare(`SELECT id FROM tasks WHERE (${last}) NOT IN (${final})`).all();
     return rows.map((row) => String(row.id));
   }
 

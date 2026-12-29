@@ -680,6 +680,33 @@ await test("a format 1 journal that another tool switched to write-ahead mode re
   assert.equal(journal.prepare("PRAGMA journal_mode").get()?.journal_mode, "delete");
 });
 
+await test("the connection that writes the journal asks for the full flush before its first transaction", async (t) => {
+  const home = join(await scratch(t), "home");
+  /** @type {{ db: DatabaseSync, sql: string }[]} */
+  const ran = [];
+  const exec = DatabaseSync.prototype.exec;
+  /** @this {DatabaseSync} @param {string} sql */
+  function seenExec(sql) {
+    ran.push({ db: this, sql });
+    return exec.call(this, sql);
+  }
+  t.mock.method(DatabaseSync.prototype, "exec", seenExec);
+  for (const opening of ["creating", "reopening"]) {
+    ran.length = 0;
+    const api = await open({ ...wiring(), home, human: {} });
+    const { db, sql } = ran[0] ?? {};
+    assert.match(sql ?? "", /^PRAGMA synchronous = FULL; PRAGMA fullfsync = ON;.* BEGIN/, opening);
+    assert.ok(
+      ran.every((call) => call.db === db),
+      "one connection writes the journal",
+    );
+    const { synchronous } = db?.prepare("PRAGMA synchronous").get() ?? {};
+    const { fullfsync } = db?.prepare("PRAGMA fullfsync").get() ?? {};
+    assert.deepEqual({ synchronous, fullfsync }, { synchronous: 2, fullfsync: 1 }, opening);
+    await api.close();
+  }
+});
+
 await test("a home the process may not read or write is refused at open as invalid, with its cause", async (t) => {
   const root = await scratch(t);
   /** @param {string} name @param {number} homeMode @param {number} journalMode */

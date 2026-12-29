@@ -98,19 +98,21 @@ export class Feeds {
   /** @param {Subscriber} subscriber @returns {AsyncGenerator<FeedItem, void, undefined>} */
   async *#live(subscriber) {
     while (!subscriber.done) {
-      const item = subscriber.items.shift();
-      if (item === undefined) {
+      if (subscriber.items.length === 0) {
         await new Promise((resolve) => {
           subscriber.wake = () => resolve(undefined);
         });
-        continue;
       }
-      // A watcher of a task closes at its terminal event, a cursor beyond it included.
-      if (subscriber.id !== null && FINAL.includes(item.type)) this.#end(subscriber);
-      if (!("seq" in item)) yield item;
-      else if (position(subscriber, item) > subscriber.cursor) {
-        subscriber.cursor = position(subscriber, item);
-        yield item;
+      // Everything queued is taken in one step, so a long backlog costs no more per item.
+      for (const item of subscriber.items.splice(0)) {
+        if (subscriber.done) return;
+        // A watcher of a task closes at its terminal event, a cursor beyond it included.
+        if (subscriber.id !== null && FINAL.includes(item.type)) this.#end(subscriber);
+        if (!("seq" in item)) yield item;
+        else if (position(subscriber, item) > subscriber.cursor) {
+          subscriber.cursor = position(subscriber, item);
+          yield item;
+        }
       }
     }
   }

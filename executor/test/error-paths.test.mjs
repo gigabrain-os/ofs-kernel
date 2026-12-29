@@ -279,3 +279,61 @@ await test("a repository reaches workspace as owner then name, however the file 
   await until(api, id);
   assert.equal(JSON.stringify(wired.calls[0]?.repositories), '[{"owner":"acme","name":"tools"}]');
 });
+
+// A home in which one task has ended and has a remark after its end, and another waits at a gate.
+/** @param {import("node:test").TestContext} t @param {string} end */
+async function endedHome(t, end) {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const dir = await factory(root, FACTORIES.gated);
+  const human = {};
+  // A turn that answers work with a verdict fails the task at its first stage.
+  const first = await open({ ...wiring(() => ({ yes: true })), home, human });
+  const failed = end === "failed" ? (await first.send(start(dir, "failed"))).id : null;
+  if (failed !== null) await until(first, failed);
+  await first.close();
+  const api = await open({ ...wiring(), home, human });
+  const { id } = failed === null ? await api.send(start(dir, "ended")) : { id: failed };
+  if (end !== "failed") {
+    await until(api, id);
+    const gate = (await api.read(id)).gate?.id;
+    const command = end === "completed" ? { kind: "answer", gate, text: "go" } : { kind: "cancel" };
+    const { seq } = await api.send({ ...command, key: "end", id }, human);
+    await until(api, id, seq);
+  }
+  assert.equal((await api.read(id)).status, end);
+  await api.send({ kind: "annotate", key: "remark", id, type: "note" }, human);
+  const waiting = (await api.send(start(dir, "waiting"))).id;
+  await until(api, waiting);
+  await api.close();
+  return { home, id, waiting };
+}
+
+for (const end of ["completed", "cancelled", "failed"]) {
+  await test(`after ${end}, remarks leave a task ended and any other event makes open fail`, async (t) => {
+    const { home, id, waiting } = await endedHome(t, end);
+    const wired = wiring();
+    const api = await open({ ...wired, home, human: {} });
+    /** @type {FeedItem[]} */
+    const events = [];
+    for await (const event of api.watch(id)) events.push(event);
+    assert.deepEqual(
+      events.slice(-2).map((event) => event.type),
+      [end, "annotated"],
+    );
+    assert.equal((await api.read(waiting)).status, "waiting");
+    await api.close();
+    const db = new DatabaseSync(join(home, "journal.db"));
+    // One more event of the ended task: next in seq, last in pos, and not a remark.
+    db.prepare(
+      "INSERT INTO events (id, seq, type, data) SELECT id, seq + 1, 'routed', data FROM events WHERE id = ? ORDER BY seq DESC LIMIT 1",
+    ).run(id);
+    db.close();
+    await assert.rejects(open({ ...wired, home, human: {} }), (error) => {
+      const event = events.length + 1;
+      assert.match(String(error), new RegExp(`event ${event} of task ${id} does not replay`));
+      return refusal("unsupported")(error);
+    });
+    assert.deepEqual(wired.calls, [], "no function was called");
+  });
+}
