@@ -100,6 +100,50 @@ const scriptArb = fc.record({
   choices: fc.array(choiceArb, { minLength: 300, maxLength: 300 }),
 });
 
+// A checked stage that ends or goes round again, as the judge says.
+/** @type {Plan} */
+const ROUND = {
+  worker: "lead",
+  workspace: false,
+  start: [{ stage: "alpha", when: null }],
+  stages: {
+    alpha: {
+      worker: "lead",
+      prompt: "Do it.",
+      inputs: null,
+      outputs: null,
+      check: "sound",
+      gates: [],
+      to: [
+        { stage: "end", when: "It holds." },
+        { stage: "alpha", when: "More is needed." },
+      ],
+    },
+  },
+};
+
+// A script whose judge says yes and whose every choice is this one, except where it says else.
+/** @param {Partial<Script>} given @param {(index: number) => Partial<Choice>} [at] @returns {Script} */
+function scripted(given, at = () => ({})) {
+  const choice = { move: "settle", yes: true, ok: true, pick: 0, text: "one" };
+  const choices = Array.from({ length: 300 }, (_, index) => ({ ...choice, ...at(index) }));
+  return { judge: "yes", cancelAt: null, failAt: null, choices, ...given };
+}
+
+// One script for each way ROUND can end.
+/** @type {[Plan, Script][]} */
+const EVERY_END = [
+  [ROUND, scripted({})],
+  [ROUND, scripted({ cancelAt: 0 })],
+  [ROUND, scripted({ failAt: 0 })],
+  [ROUND, scripted({ judge: "no" })],
+  [ROUND, scripted({ judge: "loop" })],
+  [ROUND, scripted({}, () => ({ ok: false }))],
+];
+
+// ROUND ends after three calls; there is one remark before them and the rest follow the end.
+const REMARKED = scripted({}, (index) => ({ move: index > 0 && index < 4 ? "settle" : "remark" }));
+
 /** @param {TaskState | null} state @returns {EngineInput} */
 function started(state) {
   const data = { factory: "/f", request: "r", by: state === null ? null : "user:again" };
@@ -526,9 +570,9 @@ await test("the reducer keeps its properties over generated plans and input sequ
       const end = state.status === "failed" ? `failed:${state.error?.code}` : state.status;
       ends[end] = (ends[end] ?? 0) + 1;
     }),
-    settings(600),
+    { ...settings(600), examples: EVERY_END },
   );
-  // The generator reaches every way a task can end; a run may also stop while it is open.
+  // The runs reach every way a task can end, by EVERY_END under any seed; a run may also stop while it is open.
   const every = ["cancelled", "completed", "failed:check", "failed:limit", "failed:timeout"];
   for (const end of [...every, "failed:worker"]) assert.ok(ends[end], JSON.stringify(ends));
 });
@@ -546,7 +590,7 @@ await test("a journal replayed without its annotated events ends in the same tas
       const reread = foldRecords(plan, bare);
       assert.deepEqual([reread.state, reread.request], [step.state, step.request]);
     }),
-    settings(200),
+    { ...settings(200), examples: [[ROUND, REMARKED]] },
   );
   assert.ok(remarks > 0 && afterEnd > 0, "remarks were drawn, some after the end of a task");
 });

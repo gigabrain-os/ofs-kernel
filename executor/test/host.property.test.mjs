@@ -59,6 +59,39 @@ const opArb = fc.record({
   cursor: fc.nat(40),
 });
 
+/** @type {HostOp} */
+const GO_ON = {
+  op: "answer",
+  flow: "gated",
+  task: 0,
+  key: null,
+  word: "go",
+  gate: "open",
+  by: undefined,
+  note: undefined,
+  stage: undefined,
+  from: undefined,
+  authority: "human",
+  reopen: false,
+  cursor: 0,
+};
+// One run through every refusal, end and way to continue that the property has to have met.
+/** @type {HostOp[]} */
+const EVERY_CASE = [
+  { ...GO_ON, op: "start" },
+  { ...GO_ON, op: "annotate" },
+  { ...GO_ON, gate: "none" },
+  { ...GO_ON, word: "nope" },
+  { ...GO_ON, authority: "other" },
+  GO_ON,
+  { ...GO_ON, op: "annotate" },
+  // Continues the completed task, then the task that did so, which is cancelled first.
+  { ...GO_ON, op: "start", from: "task", stage: "first" },
+  { ...GO_ON, op: "start", from: "newest" },
+  { ...GO_ON, op: "start", from: "absent" },
+  { ...GO_ON, op: "malformed" },
+];
+
 /** @param {JsonObject} command @returns {string} */
 function contentOf(command) {
   const data = command.kind === "annotate" ? (command.data ?? {}) : undefined;
@@ -520,7 +553,7 @@ await test(
         }
         for (const code of home.refused) seen.refused.add(code);
       }),
-      settings(150),
+      { ...settings(150), examples: [[EVERY_CASE]] },
     );
     assert.deepEqual([...seen.refused].toSorted(), every);
     assert.deepEqual([...seen.ended].toSorted(), ["cancelled", "completed", "waiting"]);

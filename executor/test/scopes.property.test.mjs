@@ -51,6 +51,37 @@ const runArb = fc.record({
   cut: fc.nat(200),
 });
 
+/** @type {ScopeShape} */
+const LEAF = { worker: 0, gate: 0, back: 0, start: 0, kids: null };
+/** @param {number} gate @param {ScopeShape[]} kids @returns {ScopeShape} */
+const part = (gate, kids) => ({ ...LEAF, gate, kids });
+const DRAWN = { bias: 0, entry: null, until: null, cut: 0 };
+// Two runs that reach every case the property has to have met.
+/** @type {[ScopeRun][]} */
+const EVERY_CASE = [
+  // Enters at the gated leaf three scopes deep, leaves all three and stops at the outermost.
+  [
+    {
+      ...DRAWN,
+      root: { start: 0, kids: [part(0, [part(0, [part(0, [{ ...LEAF, gate: 1 }])])])] },
+      words: [],
+      entry: 3,
+      until: 0,
+    },
+  ],
+  // Ten visits a round, sent back five times: the task fails at the visit limit.
+  [
+    {
+      ...DRAWN,
+      root: {
+        start: 0,
+        kids: [part(1, [LEAF, LEAF, part(0, [LEAF, LEAF, part(0, [LEAF, LEAF, LEAF])])])],
+      },
+      words: ["redo", "redo", "redo", "redo", "redo"],
+    },
+  ],
+];
+
 // The blueprint a drawn shape stands for, inside the profile: names are unique, an edge stays in
 // its scope, no scope stage has a worker of a scope around it and the foreman stays in the root.
 /** @param {ScopeRun["root"]} root @returns {{ blueprint: Mapping, placed: Record<string, Placed> }} */
@@ -309,7 +340,7 @@ await test("generated blueprints with scopes replay, staff and count as the pack
       if (whole.events.some((event) => event.type === "gate.answered" && event.data.scope))
         seen.add("a gate inside a scope");
     }),
-    settings(40),
+    { ...settings(40), examples: EVERY_CASE },
   );
   assert.deepEqual([...seen].toSorted(), [
     "a call made again after reopening",

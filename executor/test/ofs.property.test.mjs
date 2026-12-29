@@ -108,6 +108,30 @@ const specArb = fc
   })
   .filter(reachesEnd);
 
+const PLAIN_WORKER = { description: undefined, model: undefined, body: "" };
+// A factory that gives every change below something to change.
+/** @type {FactorySpec} */
+const PLAIN = {
+  description: undefined,
+  repositories: [],
+  model: "local",
+  resource: null,
+  workers: { lead: PLAIN_WORKER, hand: PLAIN_WORKER, aide: PLAIN_WORKER },
+  start: "alpha",
+  stages: {
+    alpha: {
+      worker: "hand",
+      prompt: "Do it.",
+      filed: false,
+      inputs: undefined,
+      outputs: undefined,
+      check: undefined,
+      gates: [],
+      to: "end",
+    },
+  },
+};
+
 /** @param {Record<string, unknown>} object @returns {Record<string, unknown>} */
 function defined(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
@@ -418,7 +442,8 @@ await test("one change that leaves the profile is refused before any function is
       const unbound = { ...command, dir: await write(root, filesOf(spec)) };
       await assert.rejects(bare.send(unbound), refusal("unbound"), "no binding");
     }),
-    settings(400),
+    // Each change once on the plain factory, then drawn changes on drawn factories.
+    { ...settings(400), examples: CHANGES.map((_, index) => [PLAIN, { index, pick: 0 }]) },
   );
   assert.deepEqual(wired.calls, [], "no function was called");
   assert.deepEqual([...applied].toSorted(), CHANGES.map(([name]) => name).toSorted());
