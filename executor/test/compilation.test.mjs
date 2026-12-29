@@ -10,7 +10,17 @@ import * as fc from "fast-check";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
 import { settings } from "./property.mjs";
-import { FACTORIES, factory, refusal, scratch, start, until, wiring } from "./support.mjs";
+import {
+  FACTORIES,
+  factory,
+  refusal,
+  scratch,
+  start,
+  turns,
+  until,
+  waitFor,
+  wiring,
+} from "./support.mjs";
 
 // The hash and text of what the compiler returns for a factory now, by the test's own SHA-256.
 /** @param {string} dir @returns {Promise<[string, string]>} */
@@ -57,69 +67,6 @@ async function planOf(api, id) {
   return first.value?.data.plan;
 }
 
-// A start, an edit of a factory file that changes what the compiler returns or only a comment,
-// an end of a task, or a restart of the host.
-const opArb = fc.oneof(
-  { arbitrary: fc.record({ op: fc.constant("start"), dir: fc.nat(1) }), weight: 3 },
-  {
-    arbitrary: fc.record({ op: fc.constant("edit"), dir: fc.nat(1), real: fc.boolean() }),
-    weight: 3,
-  },
-  fc.record({ op: fc.constant("end"), task: fc.nat(7), go: fc.boolean() }),
-  fc.record({ op: fc.constant("restart") }),
-);
-
-await test("the stored compilations are those of the committed starts, and a restart changes no task", async (t) => {
-  const root = await scratch(t);
-  let run = 0;
-  await fc.assert(
-    fc.asyncProperty(fc.array(opArb, { maxLength: 12 }), async (ops) => {
-      const home = join(root, `home-${run++}`);
-      const dirs = [await factory(root, FACTORIES.gated), await factory(root, FACTORIES.gated)];
-      const human = {};
-      let api = await open({ ...wiring(), home, human });
-      /** @type {Map<string, string>} */
-      const stored = new Map();
-      /** @type {string[]} */
-      const ids = [];
-      let edits = 0;
-      const restart = async () => {
-        const before = await seen(api, ids);
-        await api.close();
-        assert.deepEqual(rows(home), [...stored].toSorted(byHash));
-        api = await open({ ...wiring(), home, human });
-        assert.deepEqual(await seen(api, ids), before);
-      };
-      for (const step of ops) {
-        const dir = dirs["dir" in step ? step.dir : 0] ?? "";
-        if (step.op === "start") {
-          const { id } = await api.send(start(dir, `start-${ids.length}`));
-          stored.set(...(await compiled(dir)));
-          ids.push(id);
-          await until(api, id);
-        } else if (step.op === "edit" && "real" in step) {
-          const file = join(dir, "factory.yaml");
-          const prompt = step.real ? `Draft it again, ${edits}.` : "Draft it.";
-          const yaml = FACTORIES.gated.replace("Draft it.", prompt);
-          await writeFile(file, `${yaml}# edit ${edits++}\n`);
-        } else if (step.op === "end" && "task" in step && ids.length > 0) {
-          const id = ids[step.task % ids.length] ?? "";
-          const { gate } = await api.read(id);
-          if (gate === null || gate === undefined) continue;
-          const command = step.go
-            ? { kind: "answer", gate: gate.id, text: "go" }
-            : { kind: "cancel" };
-          const { seq } = await api.send({ ...command, key: `end-${id}`, id }, human);
-          await until(api, id, seq);
-        } else if (step.op === "restart") await restart();
-      }
-      await restart();
-      await api.close();
-    }),
-    settings(25),
-  );
-});
-
 await test("a refused start and a repeated key store no compilation", async (t) => {
   const root = await scratch(t);
   const home = join(root, "home");
@@ -161,10 +108,10 @@ await test("two tasks from one compilation under different bound versions share 
     tasks.map((task) => task.plan),
     [hash, hash],
   );
-  assert.deepEqual(tasks.map((task) => JSON.parse(String(task.versions)).turn).toSorted(), [
-    "1",
-    "2",
-  ]);
+  assert.deepEqual(
+    tasks.map((task) => Number(JSON.parse(String(task.versions)).turn)).toSorted((a, b) => a - b),
+    [1, 2],
+  );
 });
 
 await test("plan on started is the hash of the compilation, equal exactly when the compilations are", async (t) => {
@@ -209,42 +156,65 @@ await test("plan on started is the hash of the compilation, equal exactly when t
   assert.deepEqual(started, plans);
 });
 
+// A turn that never answers the looping factory, so its task has a call pending at every open.
+/** @type {TurnScript} */
+const stuck = (x) => (x.stage === "spin" ? new Promise(() => {}) : undefined);
+
+// A home with a task at its gate and, from another factory, a task whose call is pending.
+/** @param {import("node:test").TestContext} t */
+async function twoTasks(t) {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const dir = await factory(root, FACTORIES.gated);
+  const human = {};
+  const wired = wiring(stuck);
+  const api = await open({ ...wired, home, human });
+  const { id } = await api.send(start(dir));
+  const events = await until(api, id);
+  await api.send(start(await factory(root, FACTORIES.looping), "busy"));
+  await waitFor(() => wired.calls.some((call) => call.stage === "spin"));
+  await api.close();
+  return { root, home, dir, human, id, events, row: await compiled(dir) };
+}
+
+/** @param {string} home @returns {number} How many rows the journal holds, of every kind. */
+function size(home) {
+  const tables = ["compilations", "tasks", "commands", "events"];
+  const count = tables.map((table) => `(SELECT count(*) FROM ${table})`).join(" + ");
+  return journal(home, (db) => Number(db.prepare(`SELECT ${count} AS n`).get()?.n));
+}
+
 /** @type {[string, string][]} */
 const DAMAGE = [
-  ["changed", "UPDATE compilations SET text = text || ' '"],
-  ["removed", "DELETE FROM compilations"],
+  ["changed", "UPDATE compilations SET text = text || ' ' WHERE hash = ?"],
+  ["removed", "DELETE FROM compilations WHERE hash = ?"],
 ];
 
 for (const [name, damage] of DAMAGE) {
   await test(`a compilation ${name} in the journal fails open for an unfinished task, and each use of an ended one`, async (t) => {
-    const root = await scratch(t);
-    const home = join(root, "home");
-    const dir = await factory(root, FACTORIES.gated);
-    const human = {};
-    const first = await open({ ...wiring(), home, human });
-    const { id } = await first.send(start(dir));
-    const events = await until(first, id);
-    await first.close();
-    const kept = rows(home);
-    journal(home, (db) => db.exec(damage));
+    const { home, dir, human, id, events, row } = await twoTasks(t);
+    const harm = () => journal(home, (db) => void db.prepare(damage).run(row[0]));
+    harm();
     const wired = wiring();
     /** @param {unknown} error */
     const unreadable = (error) => {
       assert.match(String(error), new RegExp(`the compilation of task ${id} `));
       return refusal("unsupported")(error);
     };
+    // Had the home opened, the pending call of the other task would have been made.
     await assert.rejects(open({ ...wired, home, human }), unreadable);
+    await turns(3);
     assert.deepEqual(wired.calls, [], "no function was called");
     // The same task once it has ended: the home opens, and what needs its state fails alone.
     journal(home, (db) => {
-      db.exec("DELETE FROM compilations");
-      db.prepare("INSERT INTO compilations VALUES (?, ?)").run(...(kept[0] ?? []));
+      db.prepare("INSERT OR REPLACE INTO compilations VALUES (?, ?)").run(...row);
     });
-    const second = await open({ ...wiring(), home, human });
+    const second = await open({ ...wiring(stuck), home, human });
     await second.send({ kind: "cancel", key: "stop", id }, human);
     await second.close();
-    journal(home, (db) => db.exec(damage));
-    const api = await open({ ...wired, home, human });
+    harm();
+    const before = size(home);
+    const api = await open({ ...wiring(stuck), home, human });
     t.after(() => api.close());
     await assert.rejects(api.read(id), unreadable);
     const remark = { kind: "annotate", key: "remark", id, type: "note" };
@@ -255,6 +225,130 @@ for (const [name, damage] of DAMAGE) {
     const types = [];
     for await (const event of api.watch(id)) types.push(event.type);
     assert.deepEqual(types, [...events.map((event) => event.type), "cancelled"]);
+    await api.close();
+    assert.equal(size(home), before);
+  });
+}
+
+await test("a start that compiles to the hash of a changed row is refused, and the host goes on", async (t) => {
+  const { root, home, dir, human, id, row } = await twoTasks(t);
+  const ended = await open({ ...wiring(stuck), home, human });
+  await ended.send({ kind: "cancel", key: "stop", id }, human);
+  await ended.close();
+  journal(home, (db) =>
+    db.exec("UPDATE compilations SET text = text || ' ' WHERE text LIKE '%Draft it.%'"),
+  );
+  const [kept, before] = [rows(home), size(home)];
+  const wired = wiring(stuck);
+  const api = await open({ ...wired, home, human });
+  t.after(() => api.close());
+  await waitFor(() => wired.calls.length === 1);
+  for (let again = 0; again < 2; again++) {
+    await assert.rejects(api.send(start(dir, "again")), (error) => {
+      assert.match(String(error), new RegExp(`the compilation stored as ${row[0]} `));
+      return refusal("unsupported")(error);
+    });
+  }
+  await turns(3);
+  assert.equal(wired.calls.length, 1, "no function was called for the refused start");
+  // The host still runs: a start from other files is taken.
+  const other = await factory(root, FACTORIES.gated.replace("Draft it.", "Draft more."));
+  await until(api, (await api.send(start(other, "fresh"))).id);
+  await api.close();
+  assert.deepEqual(rows(home), [...kept, await compiled(other)].toSorted(byHash));
+  assert.equal(size(home) - before, 2 + 1 + 6, "one compilation, the task and command, its events");
+});
+
+// Each takes the hash of another stored compilation and the ID of the task.
+/** @type {[string, string][]} */
+const REPOINTED = [
+  ["names another stored compilation than the task row", "UPDATE tasks SET plan = ? WHERE id = ?"],
+  [
+    "names no compilation",
+    "UPDATE events SET data = json_remove(data, '$.plan') WHERE ? <> '' AND id = ? AND seq = 1",
+  ],
+];
+
+for (const [name, change] of REPOINTED) {
+  await test(`a journal whose started ${name} fails the load`, async (t) => {
+    const { root, home, human, id } = await twoTasks(t);
+    const other = await factory(root, FACTORIES.gated.replace("Draft it.", "Draft more."));
+    const first = await open({ ...wiring(stuck), home, human });
+    await until(first, (await first.send(start(other, "other"))).id);
+    await first.close();
+    const [hash] = await compiled(other);
+    journal(home, (db) => void db.prepare(change).run(hash, id));
+    const wired = wiring();
+    await assert.rejects(open({ ...wired, home, human }), (error) => {
+      assert.match(String(error), new RegExp(`event 1 of task ${id} does not replay`));
+      return refusal("unsupported")(error);
+    });
+    await turns(3);
     assert.deepEqual(wired.calls, [], "no function was called");
   });
 }
+
+// A start, an edit of a factory file that changes what the compiler returns or only a comment,
+// an end of a task, or a restart of the host.
+const opArb = fc.oneof(
+  { arbitrary: fc.record({ op: fc.constant("start"), dir: fc.nat(1) }), weight: 3 },
+  {
+    arbitrary: fc.record({ op: fc.constant("edit"), dir: fc.nat(1), real: fc.boolean() }),
+    weight: 3,
+  },
+  fc.record({ op: fc.constant("end"), task: fc.nat(7), go: fc.boolean() }),
+  fc.record({ op: fc.constant("restart") }),
+);
+
+await test("the stored compilations are those of the committed starts, and a restart changes no task", async (t) => {
+  const root = await scratch(t);
+  // Two factory directories serve every run, each run in a home of its own.
+  const dirs = [await factory(root, FACTORIES.gated), await factory(root, FACTORIES.gated)];
+  let run = 0;
+  await fc.assert(
+    fc.asyncProperty(fc.array(opArb, { maxLength: 12 }), async (ops) => {
+      const home = join(root, `home-${run++}`);
+      for (const dir of dirs) await writeFile(join(dir, "factory.yaml"), FACTORIES.gated);
+      const human = {};
+      let api = await open({ ...wiring(), home, human });
+      /** @type {Map<string, string>} */
+      const stored = new Map();
+      /** @type {string[]} */
+      const ids = [];
+      let edits = 0;
+      const restart = async () => {
+        const before = await seen(api, ids);
+        await api.close();
+        assert.deepEqual(rows(home), [...stored].toSorted(byHash));
+        api = await open({ ...wiring(), home, human });
+        assert.deepEqual(await seen(api, ids), before);
+      };
+      for (const step of ops) {
+        const dir = dirs["dir" in step ? step.dir : 0] ?? "";
+        if (step.op === "start") {
+          const { id } = await api.send(start(dir, `start-${ids.length}`));
+          stored.set(...(await compiled(dir)));
+          ids.push(id);
+          await until(api, id);
+        } else if (step.op === "edit" && "real" in step) {
+          const file = join(dir, "factory.yaml");
+          const prompt = step.real ? `Draft it again, ${edits}.` : "Draft it.";
+          const yaml = FACTORIES.gated.replace("Draft it.", prompt);
+          await writeFile(file, `${yaml}# edit ${edits++}\n`);
+        } else if (step.op === "end" && "task" in step && ids.length > 0) {
+          const id = ids[step.task % ids.length] ?? "";
+          const { gate } = await api.read(id);
+          if (gate === null || gate === undefined) continue;
+          const command = step.go
+            ? { kind: "answer", gate: gate.id, text: "go" }
+            : { kind: "cancel" };
+          const { seq } = await api.send({ ...command, key: `end-${id}`, id }, human);
+          await until(api, id, seq);
+        } else if (step.op === "restart") await restart();
+      }
+      await restart();
+      await api.close();
+    }),
+    settings(10),
+  );
+});

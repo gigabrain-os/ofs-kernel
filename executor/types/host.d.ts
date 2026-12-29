@@ -93,7 +93,7 @@ type Subscriber = {
 
 type PinnedVersions = { turn: string; workspace: string | null; checks: Record<string, string> };
 
-type Pinned = Compiled & { versions: PinnedVersions };
+type Pinned = Compiled & { hash: string; versions: PinnedVersions };
 
 type RunningCall = { effect: string; abort: AbortController };
 
@@ -113,7 +113,7 @@ type Entry = {
   records: EngineRecord[];
   command?: { key: string; content: string };
   /** What a new task is pinned to: the hash and text of its compilation, and its versions. */
-  pinned?: { plan: string; text: string; versions: PinnedVersions };
+  pinned?: Pinned & { text: string };
 };
 
 type CallOptions = { abort: AbortController; limits: Limits; report: Report };

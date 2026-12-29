@@ -66,10 +66,12 @@ export class Journal {
     try {
       if (pinned !== undefined) {
         // A compilation is stored once, under its hash, and never changed.
-        const stored = this.#db.prepare("INSERT OR IGNORE INTO compilations VALUES (?, ?)");
-        stored.run(pinned.plan, pinned.text);
+        const { hash, text, versions } = pinned;
+        const kept = this.#db.prepare("SELECT text FROM compilations WHERE hash = ?").get(hash);
+        if (kept !== undefined && kept.text !== text) throw damaged(`stored as ${hash}`);
+        this.#db.prepare("INSERT OR IGNORE INTO compilations VALUES (?, ?)").run(hash, text);
         const task = this.#db.prepare("INSERT INTO tasks (id, plan, versions) VALUES (?, ?, ?)");
-        task.run(id, pinned.plan, JSON.stringify(pinned.versions));
+        task.run(id, hash, JSON.stringify(versions));
       }
       if (command !== undefined) {
         const row = this.#db.prepare("INSERT INTO commands (key, id, content) VALUES (?, ?, ?)");
@@ -95,11 +97,9 @@ export class Journal {
     const from = "tasks LEFT JOIN compilations ON hash = plan WHERE id = ?";
     const row = this.#db.prepare(`SELECT plan, versions, text FROM ${from}`).get(id);
     if (row === undefined) return null;
-    if (hashOf(String(row.text)) !== row.plan) {
-      const next = "Restore the journal from a copy; a compilation in it is missing or changed.";
-      throw fault("unsupported", `the compilation of task ${id} does not match its hash`, next);
-    }
-    return { ...JSON.parse(String(row.text)), versions: JSON.parse(String(row.versions)) };
+    const { plan: hash, text, versions } = row;
+    if (text === null || hashOf(String(text)) !== hash) throw damaged(`of task ${id}`);
+    return { ...JSON.parse(String(text)), hash, versions: JSON.parse(String(versions)) };
   }
 
   /** @param {string} key @returns {{ id: string, content: string } | null} */
@@ -153,6 +153,12 @@ export class Journal {
 /** @param {string} text @returns {string} The SHA-256 of a compilation's text, in lowercase hex. */
 export function hashOf(text) {
   return createHash("sha256").update(text).digest("hex");
+}
+
+/** @param {string} which @returns {Fault} */
+function damaged(which) {
+  const next = "Restore the journal from a copy; a compilation in it is missing or changed.";
+  return fault("unsupported", `the compilation ${which} does not match its hash`, next);
 }
 
 // Create a home that is new, and refuse one the process may not write, before SQLite opens it:

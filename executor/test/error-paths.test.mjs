@@ -116,6 +116,7 @@ await test("a pinned plan without the worker of a stage stops the host before th
   const hash = createHash("sha256").update(text).digest("hex");
   db.prepare("UPDATE compilations SET hash = ?, text = ?").run(hash, text);
   db.prepare("UPDATE tasks SET plan = ?").run(hash);
+  db.prepare("UPDATE events SET data = json_set(data, '$.plan', ?) WHERE seq = 1").run(hash);
   db.close();
   const wired = wiring();
   const human = {};

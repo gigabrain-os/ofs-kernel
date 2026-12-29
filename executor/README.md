@@ -135,7 +135,9 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 - The journal stores a compilation once, under the SHA-256 of its text; a task stores the hash,
   and `started` carries it as `plan`. A task whose compilation is missing from the journal or
   no longer matches its hash is refused with `unsupported`: at open while it is unfinished, at
-  the operation that needs its state once it has ended. Watching loads no compilation.
+  the operation that needs its state once it has ended. Watching loads no compilation. The same
+  holds when `started` names another compilation than the task's row. A start that compiles to
+  the hash of a stored row with other text is refused with `unsupported`, and the host goes on.
 - A format 2 home whose writer died, a commit cut off midway included, opens at its last commit
   and its pending call is made again. A format 2 journal that another tool switched to
   write-ahead mode is returned to rollback mode.
@@ -168,4 +170,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 319 of 600, ofs 367, host 914, cli 257, total 1,857 of 3,000.
+lines: engine 319 of 600, ofs 367, host 922, cli 257, total 1,865 of 3,000.

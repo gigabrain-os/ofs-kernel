@@ -111,14 +111,14 @@ export class Runtime {
   async #start(sent, content) {
     const compiled = await compile(sent.dir);
     const text = JSON.stringify(compiled);
-    const pinned = { ...compiled, versions: this.#pin(compiled.plan) };
+    const plan = hashOf(text);
+    const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
     // Compiling read files; the home may have changed meanwhile.
     this.#requireOpen();
     const repeated = this.#repeated(sent.key, content);
     if (repeated !== null) return repeated;
     const { dir: factory, request: asked, by, stage, from } = sent;
     const id = randomUUID();
-    const plan = hashOf(text);
     const begun = this.#started(id, { factory, request: asked, by, stage, from, plan });
     if (begun.earlier !== null && !FINAL.includes(begun.earlier.status)) {
       const next = "Continue a task once it has completed, failed or been cancelled.";
@@ -127,8 +127,7 @@ export class Runtime {
     const step = reduce(pinned.plan, null, begun);
     /** @type {Task} */
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
-    const stored = { plan, text, versions: pinned.versions };
-    this.#record(task, step, { command: { key: sent.key, content }, pinned: stored });
+    this.#record(task, step, { command: { key: sent.key, content }, pinned: { ...pinned, text } });
     return snapshot(task);
   }
 
@@ -197,6 +196,8 @@ export class Runtime {
             const begun = input.type === "started" ? this.#started(id, input.data) : input;
             ({ state, records: expected } = reduce(pinned.plan, state, begun));
           }
+          // The one reference to the compilation: started names the one the task row names.
+          if (type === "started" && data.plan !== pinned.hash) throw new Error("other");
           const record = expected.shift();
           const announced = { type: record?.type, data: { ...record?.data, at: data.at } };
           if (JSON.stringify(announced) !== JSON.stringify({ type, data }))
@@ -253,6 +254,8 @@ export class Runtime {
     try {
       return this.#journal.append(entry);
     } catch (cause) {
+      // A start the journal refuses for a damaged compilation wrote nothing; the host goes on.
+      if (cause instanceof Error && "next" in cause) throw cause;
       const effect = entry.records[0]?.data.effect;
       const write = typeof effect === "string" ? `the result of effect ${effect}` : "a command";
       throw this.#stop(`the journal did not take ${write} for task ${task.id}`, cause);
