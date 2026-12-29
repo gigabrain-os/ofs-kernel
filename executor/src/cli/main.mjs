@@ -79,13 +79,8 @@ async function start({ api, flags, args, wired }) {
       next,
     });
   }
-  const command = {
-    kind: "start",
-    key: keyOf(flags, "start"),
-    dir: resolve(dir),
-    request: words.join(" "),
-  };
-  const { id } = await api.send(withSender(command, flags));
+  const command = { kind: "start", key: keyOf(flags, "start"), dir: resolve(dir), by: flags.by };
+  const { id } = await api.send({ ...command, request: words.join(" ") });
   print(flags, await follow(api, id, 0, flags));
 }
 
@@ -113,9 +108,9 @@ async function answer({ api, human, flags, args }) {
   if (args[1] === undefined && before.gate !== undefined) print(flags, before);
   const question = `${before.gate?.prompt ?? "answer"} [${before.gate?.outputs ?? ""}] `;
   const text = args[1] ?? (await ask(plain(question)));
-  const note = flags.note === undefined ? {} : { note: flags.note };
-  const command = { kind: "answer", key: keyOf(flags, "answer"), id, text, ...note };
-  await sendToOne(api, human, gates, withSender(command, flags));
+  const { note, by } = flags;
+  const command = { kind: "answer", key: keyOf(flags, "answer"), id, text, note, by };
+  await sendToOne(api, human, gates, command);
   print(flags, await follow(api, id, before.seq, flags));
 }
 
@@ -147,8 +142,8 @@ async function answeredGates(api, id, seq) {
 
 /** @param {CliContext} context */
 async function cancel({ api, human, flags, args }) {
-  const command = { kind: "cancel", key: keyOf(flags, "cancel"), id: taskOf(args) };
-  print(flags, await api.send(withSender(command, flags), human));
+  const command = { kind: "cancel", key: keyOf(flags, "cancel"), id: taskOf(args), by: flags.by };
+  print(flags, await api.send(command, human));
 }
 
 /** @param {CliContext} context */
@@ -287,11 +282,6 @@ function numberOf(text) {
 /** @param {CliFlags} flags @param {string} kind @returns {string} */
 function keyOf(flags, kind) {
   return flags.key ?? `${kind}-${Date.now()}-${process.pid}`;
-}
-
-/** @param {JsonObject} command @param {CliFlags} flags @returns {JsonObject} */
-function withSender(command, flags) {
-  return flags.by === undefined ? command : { ...command, by: flags.by };
 }
 
 /** @param {string} question @returns {Promise<string>} */
