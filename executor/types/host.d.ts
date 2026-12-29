@@ -24,7 +24,15 @@ type Bound = Required<Pick<HostOptions, "home" | "turn" | "checks" | "human">> &
   limits: Limits;
 };
 
-type StartCommand = { kind: "start"; key: string; dir: string; request: string; by: string | null };
+type StartCommand = {
+  kind: "start";
+  key: string;
+  dir: string;
+  request: string;
+  stage: string | null;
+  from: string | null;
+  by: string | null;
+};
 
 type AnswerCommand = {
   kind: "answer";
@@ -38,7 +46,16 @@ type AnswerCommand = {
 
 type CancelCommand = { kind: "cancel"; key: string; id: string; by: string | null };
 
-type Command = StartCommand | AnswerCommand | CancelCommand;
+type AnnotateCommand = {
+  kind: "annotate";
+  key: string;
+  id: string;
+  type: string;
+  data: JsonObject;
+  by: string | null;
+};
+
+type Command = StartCommand | AnswerCommand | CancelCommand | AnnotateCommand;
 
 type Snapshot = {
   id: string;

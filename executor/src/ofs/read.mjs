@@ -1,9 +1,8 @@
-import { lstat, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { refuse } from "./fault.mjs";
 
-const OTHER_RESOURCES = "stages skills automations runners webhooks scorers benchmarks".split(" ");
 const FENCE = "---";
 
 /** @param {string} dir @returns {Promise<Mapping>} */
@@ -17,30 +16,44 @@ export async function readFactory(dir) {
   return mapping(await textOf(join(dir, "factory.yaml"), "factory.yaml"), "factory.yaml");
 }
 
-/** @param {string} dir @returns {Promise<Record<string, WorkerFile>>} */
-export async function readWorkers(dir) {
-  const present = await readdir(dir).catch(unreadable("."));
-  const other = OTHER_RESOURCES.find((name) => present.includes(name));
-  if (other !== undefined) {
-    throw refuse("unsupported", "this OFS resource is outside the profile", other);
-  }
+// The workers the blueprint names, each from its own directory under workers/. Nothing else in
+// the tree is opened: every other resource of a factory belongs to another program.
+/** @param {string} dir @param {string[]} names @returns {Promise<Record<string, WorkerFile>>} */
+export async function readWorkers(dir, names) {
   /** @type {Record<string, WorkerFile>} */
   const workers = {};
   if ((await kindOf(join(dir, "workers"), "workers")) !== "directory") return workers;
-  const names = await readdir(join(dir, "workers")).catch(unreadable("workers"));
-  for (const name of names.toSorted()) {
+  for (const name of new Set(names)) {
+    if (/^\.{1,2}$|[/\\]/.test(name)) continue;
     const worker = await readWorker(join(dir, "workers", name), `workers/${name}`);
     if (worker !== null) workers[name] = worker;
   }
   return workers;
 }
 
+// The text of a prompt file: a regular file with content, inside the root and behind no link.
+/** @param {string} dir @param {string} file @param {string} label @returns {Promise<string>} */
+export async function readPrompt(dir, file, label) {
+  const steps = relative(dir, resolve(dir, file)).split(sep);
+  let found = !isAbsolute(file) && steps[0] !== "..";
+  let path = dir;
+  for (const [index, step] of steps.entries()) {
+    path = join(path, step);
+    const stat = found ? await lstat(path).catch(() => null) : null;
+    found = (index < steps.length - 1 ? stat?.isDirectory() : stat?.isFile()) === true;
+  }
+  const text = found ? await textOf(path, label) : "";
+  if (text === "") {
+    const message =
+      "a prompt file is a regular file with text, inside the factory and behind no link";
+    throw refuse("invalid", message, label);
+  }
+  return text;
+}
+
 /** @param {string} path @param {string} label @returns {Promise<WorkerFile | null>} */
 async function readWorker(path, label) {
   if ((await kindOf(path, label)) !== "directory") return null;
-  if ((await kindOf(join(path, "skills"), `${label}/skills`)) !== "absent") {
-    throw refuse("unsupported", "worker skills are outside the profile", `${label}/skills`);
-  }
   const file = `${label}/worker.md`;
   if ((await kindOf(join(path, "worker.md"), file)) !== "file") return null;
   const lines = (await textOf(join(path, "worker.md"), file)).replace(/\r\n?/g, "\n").split("\n");

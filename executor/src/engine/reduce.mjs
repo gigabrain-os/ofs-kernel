@@ -29,10 +29,11 @@ export function request(plan, state) {
     if (check === null || state.text === null) throw broken(`no check to run at ${state.stage}`);
     return { ...context, kind: "check", check, text: state.text };
   }
-  const prior = state.last === null ? undefined : state.results[state.last];
+  // A judgment at start has no finished output before it, in a task that continues another too.
+  const prior = state.stage === null || state.last === null ? undefined : state.results[state.last];
   const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
   if (state.phase === "work") return workRequest(plan, state, turn);
-  const session = `${state.id}/${SCOPE}`;
+  const session = `${state.chain}/${SCOPE}`;
   return { ...turn, kind: "judge", worker: plan.worker, session, prompt: conditionAt(plan, state) };
 }
 
@@ -44,7 +45,7 @@ function workRequest(plan, state, base) {
     ...base,
     kind: "work",
     worker: stage.worker,
-    session: sessionOf(plan, state.id, base.stage),
+    session: sessionOf(plan, state.chain, base.stage),
     prompt: stage.prompt,
   };
   if (stage.inputs !== null) turn.inputs = stage.inputs;
@@ -62,10 +63,11 @@ function conditionAt(plan, state) {
   return condition;
 }
 
-/** @param {Plan} plan @param {string} task @param {string} stage @returns {string} */
-function sessionOf(plan, task, stage) {
+// A session is named after the first task of the chain, so a task that continues another goes on in it.
+/** @param {Plan} plan @param {string} chain @param {string} stage @returns {string} */
+function sessionOf(plan, chain, stage) {
   const inline = stageOf(plan, stage).worker === plan.worker;
-  return `${task}/${inline ? SCOPE : stage}`;
+  return `${chain}/${inline ? SCOPE : stage}`;
 }
 
 /** @param {Plan} plan @param {string | null} name @returns {Stage} */
@@ -90,12 +92,25 @@ function begin(plan, prior, input) {
   if (prior !== null) {
     throw fault("conflict", `task ${prior.id} has already started`, "Read the task instead.");
   }
-  if (typeof input.data.request !== "string") throw broken("a task starts with a request as text");
+  const { request: asked, stage: entry = null } = input.data;
+  if (typeof asked !== "string") throw broken("a task starts with a request as text");
+  if (entry !== null && !Object.hasOwn(plan.stages, entry)) {
+    const next = `Enter at one of: ${Object.keys(plan.stages).join(", ")}.`;
+    throw fault("invalid", `the plan has no stage ${entry}`, next, "stage");
+  }
+  const earlier = input.earlier ?? null;
+  // What the earlier task finished is older than any work of this one: visit 0.
+  const kept = Object.entries(earlier?.results ?? {}).filter(([name]) =>
+    Object.hasOwn(plan.stages, name),
+  );
   /** @type {TaskState} */
   const state = {
     id: input.id,
+    chain: earlier?.chain ?? input.id,
+    from: earlier === null ? null : { task: earlier.id, dir: earlier.dir },
+    entry,
     status: "running",
-    request: input.data.request,
+    request: asked,
     dir: null,
     effects: 0,
     visit: 0,
@@ -104,15 +119,15 @@ function begin(plan, prior, input) {
     index: 0,
     effect: null,
     text: null,
-    last: null,
-    results: {},
+    last: earlier?.last ?? null,
+    results: Object.fromEntries(kept.map(([name, result]) => [name, { ...result, visit: 0 }])),
     gate: null,
     output: null,
     error: null,
   };
   const run = { plan, state, records: [{ type: "started", data: input.data }] };
   if (plan.workspace) ask(run, "workspace", 0);
-  else leave(run, 0);
+  else depart(run);
   return run;
 }
 
@@ -120,6 +135,12 @@ function begin(plan, prior, input) {
 function resume(plan, prior, input) {
   if (prior === null) {
     throw fault("missing", "the task has not started", "Send a start command first.");
+  }
+  if (input.type === "annotated") {
+    // A remark records where the task was and changes nothing, in any status.
+    const where = { stage: prior.stage, visit: prior.stage === null ? null : prior.visit };
+    const records = [{ type: input.type, data: { ...input.data, ...where } }];
+    return { plan, state: prior, records };
   }
   if (FINAL.includes(prior.status)) {
     throw fault("conflict", `the task is already ${prior.status}`, "Start a new task.");
@@ -157,6 +178,13 @@ function answer(run, data) {
   visitGates(run, state.index + 1);
 }
 
+// Leave start: for the stage the command named, else along the edges of start.
+/** @param {Run} run */
+function depart(run) {
+  if (run.state.entry === null) leave(run, 0);
+  else enter(run, run.state.entry);
+}
+
 /** @param {Run} run @param {EngineInput & { type: "prepared" | "returned" | "failed" }} input */
 function settle(run, input) {
   const { state, plan } = run;
@@ -184,7 +212,7 @@ function advance(run, call, outcome) {
   if (call.kind === "workspace") {
     if (typeof outcome.dir !== "string") throw broken("a workspace result carries a directory");
     state.dir = outcome.dir;
-    leave(run, 0);
+    depart(run);
   } else if (call.kind === "work") {
     if (typeof outcome.text !== "string") throw broken("a work result carries text");
     state.text = outcome.text;
@@ -277,7 +305,7 @@ function enter(run, stage) {
   state.visit += 1;
   state.stage = stage;
   const { worker } = stageOf(run.plan, stage);
-  const session = sessionOf(run.plan, state.id, stage);
+  const session = sessionOf(run.plan, state.chain, stage);
   run.records.push({ type: "entered", data: { stage, visit: state.visit, worker, session } });
   ask(run, "work", 0);
 }

@@ -223,7 +223,7 @@ try{
   const [said,why]=marks.filter(e=>e.type==='annotated').map(e=>e.data);
   a.deepEqual(said,{type:'message',data:{text:'Shorter'},by:'user:ana',stage:'draft',visit:1});
   a.equal(why.type,'diagnosis');a.deepEqual(why.data,{});a.equal(why.by,null);
-  a.ok(calls.every(x=>!JSON.stringify(x).includes('Shorter')));
+  a.ok(calls.filter(x=>x.task===n.id).every(x=>!JSON.stringify(x).includes('Shorter')));
   console.log('ok: a remark is recorded, changes no state and reaches no function');
   const prompted=join(fixtures,'prompted');
   await cp(join(fixtures,'maintenance'),prompted,{recursive:true});

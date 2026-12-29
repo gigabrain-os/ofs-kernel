@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { chmod, mkdir, readdir, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rmdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { compile } from "../src/ofs/index.mjs";
@@ -96,9 +96,24 @@ const REFUSED = [
     (y) => `${y.slice(0, y.indexOf("blueprint:"))}blueprint: {extends: warp/core@^1}\n`,
   ],
   [
-    "a prompt file",
-    "unsupported",
+    "a prompt file that is absent",
+    "invalid",
     (y) => y.replace("prompt: Show it.", "prompt: {file: stages/show.md}"),
+  ],
+  [
+    "a prompt file outside the factory",
+    "invalid",
+    (y) => y.replace("prompt: Show it.", "prompt: {file: ../outside.md}"),
+  ],
+  [
+    "a prompt file with an extension key",
+    "unsupported",
+    (y) => y.replace("prompt: Show it.", "prompt: {file: factory.yaml, x-as: text}"),
+  ],
+  [
+    "a prompt file with a parameter",
+    "invalid",
+    (y) => y.replace("prompt: Show it.", "prompt: {file: factory.yaml, params: {a: b}}"),
   ],
   [
     "a display name",
@@ -149,6 +164,11 @@ const REFUSED = [
     "a worker name that escapes the tree",
     "invalid",
     (y) => y.replace("worker: maker", "worker: ../lead"),
+  ],
+  [
+    "a stage staffed through a path to a worker",
+    "invalid",
+    (y) => y.replace("worker: maker", "worker: ../workers/maker"),
   ],
   [
     "a root scope staffed by another worker",
@@ -237,7 +257,7 @@ await test("gates keep their declared order", async (t) => {
 
 await test("symbolic links in the tree are unsupported", async (t) => {
   const root = await scratch(t);
-  const linkedWorker = await factory(root, BASE);
+  const linkedWorker = await factory(root, BASE.replace("worker: maker", "worker: twin"));
   await symlink(join(linkedWorker, "workers", "maker"), join(linkedWorker, "workers", "twin"));
   await assert.rejects(compile(linkedWorker), refusal("unsupported"));
   const linkedRoot = join(root, "link");
@@ -246,24 +266,88 @@ await test("symbolic links in the tree are unsupported", async (t) => {
   await assert.rejects(compile(`${linkedRoot}/`), refusal("unsupported"), "with a trailing slash");
 });
 
-await test("other OFS resources are unsupported, whatever they hold", async (t) => {
+await test("other OFS resources are neither refused nor read, whatever they hold", async (t) => {
   const root = await scratch(t);
-  for (const resource of [
-    "stages",
-    "skills",
-    "automations",
-    "runners",
-    "webhooks",
-    "scorers",
-    "benchmarks",
-  ]) {
-    const dir = await factory(root, BASE);
-    await mkdir(join(dir, resource));
-    await assert.rejects(compile(dir), refusal("unsupported"), resource);
-  }
+  const plain = await compile(await factory(root, BASE));
   const dir = await factory(root, BASE);
-  await mkdir(join(dir, "workers", "maker", "skills"));
-  await assert.rejects(compile(dir), refusal("unsupported"));
+  const resources = "stages skills automations runners webhooks scorers benchmarks".split(" ");
+  resources.push("workers/maker/skills");
+  // Each is unreadable, so a compiler that opened one would fail on it.
+  for (const resource of resources) {
+    await mkdir(join(dir, resource));
+    await writeFile(join(dir, resource, "broken.yaml"), "not: [closed");
+    await chmod(join(dir, resource), 0o000);
+  }
+  try {
+    assert.deepEqual(await compile(dir), plain);
+  } finally {
+    for (const resource of resources) await chmod(join(dir, resource), 0o755);
+  }
+});
+
+await test("a worker the blueprint does not name is not read", async (t) => {
+  const root = await scratch(t);
+  const plain = await compile(await factory(root, BASE));
+  const others = {
+    second: "---\nworkerRole: foreman\n---\nAlso leads.\n",
+    broken: "no frontmatter",
+    remote: "---\nrunner: box\nspawnableBy: [lead]\n---\nRuns elsewhere.\n",
+  };
+  const dir = await factory(root, BASE, others);
+  await symlink(join(dir, "workers", "maker"), join(dir, "workers", "twin"));
+  assert.deepEqual(await compile(dir), plain);
+  assert.deepEqual(Object.keys(plain.workers).toSorted(), ["lead", "maker"]);
+});
+
+const FILED = BASE.replace("prompt: Show it.", "prompt: {file: stages/show.md}");
+
+await test("a prompt kept in a file is pinned as inline text would be", async (t) => {
+  const root = await scratch(t);
+  const text = "Show it.\n\n  Keep {{this}} and $THAT as they are. ✓\n";
+  const dir = await factory(root, FILED);
+  await mkdir(join(dir, "stages"));
+  await writeFile(join(dir, "stages", "show.md"), text);
+  const filed = await compile(dir);
+  assert.deepEqual(
+    filed,
+    await compile(await factory(root, BASE.replace("Show it.", JSON.stringify(text)))),
+  );
+  assert.equal(filed.plan.stages.show?.prompt, text);
+  // Another way to the same file inside the root reads it too.
+  const around = await factory(root, FILED.replace("stages/show.md", "./stages/../stages/show.md"));
+  await mkdir(join(around, "stages"));
+  await writeFile(join(around, "stages", "show.md"), text);
+  assert.equal((await compile(around)).plan.stages.show?.prompt, text);
+});
+
+await test("a prompt file is a regular file with text, inside the factory and behind no link", async (t) => {
+  const root = await scratch(t);
+  await writeFile(join(root, "outside.md"), "Outside.");
+  /** @type {Record<string, (dir: string) => Promise<unknown>>} */
+  const wrong = {
+    "an empty file": (dir) => writeFile(join(dir, "stages", "show.md"), ""),
+    "a directory": (dir) => mkdir(join(dir, "stages", "show.md")),
+    "a link to a file inside": (dir) =>
+      symlink(join(dir, "factory.yaml"), join(dir, "stages", "show.md")),
+    "a link to a file outside": (dir) =>
+      symlink(join(root, "outside.md"), join(dir, "stages", "show.md")),
+    "a file under a directory that is not there": (dir) => rmdir(join(dir, "stages")),
+  };
+  for (const [name, arrange] of Object.entries(wrong)) {
+    const dir = await factory(root, FILED);
+    await mkdir(join(dir, "stages"));
+    await arrange(dir);
+    await assert.rejects(compile(dir), refusal("invalid"), name);
+  }
+  const linked = await factory(root, FILED);
+  await mkdir(join(linked, "prompts"));
+  await writeFile(join(linked, "prompts", "show.md"), "Show it.");
+  await symlink(join(linked, "prompts"), join(linked, "stages"));
+  await assert.rejects(compile(linked), refusal("invalid"), "a file under a linked directory");
+  const full = await factory(root, BASE);
+  const yaml = BASE.replace("prompt: Show it.", `prompt: {file: ${join(full, "factory.yaml")}}`);
+  await writeFile(join(full, "factory.yaml"), yaml);
+  await assert.rejects(compile(full), refusal("invalid"), "a path named in full");
 });
 
 await test("a directory without factory.yaml is invalid, and unrelated files are ignored", async (t) => {

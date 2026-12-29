@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { refuse } from "./fault.mjs";
 import { supportedFactory, supportedWorker } from "./profile.mjs";
-import { readFactory, readWorkers } from "./read.mjs";
+import { readFactory, readPrompt, readWorkers } from "./read.mjs";
 import { validator } from "./schema.mjs";
 
 const VERSION = "0.2.0";
@@ -24,7 +24,10 @@ export async function compile(given) {
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
   const foremen = [];
-  for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir))) {
+  const { blueprint } = factory;
+  const leaves = Object.entries(blueprint.stages);
+  const named = [blueprint.worker, ...leaves.map(([, stage]) => stage.worker)];
+  for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir, named))) {
     const label = `workers/${name}/worker.md`;
     validate("worker", frontmatter, label);
     supportedWorker(frontmatter, label);
@@ -33,24 +36,30 @@ export async function compile(given) {
     workers[name] = { system: body, model: own ?? factory.workerDefaults.model };
     if (frontmatter.workerRole === "foreman") foremen.push(name);
   }
-  const { blueprint } = factory;
   if (foremen.length !== 1) {
-    const found = `${foremen.length} of the local workers declare workerRole: foreman`;
+    const found = `${foremen.length} of the workers the blueprint names declare workerRole: foreman`;
     throw refuse("invalid", `a factory has exactly one foreman; ${found}`, "workers");
   }
   if (blueprint.worker !== foremen[0]) {
     throw refuse("invalid", "the root scope is staffed by the foreman", `${BLUEPRINT}.worker`);
   }
-  const { stages } = blueprint;
-  for (const [name, stage] of Object.entries(stages)) {
+  const targets = Object.keys(blueprint.stages);
+  /** @type {Record<string, Stage>} */
+  const stages = {};
+  for (const [name, stage] of leaves) {
     const path = `${BLUEPRINT}.stages.${name}`;
     if (!Object.hasOwn(workers, stage.worker)) {
       throw refuse("invalid", `worker ${stage.worker} has no workers/ directory`, `${path}.worker`);
     }
-    requireTargets(stage.to, [...Object.keys(stages), END], path);
+    requireTargets(stage.to, [...targets, END], path);
+    // A prompt kept in a file is read once, here, and held as inline text would be.
+    const { prompt } = stage;
+    const text =
+      typeof prompt === "string" ? prompt : await readPrompt(dir, prompt.file, `${path}.prompt`);
+    stages[name] = { ...stage, prompt: text };
   }
   const { start } = blueprint;
-  requireTargets(start, Object.keys(stages), `${BLUEPRINT}.start`);
+  requireTargets(start, targets, `${BLUEPRINT}.start`);
   if (!reachesEnd(start, stages)) {
     throw refuse("invalid", "end is reachable from start", `${BLUEPRINT}.start.to`);
   }

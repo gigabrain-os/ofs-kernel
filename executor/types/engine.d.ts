@@ -28,6 +28,12 @@ type OpenGate = { id: string; name: string; prompt: string; outputs: string };
 
 type TaskState = {
   id: string;
+  /** The first task of the chain this one continues, itself when it continues none. */
+  chain: string;
+  /** The task this one continues and the directory recorded for it. */
+  from: { task: string; dir: string | null } | null;
+  /** The stage the start command named to enter at. */
+  entry: string | null;
   status: Status;
   request: string;
   dir: string | null;
@@ -53,8 +59,17 @@ type TaskState = {
 
 type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean; ok?: boolean; reason?: string };
 
+type Started = {
+  type: "started";
+  id: string;
+  data: { factory: string; request: string; by: string | null; stage?: string | null; from?: string | null };
+  /** The state the task named by from ended in. */
+  earlier?: TaskState | null;
+};
+
 type EngineInput =
-  | { type: "started"; id: string; data: { factory: string; request: string; by: string | null } }
+  | Started
+  | { type: "annotated"; data: { type: string; data: JsonObject; by: string | null } }
   | { type: "prepared" | "returned"; data: CallOutcome }
   | { type: "failed"; data: { effect: string; error: FaultData } }
   | { type: "gate.answered"; data: { gate: string; text: unknown; note: string | null; by: string | null } }

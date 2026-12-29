@@ -27,7 +27,7 @@ export function supportedFactory(factory) {
   const path = `${FACTORY}.blueprint`;
   only(blueprint, ["worker", "start", "stages"], path);
   only(blueprint.start, ["to"], `${path}.start`);
-  /** @type {Record<string, Stage>} */
+  /** @type {Record<string, StageFile>} */
   const stages = {};
   for (const [name, stage] of Object.entries(blueprint.stages)) {
     supportedName(name, `${path}.stages.${name}`);
@@ -45,13 +45,12 @@ export function supportedWorker(frontmatter, label) {
   only(frontmatter, WORKER_FIELDS, label);
 }
 
-/** @param {DeclaredStage} stage @param {string} path @returns {Stage} */
+/** @param {DeclaredStage} stage @param {string} path @returns {StageFile} */
 function supportedStage(stage, path) {
   only(stage, STAGE_FIELDS, path);
   const { prompt, worker, inputs = null, outputs = null } = stage;
-  if (typeof prompt !== "string") {
-    throw refuse("unsupported", "a leaf prompt is inline text", `${path}.prompt`);
-  }
+  // Past the schema and the fields above, a stage is a leaf: its prompt is text or names a file.
+  if (typeof prompt !== "string") only(prompt, ["file"], `${path}.prompt`);
   const to = supportedEdges(stage.to, `${path}.to`);
   const gates = Object.entries(stage.gates ?? {}).map(([name, gate]) => {
     supportedName(name, `${path}.gates.${name}`);

@@ -44,7 +44,7 @@ export class Runtime {
     const sent = normalize(command);
     if (sent.kind !== "start" && authority !== this.#bound.human) {
       const next =
-        "Send answers and cancellations from the terminal that holds the human capability.";
+        "Send answers, cancellations and remarks from the terminal that holds the human capability.";
       throw fault("forbidden", `${sent.kind} needs the human capability of this open host`, next);
     }
     const content = JSON.stringify(sent);
@@ -57,7 +57,9 @@ export class Runtime {
     const input =
       sent.kind === "answer"
         ? { type: "gate.answered", data: { gate: sent.gate, text: sent.text, note: sent.note, by } }
-        : { type: "cancelled", data: { by } };
+        : sent.kind === "cancel"
+          ? { type: "cancelled", data: { by } }
+          : { type: "annotated", data: { type: sent.type, data: sent.data, by } };
     const step = reduce(task.pinned.plan, task.state, input);
     this.#record(task, step, { command: { key: sent.key, content } });
     return snapshot(task);
@@ -113,9 +115,14 @@ export class Runtime {
     this.#requireOpen();
     const repeated = this.#repeated(sent.key, content);
     if (repeated !== null) return repeated;
+    const { dir: factory, request: asked, by, stage, from } = sent;
     const id = randomUUID();
-    const data = { factory: sent.dir, request: sent.request, by: sent.by };
-    const step = reduce(pinned.plan, null, { type: "started", id, data });
+    const begun = this.#started(id, { factory, request: asked, by, stage, from });
+    if (begun.earlier !== null && !FINAL.includes(begun.earlier.status)) {
+      const next = "Continue a task once it has completed, failed or been cancelled.";
+      throw fault("conflict", `task ${from} has not ended`, next, "from");
+    }
+    const step = reduce(pinned.plan, null, begun);
     /** @type {Task} */
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
     this.#record(task, step, { command: { key: sent.key, content }, pinned });
@@ -147,6 +154,14 @@ export class Runtime {
     return { turn: turn.version, workspace: space, checks: pinnedChecks };
   }
 
+  // The start of a task as the engine takes it: one that continues another begins from the state
+  // that task ended in, which the journal holds and nothing changes.
+  /** @param {string} id @param {Started["data"]} data @returns {Started & { earlier: TaskState | null }} */
+  #started(id, data) {
+    const earlier = typeof data.from === "string" ? this.#find(data.from).state : null;
+    return { type: "started", id, data, earlier };
+  }
+
   /** @param {string} id @returns {Task} */
   #find(id) {
     return this.#unfinished.get(id) ?? this.#load(id);
@@ -176,7 +191,8 @@ export class Runtime {
         try {
           if (expected.length === 0) {
             const input = /** @type {EngineInput} */ ({ type, id, data });
-            ({ state, records: expected } = reduce(pinned.plan, state, input));
+            const begun = input.type === "started" ? this.#started(id, input.data) : input;
+            ({ state, records: expected } = reduce(pinned.plan, state, begun));
           }
           const record = expected.shift();
           const announced = { type: record?.type, data: { ...record?.data, at: data.at } };
@@ -214,7 +230,10 @@ export class Runtime {
   /** @param {Task} task @param {Step} step @param {Pick<Entry, "command" | "pinned">} [extra] */
   #record(task, step, extra) {
     const at = new Date().toISOString();
-    const records = step.records.map(({ type, data }) => ({ type, data: { ...data, at } }));
+    // A remark is recorded as it was sent, with where the task was and nothing more.
+    const records = step.records.map(({ type, data }) => {
+      return { type, data: type === "annotated" ? data : { ...data, at } };
+    });
     const events = this.#append(task, { id: task.id, seq: task.seq, records, ...extra });
     task.state = step.state;
     task.seq += events.length;
@@ -301,7 +320,8 @@ export class Runtime {
     const { effect, stage, visit } = pending;
     const common = { effect, task: task.id, request: state.request };
     if (pending.kind === "workspace") {
-      return dispatchTo(workspace, "workspace", { ...common, repositories: pinned.repositories });
+      const input = { ...common, repositories: pinned.repositories, from: state.from };
+      return dispatchTo(workspace, "workspace", input);
     }
     const shared = { ...common, stage, visit, dir: state.dir, results: state.results };
     if (pending.kind === "check") {

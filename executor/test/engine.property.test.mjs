@@ -81,6 +81,7 @@ const planArb = fc
 const move = fc.oneof(
   { weight: 12, arbitrary: fc.constant("settle") },
   { weight: 1, arbitrary: fc.constantFrom("stale", "repeat", "restart", "badword", "stalegate") },
+  { weight: 2, arbitrary: fc.constant("remark") },
 );
 const choiceArb = fc.record({
   move,
@@ -134,6 +135,13 @@ function settling(plan, step, choice, judge) {
 /** @param {Step} step @param {Choice} choice @param {EngineInput | null} last @returns {EngineInput} */
 function disturbing(step, choice, last) {
   const { state } = step;
+  if (choice.move === "remark") {
+    const data = choice.yes ? { text: choice.text, on: [choice.pick] } : {};
+    return {
+      type: "annotated",
+      data: { type: choice.text, data, by: choice.ok ? "user:ana" : null },
+    };
+  }
   if (choice.move === "restart") return started(state);
   if (choice.move === "repeat") return last ?? started(state);
   if (choice.move === "stale") {
@@ -152,6 +160,8 @@ function disturbing(step, choice, last) {
 /** @param {Step} step @param {EngineInput} input @returns {string | null} */
 function refusalOf(step, input) {
   const { state, request } = step;
+  // A remark is taken in every status, also after the task has ended.
+  if (input.type === "annotated") return null;
   if (FINAL.includes(state.status) || input.type === "started") return "conflict";
   if (input.type === "cancelled") return null;
   if (input.type === "gate.answered") {
@@ -210,6 +220,12 @@ class Walk {
   take(input, pending, step) {
     const { records } = step;
     assert.equal(records[0]?.type, input.type, "the first record is the input itself");
+    if (input.type === "annotated") {
+      // The one event that may follow the end: the remark with where the task was, nothing else.
+      const where = { stage: this.stage, visit: this.stage === null ? null : this.visit };
+      assert.deepEqual(records, [{ type: "annotated", data: { ...input.data, ...where } }]);
+      return;
+    }
     const issued = records.filter((record) => record.type === "requested");
     assert.ok(issued.length <= 1, "one input issues at most one request");
     for (const [index, record] of records.entries()) {
@@ -427,7 +443,7 @@ function foldRecords(plan, records) {
   return step;
 }
 
-/** @param {Plan} plan @param {Script} script @returns {Step} */
+/** @param {Plan} plan @param {Script} script @returns {{ step: Step, records: EngineRecord[] }} */
 function run(plan, script) {
   const walk = new Walk(plan);
   const first = started(null);
@@ -455,6 +471,13 @@ function run(plan, script) {
     }
     const next = reduce(plan, step.state, input);
     assert.deepEqual(step.state, before, "the reducer does not write into the state it is given");
+    if (input.type === "annotated") {
+      assert.deepEqual(
+        [next.state, next.request],
+        [before, step.request],
+        "a remark changes nothing",
+      );
+    }
     assert.deepEqual(reduce(plan, before, persisted(input)), next, "the reducer is deterministic");
     walk.take(input, step.request, next);
     invariants(next, walk);
@@ -468,7 +491,7 @@ function run(plan, script) {
   assert.deepEqual([replayed.state, replayed.request], [state, request], "inputs replay");
   const reread = foldRecords(plan, records);
   assert.deepEqual([reread.state, reread.request], [state, request], "records replay");
-  return step;
+  return { step, records };
 }
 
 await test("the reducer keeps its properties over generated plans and input sequences", async () => {
@@ -476,7 +499,7 @@ await test("the reducer keeps its properties over generated plans and input sequ
   const ends = {};
   await fc.assert(
     fc.property(planArb, scriptArb, (plan, script) => {
-      const { state } = run(plan, script);
+      const { state } = run(plan, script).step;
       const end = state.status === "failed" ? `failed:${state.error?.code}` : state.status;
       ends[end] = (ends[end] ?? 0) + 1;
     }),
@@ -485,4 +508,70 @@ await test("the reducer keeps its properties over generated plans and input sequ
   // The generator reaches every way a task can end; a run may also stop while it is open.
   const every = ["cancelled", "completed", "failed:check", "failed:limit", "failed:timeout"];
   for (const end of [...every, "failed:worker"]) assert.ok(ends[end], JSON.stringify(ends));
+});
+
+await test("a journal replayed without its annotated events ends in the same task state", async () => {
+  let remarks = 0;
+  let afterEnd = 0;
+  await fc.assert(
+    fc.property(planArb, scriptArb, (plan, script) => {
+      const { step, records } = run(plan, script);
+      const bare = records.filter((record) => record.type !== "annotated");
+      remarks += records.length - bare.length;
+      const end = records.findIndex((record) => FINAL.includes(record.type));
+      if (end >= 0 && end < records.length - 1) afterEnd += 1;
+      const reread = foldRecords(plan, bare);
+      assert.deepEqual([reread.state, reread.request], [step.state, step.request]);
+    }),
+    settings(200),
+  );
+  assert.ok(remarks > 0 && afterEnd > 0, "remarks were drawn, some after the end of a task");
+});
+
+await test("a task that continues another begins from its latest results, at visit 0, in its sessions", async () => {
+  await fc.assert(
+    fc.property(planArb, scriptArb, planArb, fc.nat(NAMES.length), (plan, script, next, pick) => {
+      const earlier = run(plan, script).step.state;
+      const before = persisted(earlier);
+      // Enter at a drawn stage of the new plan, or along start.to when the draw names none.
+      const stage = Object.hasOwn(next.stages, NAMES[pick] ?? "") ? (NAMES[pick] ?? null) : null;
+      const data = { factory: "/f", request: "again", by: null, stage, from: ID };
+      const { state, request, records } = reduce(next, null, {
+        type: "started",
+        id: "u",
+        data,
+        earlier,
+      });
+      assert.deepEqual(earlier, before, "the named task is not written into");
+      assert.deepEqual(records[0], { type: "started", data });
+      const kept = Object.entries(before.results).filter(([name]) =>
+        Object.hasOwn(next.stages, name),
+      );
+      assert.deepEqual(
+        state.results,
+        Object.fromEntries(kept.map(([name, result]) => [name, { ...result, visit: 0 }])),
+        "the latest results of the stages the new plan has, older than any work of the new task",
+      );
+      assert.deepEqual([state.chain, state.from], [ID, { task: ID, dir: before.dir }]);
+      assert.ok(
+        request !== null && request.effect === "u.1",
+        "the new task counts its own effects",
+      );
+      if (request.kind === "workspace")
+        assert.ok(next.workspace, "the workspace is asked for again");
+      else
+        assert.ok(!next.workspace && "session" in request && request.session.startsWith(`${ID}/`));
+      if (request.kind === "judge")
+        assert.deepEqual([stage, request.previous, state.visit], [null, null, 0]);
+      if (request.kind !== "work") return;
+      const last = before.last === null ? undefined : state.results[before.last];
+      assert.deepEqual(
+        [request.visit, request.previous, request.answers],
+        [1, last?.text ?? null, last?.answers ?? {}],
+        "the first visit sees the last finished visit of the named task",
+      );
+      if (stage !== null) assert.equal(request.stage, stage);
+    }),
+    settings(200),
+  );
 });

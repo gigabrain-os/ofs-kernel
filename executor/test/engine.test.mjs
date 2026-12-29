@@ -142,3 +142,97 @@ await test("conditions on start are judged with no previous result; workspace co
     ["failed", "worker", "/w"],
   );
 });
+
+const SPIN = /** @type {Stage} */ (LOOP.stages.spin);
+const TO_END = { stage: "end", when: null };
+
+await test("a task enters at the stage its start names, after the workspace and past start.to", () => {
+  /** @type {Plan} */
+  const plan = {
+    ...LOOP,
+    workspace: true,
+    start: [{ stage: "spin", when: "The request is clear." }],
+    stages: { ...LOOP.stages, aside: { ...SPIN, worker: "hand", gates: [], to: [TO_END] } },
+  };
+  const data = { factory: "/f", request: "r", by: null, stage: "aside", from: null };
+  const started = reduce(plan, null, { type: "started", id: "t", data });
+  assert.deepEqual(started.records[0], { type: "started", data });
+  assert.equal(started.request?.kind, "workspace");
+  const prepared = reduce(plan, started.state, {
+    type: "prepared",
+    data: { effect: "t.1", dir: "/w" },
+  });
+  assert.deepEqual(
+    prepared.records.map((record) => record.type),
+    ["prepared", "entered", "requested"],
+    "no edge of start is judged or followed",
+  );
+  assert.deepEqual(prepared.records[1]?.data, {
+    stage: "aside",
+    visit: 1,
+    worker: "hand",
+    session: "t/aside",
+  });
+  const done = reduce(plan, prepared.state, {
+    type: "returned",
+    data: { effect: "t.2", text: "x" },
+  });
+  assert.deepEqual([done.state.status, done.state.output, done.state.visit], ["completed", "x", 1]);
+  for (const stage of ["nowhere", "end", "start", "toString"]) {
+    const input = /** @type {EngineInput} */ ({
+      type: "started",
+      id: "t",
+      data: { ...data, stage },
+    });
+    assert.throws(() => reduce(plan, null, input), { code: "invalid", path: "stage" }, stage);
+  }
+});
+
+await test("a task that continues another keeps its results at visit 0 and its sessions", () => {
+  const first = drive(LOOP, (call) => reply(call, call.kind === "judge"));
+  assert.equal(first.state.status, "waiting");
+  const earlier = { ...first.state, dir: "/w", results: { ...first.state.results } };
+  earlier.results.gone = { visit: 3, text: "dropped", answers: {} };
+  /** @type {Plan} */
+  const plan = { ...LOOP, start: [{ stage: "spin", when: "The request is clear." }] };
+  const data = { factory: "/f", request: "again", by: null, stage: null, from: "t" };
+  const second = reduce(plan, null, { type: "started", id: "u", data, earlier });
+  assert.deepEqual(second.state.results, { spin: { visit: 0, text: "x", answers: {} } });
+  assert.deepEqual(
+    [second.state.chain, second.state.from, second.state.visit, second.state.effect],
+    ["t", { task: "t", dir: "/w" }, 0, "u.1"],
+  );
+  assert.equal(earlier.results.spin?.visit, 1, "the named task is not written into");
+  // A condition on start is still judged with no previous result, in the session of the chain.
+  const judge = /** @type {TurnRequest} */ (second.request);
+  assert.deepEqual(
+    [judge.kind, judge.session, judge.previous, judge.answers],
+    ["judge", "t/foreman", null, {}],
+  );
+  const entered = reduce(plan, second.state, {
+    type: "returned",
+    data: { effect: "u.1", yes: true },
+  });
+  const work = /** @type {TurnRequest} */ (entered.request);
+  assert.deepEqual(
+    [work.kind, work.visit, work.session, work.previous],
+    ["work", 1, "t/foreman", "x"],
+    "the first visit sees the last finished result of the named task",
+  );
+  // A third task of the chain is named after the first, not after the one it continues.
+  const third = reduce(plan, null, { type: "started", id: "v", data, earlier: entered.state });
+  assert.deepEqual([third.state.chain, third.state.from?.task], ["t", "u"]);
+});
+
+await test("a remark is recorded with where the task was and leaves the state as it is", () => {
+  const { state } = drive(LOOP, (call) => reply(call, call.kind === "judge"));
+  const data = { type: "message", data: { text: "Shorter" }, by: "user:ana" };
+  const noted = reduce(LOOP, state, { type: "annotated", data });
+  assert.deepEqual(noted.records, [
+    { type: "annotated", data: { ...data, stage: "spin", visit: 1 } },
+  ]);
+  assert.deepEqual([noted.state, noted.request], [state, null]);
+  const ended = reduce(LOOP, state, { type: "cancelled", data: { by: null } }).state;
+  assert.deepEqual(reduce(LOOP, ended, { type: "annotated", data }).state, ended);
+  assert.throws(() => reduce(LOOP, null, { type: "annotated", data }), { code: "missing" });
+});

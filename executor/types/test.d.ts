@@ -30,6 +30,8 @@ type Script = { judge: string; cancelAt: number | null; failAt: number | null; c
 type StageSpec = {
   worker: string;
   prompt: string;
+  /** Whether the prompt is kept in a file under stages/. */
+  filed: boolean;
   inputs: string | undefined;
   outputs: string | undefined;
   check: string | undefined;
@@ -44,6 +46,8 @@ type FactorySpec = {
   description: string | undefined;
   repositories: Repository[];
   model: string;
+  /** A resource of the tree that belongs to another program, or none. */
+  resource: string | null;
   workers: Record<string, WorkerSpec>;
   start: EdgesFile;
   stages: Record<string, StageSpec>;
@@ -53,6 +57,8 @@ type FactorySpec = {
 type FactoryFiles = {
   factory: Mapping;
   workers: Record<string, { frontmatter: Mapping; body: string }>;
+  /** Prompt files by their path in the factory. */
+  prompts: Record<string, string>;
   extra: string;
   directory: string | null;
 };

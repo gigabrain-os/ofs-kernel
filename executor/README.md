@@ -18,7 +18,7 @@ API 1 and local blueprint profile 1 of the build packet. Requires Node 24.
 ```js
 import { open } from "ofs-executor";
 
-const human = {}; // the capability: answer and cancel need this exact object
+const human = {}; // the capability: answer, cancel and annotate need this exact object
 const api = await open({ home, turn, checks: { parses }, workspace, limits: { stall: 600_000 }, human });
 const { id } = await api.send({ kind: "start", key: "order-17", dir: "/factories/repair", request: "…" });
 for await (const event of api.watch(id)) if (event.type === "gate.opened") break;
@@ -33,6 +33,13 @@ holds the task: its snapshot carries `error.code === "unbound"`, reading, answer
 cancelling still work, and it continues when a host opens with the pinned version. A function
 called again with an effect ID it has seen returns its stored result or rejects with code
 `uncertain`.
+
+`start` takes two optional fields. `stage` enters the task at that stage on visit 1, past
+`start.to`. `from` names an ended task of the home: the new task has its own ID, pins the
+factory as it is now, begins from the latest results of the named task (each with visit 0) and
+goes on in its sessions, and `workspace` is told which task and directory it continues.
+`annotate` (`key id type data? by?`) records a remark as one `annotated` event and changes
+nothing else; a consumer reads it from `watch`. The terminal client sends neither yet.
 
 ## Use from a terminal
 
@@ -90,11 +97,11 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 
 | Area | Accepted | Refused |
 |---|---|---|
-| Files | `factory.yaml`, `workers/<name>/worker.md`; one YAML mapping each; CRLF normalised; raw worker body | duplicate keys, several documents, missing fences, an alias without its anchor, a path the process may not read → `invalid`; symbolic links, `stages/`, `skills/`, `automations/`, `runners/`, `webhooks/`, `scorers/`, `benchmarks/` → `unsupported` |
+| Files | `factory.yaml`, the `workers/<name>/worker.md` of each worker the blueprint names and the prompt files it names; one YAML mapping each; CRLF normalised; raw worker body. Everything else in the tree (`skills/`, `automations/`, `runners/`, `webhooks/`, `scorers/`, `benchmarks/`, workers the blueprint does not name) is neither read nor refused | duplicate keys, several documents, missing fences, an alias without its anchor, a path the process may not read → `invalid`; a symbolic link at the root, `factory.yaml`, `workers/` or a named worker → `unsupported` |
 | Version | `schemaVersion: "0.2.0"`, checked first | any other string → `unsupported` |
 | Factory | `name`, `description`, `repositories` of `{owner, name}`, `workerDefaults.model`, `blueprint` | `codeForge`, `deferred`, `hooks` (also empty), secrets, MCP servers, network policy, harness, runner, integrations, a missing blueprint, any `x-` key → `unsupported`; unknown plain keys → `invalid` |
-| Workers | `description`, `workerRole`, `model` (null or absent inherits); exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, `runner`, `harness`, hooks and the rest → `unsupported`; zero or two foremen → `invalid` |
-| Blueprint | One flat scope; leaf stages with `worker`, inline `prompt`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, prompt files, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers → `invalid` |
+| Workers | `description`, `workerRole`, `model` (null or absent inherits); exactly one foreman among the workers the blueprint names, which staffs the root | `extends`, `params`, `spawnableBy`, `runner`, `harness`, hooks and the rest → `unsupported`; zero or two foremen → `invalid` |
+| Blueprint | One flat scope; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, an `x-` key beside `file`, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers, a prompt file that is missing, empty, a directory, a link, under a link, named by an absolute path or outside the root → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
 | Extension | `x-ref: {check: NAME}` on a leaf, bound in `checks` before start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
 
@@ -138,6 +145,16 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 - `ofs answer --key K` without `--gate` repeats the earlier answer that carries K, whichever gate
   it was given to. The terminal client prints line breaks and tabs as they are and every
   other control character as `\xNN`.
+- An `annotated` event carries `type`, `data`, `by`, `stage` and `visit` and no `at`. `stage`
+  and `visit` are those of the snapshot, so they stay set after the task has ended, and both
+  are null before the first stage is entered. `data` is held as JSON writes it and its size is
+  that of this JSON.
+- A task that continues another takes `previous` and `answers` from the stage the named task
+  finished last. When the plan of the new task has no such stage they are null and `{}`. A
+  condition on `start` is judged with `previous` null in a continued task too.
+- A key other than `file` in a prompt object is `invalid` when the schema refuses it and
+  `unsupported` when it starts with `x-`. A prompt file holds at least one byte; its text is
+  pinned as it is, a final line break included.
 - When no condition of a stage holds the task fails with `worker`; visit 33 fails with `limit`.
 - A judgment at `start` reports stage `start` and visit 0. So does the workspace call.
 - `bytes` on a `returned` event is the UTF-8 size of the JSON input handed to `turn`.
@@ -150,4 +167,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 293 of 600, ofs 351, host 843, cli 257, total 1,744 of 3,000.
+lines: engine 320 of 600, ofs 371, host 895, cli 257, total 1,843 of 3,000.

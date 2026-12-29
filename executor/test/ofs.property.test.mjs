@@ -1,8 +1,10 @@
 // Properties of the compiler over generated factories (PROFILE.md): a factory inside the profile
-// compiles to the plan its files declare, and one change that leaves the profile is refused by
+// compiles to the plan its files declare, whether a prompt is inline or kept in a file and
+// whatever other resources lie beside it, and one change that leaves the profile is refused by
 // the host as invalid, unsupported or unbound before any function is called.
 import { strict as assert } from "node:assert";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as fc from "fast-check";
@@ -14,6 +16,7 @@ import { refusal, scratch, turns, wiring } from "./support.mjs";
 
 const NAMES = ["alpha", "beta", "gamma", "delta"];
 const GATES = ["first", "second", "third"];
+const RESOURCES = ["skills", "automations", "runners", "webhooks", "scorers", "benchmarks"];
 const condition = fc.constantFrom("It holds.", "It is ready.", "More is needed.");
 const maybe = /** @param {string[]} texts */ (...texts) =>
   fc.option(fc.constantFrom(...texts), { nil: undefined });
@@ -35,6 +38,7 @@ function stageArb(targets, conditional) {
   return fc.record({
     worker: fc.constantFrom("lead", "hand", "aide"),
     prompt: fc.constantFrom("Do it.", "Look at it:\n  closely."),
+    filed: fc.boolean(),
     inputs: maybe("Some text.", "A list."),
     outputs: maybe("Some text.", "A list."),
     check: maybe("sound"),
@@ -87,6 +91,7 @@ const specArb = fc
         { owner: "acme", name: "site" },
       ]),
       model: fc.constantFrom("local", "small"),
+      resource: fc.constantFrom(null, null, ...RESOURCES),
       workers: fc.record({ lead: workerArb, hand: workerArb, aide: workerArb }),
       start,
       stages: fc.record(Object.fromEntries(names.map((name) => [name, stage]))),
@@ -106,11 +111,16 @@ function filesOf(drawn) {
   const spec = structuredClone(drawn);
   /** @type {Record<string, unknown>} */
   const stages = {};
+  /** @type {Record<string, string>} */
+  const prompts = {};
   for (const [name, stage] of Object.entries(spec.stages)) {
-    const { check, gates, ...rest } = stage;
+    const { check, gates, filed, prompt, ...rest } = stage;
     const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
+    const file = `stages/${name}.md`;
+    if (filed) prompts[file] = prompt;
     stages[name] = defined({
       ...rest,
+      prompt: filed ? { file } : prompt,
       "x-ref": check === undefined ? undefined : { check },
       gates: named.length === 0 ? undefined : Object.fromEntries(named),
     });
@@ -129,7 +139,7 @@ function filesOf(drawn) {
     const role = name === "lead" ? { workerRole: "foreman" } : {};
     workers[name] = { frontmatter: { ...defined(frontmatter), ...role }, body };
   }
-  return { factory, workers, extra: "", directory: null };
+  return { factory, workers, prompts, extra: "", directory: spec.resource };
 }
 
 /** @param {string} root @param {FactoryFiles} files @returns {Promise<string>} */
@@ -141,7 +151,16 @@ async function write(root, files) {
     const head = Object.keys(frontmatter).length === 0 ? "" : stringify(frontmatter);
     await writeFile(join(dir, "workers", name, "worker.md"), `---\n${head}---\n${body}`);
   }
-  if (files.directory !== null) await mkdir(join(dir, files.directory));
+  for (const [file, text] of Object.entries(files.prompts)) {
+    await mkdir(join(dir, file, ".."), { recursive: true });
+    await writeFile(join(dir, file), text);
+  }
+  // What another program keeps in the tree is nothing this compiler could read.
+  if (files.directory !== null) {
+    await mkdir(join(dir, files.directory, "nightly"), { recursive: true });
+    await writeFile(join(dir, files.directory, "nightly", "automation.md"), "not even frontmatter");
+    await writeFile(join(dir, files.directory, "box.yaml"), "runner: [");
+  }
   return dir;
 }
 
@@ -170,7 +189,10 @@ function compiledOf(spec) {
   }
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
-  for (const [name, { body, model }] of Object.entries(spec.workers)) {
+  // Only the workers the blueprint names are read and pinned.
+  for (const name of ["lead", ...Object.values(spec.stages).map((stage) => stage.worker)]) {
+    const { body, model } = spec.workers[name] ?? {};
+    assert.ok(body !== undefined);
     workers[name] = { system: body, model: model ?? spec.model };
   }
   const workspace = spec.repositories.length > 0;
@@ -229,6 +251,24 @@ function frontmatterOf(files, name) {
   return worker.frontmatter;
 }
 
+// Change the frontmatter of a worker that staffs a stage and is not the foreman: the compiler
+// reads the workers the blueprint names and no other.
+/** @param {FactoryFiles} files @param {number} pick @param {(frontmatter: Mapping) => void} change @returns {boolean} */
+function changeHand(files, pick, change) {
+  const staffed = Object.values(blueprintOf(files).stages).map((stage) => String(stage.worker));
+  const hands = staffed.filter((name) => name !== "lead");
+  const name = hands[pick % hands.length];
+  if (name === undefined) return false;
+  change(frontmatterOf(files, name));
+  return true;
+}
+
+/** @param {FactoryFiles} files @param {number} pick @param {string} file @returns {boolean} */
+function movePrompt(files, pick, file) {
+  stageAt(files, pick).prompt = { file };
+  return true;
+}
+
 // One change each, with the refusal the packet names for it. A change returns false where the
 // drawn factory gives it nothing to change.
 /** @type {[string, FaultCode, (files: FactoryFiles, pick: number) => boolean | void][]} */
@@ -260,7 +300,6 @@ const CHANGES = [
   ],
   ["an extra execution setting", "unsupported", (f) => void (f.factory.networkPolicy = {})],
   ["a duplicate key", "invalid", (f) => void (f.extra = "name: again\n")],
-  ["another OFS resource", "unsupported", (f) => void (f.directory = "automations")],
   ["a root staffed by another worker", "invalid", (f) => void (blueprintOf(f).worker = "hand")],
   ["an unknown blueprint field", "invalid", (f) => void (blueprintOf(f).strange = true)],
   ["a start edge to end", "invalid", (f) => retarget(blueprintOf(f).start, "end")],
@@ -310,17 +349,34 @@ const CHANGES = [
       stage.gates = { ...stage.gates, extra: { prompt: "Go on?", outputs: "go", strange: true } };
     },
   ],
-  ["two foremen", "invalid", (f) => void (frontmatterOf(f, "hand").workerRole = "foreman")],
-  [
-    "a second foreman in a new worker",
-    "invalid",
-    (f) => void (f.workers.zed = { frontmatter: { workerRole: "foreman" }, body: "" }),
-  ],
+  ["two foremen", "invalid", (f, n) => changeHand(f, n, (w) => void (w.workerRole = "foreman"))],
   ["no foreman", "invalid", (f) => void delete frontmatterOf(f, "lead").workerRole],
-  ["a spawn list", "unsupported", (f) => void (frontmatterOf(f, "hand").spawnableBy = ["lead"])],
-  ["a shared worker", "unsupported", (f) => void (frontmatterOf(f, "aide").extends = "warp/a/b@1")],
-  ["a worker runner", "unsupported", (f) => void (frontmatterOf(f, "aide").runner = "box")],
-  ["an unknown worker field", "invalid", (f) => void (frontmatterOf(f, "hand").mood = "good")],
+  [
+    "a spawn list",
+    "unsupported",
+    (f, n) => changeHand(f, n, (w) => void (w.spawnableBy = ["lead"])),
+  ],
+  [
+    "a shared worker",
+    "unsupported",
+    (f, n) => changeHand(f, n, (w) => void (w.extends = "warp/a/b@1")),
+  ],
+  ["a worker runner", "unsupported", (f, n) => changeHand(f, n, (w) => void (w.runner = "box"))],
+  ["an unknown worker field", "invalid", (f, n) => changeHand(f, n, (w) => void (w.mood = "good"))],
+  ["a prompt file that is absent", "invalid", (f, n) => movePrompt(f, n, "stages/none.md")],
+  ["a prompt file outside the factory", "invalid", (f, n) => movePrompt(f, n, "../factory.yaml")],
+  ["a prompt file that is a directory", "invalid", (f, n) => movePrompt(f, n, "workers/lead")],
+  ["a prompt file named in full", "invalid", (f, n) => movePrompt(f, n, join(tmpdir(), "p.md"))],
+  [
+    "an extension on a prompt file",
+    "unsupported",
+    (f, n) => void (stageAt(f, n).prompt = { file: "workers/lead/worker.md", "x-as": "text" }),
+  ],
+  [
+    "another key on a prompt file",
+    "invalid",
+    (f, n) => void (stageAt(f, n).prompt = { file: "workers/lead/worker.md", params: {} }),
+  ],
 ];
 
 await test("a generated factory inside the profile compiles to the plan its files declare", async (t) => {

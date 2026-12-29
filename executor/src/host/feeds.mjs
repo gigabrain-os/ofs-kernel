@@ -69,6 +69,8 @@ export class Feeds {
       throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
     }
     // Everything committed up to here is replayed from the journal; everything later is queued.
+    // A task that has ended is replayed whole, remarks after its end included; a watcher of a task
+    // that has not meets its terminal event live and closes there.
     const replayed = this.#journal.last(id);
     const finished = id !== null && !this.#unfinished(id);
     Object.assign(subscriber, { id, cursor: after });
@@ -86,7 +88,8 @@ export class Feeds {
       if (page.length === 0) return;
       for (const event of page) {
         if (subscriber.done || position(subscriber, event) > replayed) return;
-        yield this.#advance(subscriber, event);
+        subscriber.cursor = position(subscriber, event);
+        yield event;
       }
     }
   }
@@ -100,19 +103,16 @@ export class Feeds {
         await new Promise((resolve) => {
           subscriber.wake = () => resolve(undefined);
         });
-      } else if (!("seq" in item)) yield item;
-      else if (position(subscriber, item) > subscriber.cursor)
-        yield this.#advance(subscriber, item);
-      // A cursor beyond the end of a task still closes when the task ends.
-      else if (subscriber.id !== null && FINAL.includes(item.type)) this.#end(subscriber);
+        continue;
+      }
+      // A watcher of a task closes at its terminal event, a cursor beyond it included.
+      if (subscriber.id !== null && FINAL.includes(item.type)) this.#end(subscriber);
+      if (!("seq" in item)) yield item;
+      else if (position(subscriber, item) > subscriber.cursor) {
+        subscriber.cursor = position(subscriber, item);
+        yield item;
+      }
     }
-  }
-
-  /** @param {Subscriber} subscriber @param {TaskEvent} event @returns {TaskEvent} */
-  #advance(subscriber, event) {
-    subscriber.cursor = position(subscriber, event);
-    if (subscriber.id !== null && FINAL.includes(event.type)) this.#end(subscriber);
-    return event;
   }
 
   // Queue what just happened for the watchers it concerns. Progress has no seq and stays out of

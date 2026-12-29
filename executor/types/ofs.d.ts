@@ -23,7 +23,7 @@ type DeclaredGate = { prompt: string; when?: string; outputs: string };
 
 type DeclaredStage = {
   worker: string;
-  prompt?: string | { file: string };
+  prompt: string | { file: string };
   inputs?: string;
   outputs?: string;
   gates?: Record<string, DeclaredGate>;
@@ -31,9 +31,12 @@ type DeclaredStage = {
   "x-ref"?: unknown;
 };
 
-/** The part of factory.yaml this profile supports, as the plan holds it. */
+/** A stage as the plan holds it, before a prompt kept in a file is read. */
+type StageFile = Omit<Stage, "prompt"> & { prompt: string | { file: string } };
+
+/** The part of factory.yaml this profile supports. */
 type FactoryFile = {
   repositories: Repository[];
   workerDefaults: { model: string };
-  blueprint: { worker: string; start: Edge[]; stages: Record<string, Stage> };
+  blueprint: { worker: string; start: Edge[]; stages: Record<string, StageFile> };
 };
