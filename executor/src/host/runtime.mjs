@@ -52,7 +52,8 @@ export class Runtime {
       sent.kind === "answer"
         ? { type: "gate.answered", data: { gate: sent.gate, text: sent.text, note: sent.note, by } }
         : { type: "cancelled", data: { by } };
-    this.#commit(task, input, { command: { key: sent.key, content } });
+    const step = reduce(task.pinned.plan, task.state, input);
+    this.#record(task, step, { command: { key: sent.key, content } });
     return snapshot(task);
   }
 
@@ -195,12 +196,7 @@ export class Runtime {
     return { code: "unbound", message, next };
   }
 
-  // Apply one input to a task: reduce, append, publish, then let the next call start.
-  /** @param {Task} task @param {EngineInput} input @param {Pick<Entry, "command">} [extra] */
-  #commit(task, input, extra) {
-    this.#record(task, reduce(task.pinned.plan, task.state, input), extra);
-  }
-
+  // Record one step of a task: append, publish, then let the next call start.
   /** @param {Task} task @param {Step} step @param {Pick<Entry, "command" | "pinned">} [extra] */
   #record(task, step, extra) {
     const at = new Date().toISOString();
@@ -240,15 +236,31 @@ export class Runtime {
     void this.#perform(task, pending, running);
   }
 
-  // Make the call and record what came of it.
+  // Make the call and record what came of it, with the binding called, the time it took and, for a
+  // turn, the UTF-8 size of its input.
   /** @param {Task} task @param {WorkRequest} pending @param {RunningCall} running */
   async #perform(task, pending, running) {
     try {
-      const settled = await this.#call(task, pending, running);
+      const { fn, input, binding } = this.#prepare(task, pending);
+      const { stage, visit, effect, kind } = pending;
+      const turn = kind === "work" || kind === "judge";
+      const size = turn ? { bytes: Buffer.byteLength(JSON.stringify(input)) } : {};
+      /** @type {Report} */
+      const report = (data) => {
+        const item = { ...data, effect, stage, visit };
+        this.#feeds.publish([{ id: task.id, type: "progress", data: item }]);
+      };
+      const began = performance.now();
+      const { abort } = running;
+      const { type, data } = await call(fn, input, { abort, limits: this.#bound.limits, report })
+        .then((returned) => outcome(pending, returned))
+        .catch((error) => failure(pending, error));
       // A call aborted by cancellation or close settles late; its task has moved on or stays pending.
       if (this.#closed || task.running !== running) return;
       task.running = null;
-      this.#commit(task, settled);
+      const measured = { binding, elapsed: Math.round(performance.now() - began), ...size };
+      const settled = /** @type {EngineInput} */ ({ type, data: { ...data, ...measured } });
+      this.#record(task, reduce(task.pinned.plan, task.state, settled));
     } catch (cause) {
       this.#stop(`effect ${pending.effect} of task ${task.id} did not complete`, cause);
     }
@@ -264,33 +276,6 @@ export class Runtime {
     const stopped = fault("uncertain", `the host stopped: ${what} (${reason})`, next);
     this.close(stopped);
     return stopped;
-  }
-
-  /** @param {Task} task @param {WorkRequest} pending @param {RunningCall} running @returns {Promise<EngineInput>} */
-  async #call(task, pending, running) {
-    const { fn, input, binding } = this.#prepare(task, pending);
-    const { stage, visit, effect, kind } = pending;
-    // The UTF-8 size of what a turn was handed.
-    const turn = kind === "work" || kind === "judge";
-    const size = turn ? { bytes: Buffer.byteLength(JSON.stringify(input)) } : {};
-    /** @type {Report} */
-    const report = (data) => {
-      const item = { ...data, effect, stage, visit };
-      this.#feeds.publish([{ id: task.id, type: "progress", data: item }]);
-    };
-    const began = performance.now();
-    const settled = await call(fn, input, {
-      abort: running.abort,
-      limits: this.#bound.limits,
-      report,
-    })
-      .then((returned) => outcome(pending, returned))
-      .catch((error) => failure(pending, error));
-    const measured = { binding, elapsed: Math.round(performance.now() - began), ...size };
-    return /** @type {EngineInput} */ ({
-      type: settled.type,
-      data: { ...settled.data, ...measured },
-    });
   }
 
   // The function to call and its input. The input is a copy, so a function that writes into it
