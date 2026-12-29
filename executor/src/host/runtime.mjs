@@ -305,38 +305,22 @@ export class Runtime {
     const { effect, stage, visit } = pending;
     const common = { effect, task: task.id, request: state.request };
     if (pending.kind === "workspace") {
-      if (workspace === undefined) throw fault("unbound", "no workspace function is bound", REOPEN);
-      const input = structuredClone({ ...common, repositories: pinned.repositories });
-      return { fn: workspace, input, binding: `workspace@${workspace.version}` };
+      return dispatchTo(workspace, "workspace", { ...common, repositories: pinned.repositories });
     }
     const shared = { ...common, stage, visit, dir: state.dir, results: state.results };
     if (pending.kind === "check") {
-      const check = checks[pending.check];
-      if (check === undefined) throw fault("unbound", `no check ${pending.check} is bound`, REOPEN);
-      const input = structuredClone({ ...shared, text: pending.text });
-      return { fn: check, input, binding: `check:${pending.check}@${check.version}` };
+      const input = { ...shared, text: pending.text };
+      return dispatchTo(checks[pending.check], `check:${pending.check}`, input);
     }
-    const { kind, worker, session, prompt, previous, answers, inputs, outputs } = pending;
-    const staffed = Object.hasOwn(pinned.workers, worker) ? pinned.workers[worker] : undefined;
-    if (staffed === undefined) {
-      throw fault(
-        "unsupported",
-        `the pinned plan of task ${task.id} has no worker ${worker}`,
-        REOPEN,
-      );
-    }
-    const { model, system } = staffed;
-    const input = { ...shared, kind, worker, model, session, system, prompt, previous, answers };
-    const declared = {
-      ...(inputs === undefined ? {} : { inputs }),
-      ...(outputs === undefined ? {} : { outputs }),
-    };
-    return {
-      fn: turn,
-      input: structuredClone({ ...input, ...declared }),
-      binding: `turn@${turn.version}`,
-    };
+    // A turn receives the whole request of the engine beside the pinned model and prompt of its worker.
+    return dispatchTo(turn, "turn", { ...shared, ...pinned.workers[pending.worker], ...pending });
   }
+}
+
+/** @param {TrustedFunction | undefined} fn @param {string} name @param {JsonObject} input @returns {Dispatch} */
+function dispatchTo(fn, name, input) {
+  if (fn === undefined) throw fault("unbound", `no ${name} function is bound`, REOPEN);
+  return { fn, input: structuredClone(input), binding: `${name}@${fn.version}` };
 }
 
 // What a client may see of a task, as a copy: a client that edits it changes nothing in the host.
