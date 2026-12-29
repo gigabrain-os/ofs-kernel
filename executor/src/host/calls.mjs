@@ -10,7 +10,6 @@ export function call(fn, input, { abort, limits, report }) {
     let open = true;
     /** @param {string} clock @param {number} limit */
     const expire = (clock, limit) => {
-      if (!open) return;
       close();
       reject(fault("timeout", `the call passed its ${clock} limit of ${limit} ms`, FAILED));
       abort.abort();
@@ -33,18 +32,15 @@ export function call(fn, input, { abort, limits, report }) {
       stall = setTimeout(expire, limits.stall, "stall", limits.stall);
       report(data);
     };
-    /** @param {(value: unknown) => void} settle @returns {(value: unknown) => void} */
-    const once = (settle) => (value) => {
-      if (!open) return;
-      close();
-      settle(value);
-    };
+    // The first of abort, a clock and the function settles the call; what comes later changes nothing.
     abort.signal.addEventListener("abort", () => {
-      once(reject)(fault("conflict", "the call was aborted", "The task records why."));
+      close();
+      reject(fault("conflict", "the call was aborted", "The task records why."));
     });
     Promise.resolve()
       .then(() => fn(input, abort.signal, progress))
-      .then(once(resolve), once(reject));
+      .finally(close)
+      .then(resolve, reject);
   });
 }
 
