@@ -337,3 +337,28 @@ for (const end of ["completed", "cancelled", "failed"]) {
     assert.deepEqual(wired.calls, [], "no function was called");
   });
 }
+
+/** @type {[string, string, RegExp][]} */
+const EMPTIED = [
+  ["no event at all", "DELETE FROM events", /has no events/],
+  [
+    "no event but a remark",
+    `UPDATE events SET type = 'annotated', data = '{"type":"note"}' WHERE seq = 1; DELETE FROM events WHERE seq > 1`,
+    /event 1 of task .* does not replay/,
+  ],
+];
+
+for (const [name, damage, message] of EMPTIED) {
+  await test(`a task with ${name} counts as unfinished, and open fails`, async (t) => {
+    const { home } = await waitingHome(t);
+    const db = new DatabaseSync(join(home, "journal.db"));
+    db.exec(damage);
+    db.close();
+    const wired = wiring();
+    await assert.rejects(open({ ...wired, home, human: {} }), (error) => {
+      assert.match(String(error), message);
+      return refusal("unsupported")(error);
+    });
+    assert.deepEqual(wired.calls, [], "no function was called");
+  });
+}

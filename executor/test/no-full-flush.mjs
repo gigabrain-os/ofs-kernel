@@ -6,12 +6,15 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 
 /** What SQLite itself runs. The flush test uses it to open a journal exactly as the host asks. */
-export const exec = DatabaseSync.prototype.exec;
+/** @type {(this: DatabaseSync, sql: string) => void} */
+export const exec = Reflect.get(DatabaseSync.prototype, "exec");
 
 /** @this {DatabaseSync} @param {string} sql */
 DatabaseSync.prototype.exec = function unflushed(sql) {
   exec.call(this, sql.replace("PRAGMA fullfsync = ON", "PRAGMA fullfsync = OFF"));
 };
 
-// By its full path, so a test process started in another directory loads it too.
-process.env.NODE_OPTIONS = `--import "${import.meta.filename}"`;
+// Child processes load it too, by its full path wherever they start, beside the options given.
+const given = process.env.NODE_OPTIONS ?? "";
+const others = given.replace(/\s*--import[= ](?:"[^"]*|\S*)no-full-flush\.mjs"?/g, "").trim();
+process.env.NODE_OPTIONS = `${others} --import "${import.meta.filename}"`.trim();

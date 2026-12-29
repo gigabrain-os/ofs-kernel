@@ -101,8 +101,8 @@ export class Journal {
   /** @returns {string[]} */
   unfinished() {
     const final = FINAL.map((type) => `'${type}'`).join(", ");
-    const last = `SELECT type FROM events WHERE id = tasks.id AND type <> 'annotated' ORDER BY seq DESC LIMIT 1`;
-    const rows = this.#db.prepare(`SELECT id FROM tasks WHERE (${last}) NOT IN (${final})`).all();
+    const last = `coalesce((SELECT type FROM events WHERE id = tasks.id AND type <> 'annotated' ORDER BY seq DESC LIMIT 1), '')`;
+    const rows = this.#db.prepare(`SELECT id FROM tasks WHERE ${last} NOT IN (${final})`).all();
     return rows.map((row) => String(row.id));
   }
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { reduce } from "../src/engine/reduce.mjs";
+import { Feeds } from "../src/host/feeds.mjs";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
 import {
@@ -168,23 +169,71 @@ await test("the human capability is the exact object of this open host", async (
   assert.equal((await api.send(answer(id, gate, "go"), human)).status, "running");
 });
 
-await test("a watcher 20,000 items behind receives all of them in order", async (t) => {
-  const root = await scratch(t);
-  const { wired, reports } = slowTurn();
-  const { api, human } = await boot(t, join(root, "home"), wired);
-  const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
-  const feed = api.watch(id);
-  await feed.next();
-  await waitFor(() => reports.length === 1);
+// The feeds alone, over a journal with nothing committed, so that the walk through the queue is
+// what the next two tests spend their time on and what they can interleave with.
+/** @param {number} n @returns {TaskEvent} */
+const entered = (n) => ({ id: "t", seq: n, pos: n, type: "entered", data: {} });
+
+// What a watcher was given: the seq of an event, the number of a report, or its end.
+/** @param {Promise<IteratorResult<FeedItem>>} result */
+async function seqOf(result) {
+  const { value, done } = await result;
+  return done ? "done" : "seq" in value ? value.seq : `report ${value.data.n}`;
+}
+
+/** @param {string | null} id */
+function queued(id) {
+  const journal = { pinned: () => ({}), last: () => 0, page: () => [] };
+  const feeds = new Feeds(/** @type {any} */ (journal), () => true);
+  const feed = feeds.watch(id, 0);
+  return { feeds, feed };
+}
+
+await test("a watcher 20,000 items behind receives all of them in order", async () => {
+  const { feeds, feed } = queued("t");
+  const waiting = feed.next();
+  await turns();
   // The watcher reads nothing more while the reports and the end of the task queue up for it.
-  for (let n = 0; n < 20_000; n++) reports[0]?.({ n });
-  await api.send({ kind: "cancel", key: "stop", id }, human);
-  /** @type {FeedItem[]} */
-  const seen = [];
+  for (let n = 0; n < 20_000; n++) feeds.publish([{ id: "t", type: "progress", data: { n } }]);
+  feeds.publish([{ id: "t", seq: 1, pos: 1, type: "completed", data: {} }]);
+  const seen = [(await waiting).value];
   for await (const item of feed) seen.push(item);
-  const progress = seen.filter((item) => item.type === "progress");
-  assert.ok(progress.every((item, n) => item.data.n === n));
-  assert.deepEqual([progress.length, seen.at(-1)?.type], [20_000, "cancelled"]);
+  const end = seen.pop();
+  assert.ok(seen.every((item, n) => item?.type === "progress" && item.data.n === n));
+  assert.deepEqual([seen.length, end?.type], [20_000, "completed"]);
+});
+
+await test("a watcher in the middle of its queue loses, repeats and reorders nothing", async () => {
+  const { feeds, feed } = queued("t");
+  const first = feed.next();
+  await turns();
+  feeds.publish([entered(1), { id: "t", type: "progress", data: { n: 1 } }, entered(2)]);
+  assert.equal(await seqOf(first), 1);
+  // These arrive while the watcher still holds two items it took with the first.
+  feeds.publish([entered(3)]);
+  feeds.publish([{ id: "t", type: "progress", data: { n: 2 } }, entered(4)]);
+  const read = [];
+  for (let count = 0; count < 5; count++) read.push(await seqOf(feed.next()));
+  assert.deepEqual(read, ["report 1", 2, 3, "report 2", 4]);
+  // A watcher that returns with items taken and not yet read gets none of them, nor later ones.
+  feeds.publish([entered(5), entered(6), entered(7)]);
+  assert.equal(await seqOf(feed.next()), 5);
+  await feed.return?.();
+  feeds.publish([entered(8)]);
+  assert.deepEqual([await seqOf(feed.next()), await seqOf(feed.next())], ["done", "done"]);
+  // A host that stops with a failure reaches a watcher at once, whatever it had taken.
+  const other = queued(null);
+  const waiting = other.feed.next();
+  await turns();
+  other.feeds.publish([entered(1), entered(2), entered(3)]);
+  assert.equal(await seqOf(waiting), 1);
+  const stopped = Object.assign(new Error("the disk is full"), {
+    code: "uncertain",
+    next: "Reopen.",
+  });
+  other.feeds.close(/** @type {any} */ (stopped));
+  await assert.rejects(other.feed.next(), stopped);
+  await assert.rejects(other.feed.next(), stopped);
 });
 
 await test("no judge result can serve as an answer or as work", async (t) => {

@@ -682,7 +682,9 @@ await test("a format 1 journal that another tool switched to write-ahead mode re
 });
 
 await test("the connection that writes the journal asks for the full flush before its first transaction", async (t) => {
-  const home = join(await scratch(t), "home");
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const dir = await factory(root, FACTORIES.gated);
   /** @type {{ db: DatabaseSync, sql: string }[]} */
   const ran = [];
   // This one journal runs what the host asks for, past the preload that spares the other tests.
@@ -704,6 +706,12 @@ await test("the connection that writes the journal asks for the full flush befor
     const { synchronous } = db?.prepare("PRAGMA synchronous").get() ?? {};
     const { fullfsync } = db?.prepare("PRAGMA fullfsync").get() ?? {};
     assert.deepEqual({ synchronous, fullfsync }, { synchronous: 2, fullfsync: 1 }, opening);
+    // One task is started as in production: its commits wait for the storage.
+    if (opening === "creating") {
+      const events = await until(api, (await api.send(start(dir))).id);
+      const commits = ran.filter((call) => call.sql === "COMMIT" && call.db === db).length;
+      assert.ok(events.length > 0 && commits > 0, `${commits} commits on that connection`);
+    }
     await api.close();
   }
 });
