@@ -48,28 +48,47 @@ export async function compile(given) {
   if (blueprint.worker !== foremen[0]) {
     throw refuse("invalid", "the root scope is staffed by the foreman", `${BLUEPRINT}.worker`);
   }
-  const targets = Object.keys(blueprint.stages);
   /** @type {Record<string, Stage>} */
   const stages = {};
-  for (const [name, stage] of Object.entries(blueprint.stages)) {
-    const path = `${BLUEPRINT}.stages.${name}`;
-    if (!Object.hasOwn(workers, stage.worker)) {
-      throw refuse("invalid", `worker ${stage.worker} has no workers/ directory`, `${path}.worker`);
+  // Every scope is judged alone and its stages join the one map, each naming the scope stage
+  // directly around it. `staff` holds the workers of the scopes around a stage, the foreman first.
+  /** @param {ScopeFile} scope @param {string[]} staff @param {string} at @param {string} [inside] */
+  const flatten = async (scope, staff, at, inside) => {
+    const targets = Object.keys(scope.stages);
+    for (const [name, { stages: inner, worker, prompt, ...rest }] of Object.entries(scope.stages)) {
+      const path = `${at}.stages.${name}`;
+      if (!Object.hasOwn(workers, worker)) {
+        throw refuse("invalid", `worker ${worker} has no workers/ directory`, `${path}.worker`);
+      }
+      requireTargets(rest.to, [...targets, END], path);
+      if (Object.hasOwn(stages, name)) {
+        throw refuse("invalid", `the blueprint has two stages named ${name}`, path);
+      }
+      // Inside a nested scope nothing is staffed by the foreman, and a scope stage at any depth
+      // by none of the workers around it.
+      const around = inner === undefined ? staff.slice(0, inside === undefined ? 0 : 1) : staff;
+      if (around.includes(worker)) {
+        const message = `worker ${worker} staffs a scope around this stage`;
+        throw refuse("invalid", message, `${path}.worker`);
+      }
+      // A prompt kept in a file is read once, here, and held as inline text would be.
+      const text =
+        typeof prompt === "object" ? await readPrompt(dir, prompt.file, `${path}.prompt`) : prompt;
+      const stage = text === undefined ? { worker, ...rest } : { worker, prompt: text, ...rest };
+      stages[name] = inside === undefined ? stage : { ...stage, scope: inside };
+      if (inner !== undefined && rest.start !== undefined) {
+        await flatten({ start: rest.start, stages: inner }, [...staff, worker], path, name);
+      }
     }
-    requireTargets(stage.to, [...targets, END], path);
-    // A prompt kept in a file is read once, here, and held as inline text would be.
-    const { prompt } = stage;
-    const text =
-      typeof prompt === "string" ? prompt : await readPrompt(dir, prompt.file, `${path}.prompt`);
-    stages[name] = { ...stage, prompt: text };
-  }
-  const { start } = blueprint;
-  requireTargets(start, targets, `${BLUEPRINT}.start`);
-  if (!reachesEnd(start, stages)) {
-    throw refuse("invalid", "end is reachable from start", `${BLUEPRINT}.start.to`);
-  }
+    requireTargets(scope.start, targets, `${at}.start`);
+    if (!reachesEnd(scope.start, scope.stages)) {
+      throw refuse("invalid", "end is reachable from start", `${at}.start.to`);
+    }
+  };
+  await flatten(blueprint, [blueprint.worker], BLUEPRINT);
   const { repositories } = factory;
-  const plan = { worker: blueprint.worker, start, stages, workspace: repositories.length > 0 };
+  const { worker, start } = blueprint;
+  const plan = { worker, start, stages, workspace: repositories.length > 0 };
   return { plan, workers, repositories };
 }
 
@@ -82,7 +101,7 @@ function requireTargets(edges, targets, path) {
   }
 }
 
-/** @param {Edge[]} start @param {Record<string, Stage>} stages @returns {boolean} */
+/** @param {Edge[]} start @param {Record<string, { to: Edge[] }>} stages @returns {boolean} */
 function reachesEnd(start, stages) {
   const seen = new Set();
   const open = start.map((edge) => edge.stage);

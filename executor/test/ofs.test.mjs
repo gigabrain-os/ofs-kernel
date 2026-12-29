@@ -108,11 +108,20 @@ const REFUSED = [
     (y) => y.replace("prompt: Show it.", "prompt: Show it.\n      displayName: Show"),
   ],
   [
-    "a nested scope",
+    "a nested scope that keeps the check of the leaf it was",
     "unsupported",
     (y) =>
       y.replace(
         "prompt: Make it.",
+        "start: {to: inner}\n      stages: {inner: {worker: lead, prompt: In., to: end}}",
+      ),
+  ],
+  [
+    "a nested scope with the foreman inside",
+    "invalid",
+    (y) =>
+      y.replace(
+        "prompt: Make it.\n      x-ref: {check: sound}",
         "start: {to: inner}\n      stages: {inner: {worker: lead, prompt: In., to: end}}",
       ),
   ],

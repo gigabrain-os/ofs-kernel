@@ -7,7 +7,7 @@ import * as fc from "fast-check";
 import { open } from "../src/host/index.mjs";
 import { durable, readLog } from "./durable.mjs";
 import { settings } from "./property.mjs";
-import { FACTORIES, factory, scratch } from "./support.mjs";
+import { FACTORIES, factory, firstInputs, scratch } from "./support.mjs";
 
 const CHILD = join(import.meta.dirname, "crash-child.mjs");
 
@@ -66,9 +66,9 @@ async function survive(t, dir, words, point) {
 }
 
 // One run of a factory with these gate answers: a task with remarks on it, then a task that
-// continues it, each entered where the run says. It is crashed once at every event and around
-// every call, each time restarted: the journal, the feed and the work are those of the
-// uninterrupted run.
+// continues it, each entered where the run says. It is crashed once at every event, around
+// every call and after every command, each time restarted: the journal, the feed and the work
+// are those of the uninterrupted run.
 /** @param {import("node:test").TestContext} t @param {string} dir @param {CrashRun} words */
 async function crashEverywhere(t, dir, words) {
   const whole = await survive(t, dir, words);
@@ -90,6 +90,11 @@ async function crashEverywhere(t, dir, words) {
     whole.calls.length,
     "an uninterrupted run calls each function once",
   );
+  assert.deepEqual(firstInputs(whole.calls, whole.events), whole.calls);
+  // An uninterrupted run sends each command once, and each leaves one of these records first.
+  const commands = types.filter((/** @type {string} */ type) =>
+    /started|annotated|gate\.answered/.test(type),
+  );
 
   /** @type {CrashPoint[]} */
   const points = [
@@ -100,9 +105,13 @@ async function crashEverywhere(t, dir, words) {
       { call: index + 1, stored: false },
       { call: index + 1, stored: true },
     ]),
+    // Between two commands the child issues one after the other: after each has returned.
+    ...commands.map((/** @type {string} */ _type, /** @type {number} */ index) => ({
+      command: index + 1,
+    })),
   ];
   t.diagnostic(
-    `${points.length} crash points over ${whole.events.length} events and ${whole.work.length} calls`,
+    `${points.length} crash points over ${whole.events.length} events, ${whole.work.length} calls and ${commands.length} commands`,
   );
   const runs = await Promise.all(points.map((point) => survive(t, dir, words, point)));
   runs.forEach((run, index) => {
@@ -114,19 +123,10 @@ async function crashEverywhere(t, dir, words) {
       `the feed resumed without a lost or repeated event at ${at}`,
     );
     assert.deepEqual(run.work, whole.work, `each effect did its work once at ${at}`);
-    const inputs = new Map();
-    for (const call of run.calls) {
-      assert.deepEqual(
-        call,
-        inputs.get(call.effect) ?? call,
-        `a repeated call has the same effect ID and input at ${at}`,
-      );
-      inputs.set(call.effect, call);
-    }
     assert.deepEqual(
-      [...inputs.values()],
+      firstInputs(run.calls, run.events, ` at ${at}`),
       whole.calls,
-      `the functions saw the same inputs at ${at}`,
+      `each effect was first called with the input of the uninterrupted run at ${at}`,
     );
   });
   const repeated = runs.filter((run) => run.calls.length > whole.calls.length).length;

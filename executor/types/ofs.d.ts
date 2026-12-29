@@ -14,7 +14,7 @@ type SchemaValidator = (name: SchemaName, value: Mapping, label: string) => void
 type DeclaredFactory = DeclaredSettings & {
   repositories: Repository[];
   workerDefaults: DeclaredSettings;
-  blueprint?: { worker: string; start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
+  blueprint?: DeclaredScope & { worker: string };
 };
 
 type DeclaredHarness = JsonObject & { type?: string | null; model?: string | null; reasoningLevel?: string | null; auth?: JsonObject | null };
@@ -37,13 +37,17 @@ type DeclaredSettings = {
   networkPolicy?: JsonObject | null;
 };
 
+type DeclaredScope = { start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
+
 type EdgesFile = string | { stage: string; when: string }[];
 
 type DeclaredGate = { prompt: string; when?: string; outputs: string };
 
 type DeclaredStage = {
   worker: string;
-  prompt: string | { file: string };
+  prompt?: string | { file: string };
+  start?: { to: EdgesFile };
+  stages?: Record<string, DeclaredStage>;
   inputs?: string;
   outputs?: string;
   gates?: Record<string, DeclaredGate>;
@@ -51,12 +55,15 @@ type DeclaredStage = {
   "x-ref"?: unknown;
 };
 
-/** A stage as the plan holds it, before a prompt kept in a file is read. */
-type StageFile = Omit<Stage, "prompt"> & { prompt: string | { file: string } };
+/** A stage as the plan holds it, before a prompt kept in a file is read and its scope is named. */
+type StageFile = Omit<Stage, "prompt" | "scope"> & { prompt?: string | { file: string }; stages?: Record<string, StageFile> };
+
+/** A scope as a factory writes it: the blueprint, or a scope stage. */
+type ScopeFile = { start: Edge[]; stages: Record<string, StageFile> };
 
 /** The part of factory.yaml this profile supports. */
 type FactoryFile = DeclaredSettings & {
   repositories: Repository[];
   workerDefaults: DeclaredSettings;
-  blueprint: { worker: string; start: Edge[]; stages: Record<string, StageFile> };
+  blueprint: ScopeFile & { worker: string };
 };

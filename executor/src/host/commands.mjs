@@ -1,7 +1,7 @@
 import { fault } from "../engine/reduce.mjs";
 
 const FIELDS = {
-  start: { needs: ["dir", "request"], takes: ["stage", "from", "by"] },
+  start: { needs: ["dir", "request"], takes: ["stage", "from", "until", "by"] },
   answer: { needs: ["id", "gate"], takes: ["text", "note", "by"] },
   cancel: { needs: ["id"], takes: ["by"] },
   annotate: { needs: ["id", "type"], takes: ["data", "by"] },
@@ -22,8 +22,8 @@ export function normalize(command) {
   const { key, dir, request, id, gate, text, type } = /** @type {Record<string, string>} */ (given);
   const by = given.by ?? null;
   if (kind === "start") {
-    const { stage = null, from = null } = given;
-    return /** @type {StartCommand} */ ({ kind, key, dir, request, stage, from, by });
+    const { stage = null, from = null, until = null } = given;
+    return /** @type {StartCommand} */ ({ kind, key, dir, request, stage, from, until, by });
   }
   if (kind === "cancel") return /** @type {CancelCommand} */ ({ kind, key, id, by });
   if (kind === "annotate") {
@@ -41,7 +41,7 @@ function requireFields(given, named, known) {
     return typeof given[field] !== "string" || (given[field] === "" && field !== "request");
   });
   if (blank !== undefined) throw invalid(`${blank} is a nonempty string`, blank);
-  for (const field of ["by", "stage", "from"]) {
+  for (const field of ["by", "stage", "from", "until"]) {
     if (given[field] !== undefined && (typeof given[field] !== "string" || given[field] === "")) {
       throw invalid(`${field} is a nonempty string`, field);
     }

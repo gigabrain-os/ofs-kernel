@@ -11,7 +11,7 @@ import * as fc from "fast-check";
 import { open } from "../src/host/index.mjs";
 import { durable, readLog } from "./durable.mjs";
 import { settings } from "./property.mjs";
-import { FACTORIES, factory, refusal, scratch, turns } from "./support.mjs";
+import { FACTORIES, factory, firstInputs, refusal, scratch, turns } from "./support.mjs";
 
 const TURN = ["requested", "returned"];
 const VISIT = ["routed", "entered", ...TURN];
@@ -450,13 +450,8 @@ class Home {
     }
     const work = readLog(join(this.store, "work.log"));
     assert.equal(new Set(work).size, work.length, "no effect did its work twice");
-    /** @type {Map<unknown, unknown>} */
-    const inputs = new Map();
-    for (const call of readLog(join(this.store, "calls.log"))) {
-      assert.deepEqual(call, inputs.get(call.effect) ?? call, "a repeated call has the same input");
-      inputs.set(call.effect, call);
-      this.continued(call);
-    }
+    const calls = readLog(join(this.store, "calls.log"));
+    for (const call of firstInputs(calls, this.live)) this.continued(call);
     await api.close();
   }
 }

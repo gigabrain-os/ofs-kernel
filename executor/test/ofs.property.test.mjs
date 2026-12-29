@@ -315,11 +315,11 @@ const CHANGES = [
     },
   ],
   [
-    "a nested scope",
-    "unsupported",
+    "a nested scope with the foreman inside",
+    "invalid",
     (f, n) => {
       const stage = stageAt(f, n);
-      delete stage.prompt;
+      for (const field of ["prompt", "inputs", "outputs", "x-ref"]) delete stage[field];
       stage.start = { to: "inner" };
       stage.stages = { inner: { worker: "lead", prompt: "In.", to: "end" } };
     },

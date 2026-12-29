@@ -185,6 +185,28 @@ const ROWS = [
     refused: ["invalid", `${DEFAULTS}.harness`],
   },
   {
+    name: "a default harness without type",
+    defaults: "{harness: {model: hm}}",
+    refused: ["invalid", `${DEFAULTS}.harness`],
+  },
+  {
+    name: "a default harness whose type is null",
+    defaults: "{harness: {type: null, model: hm}}",
+    refused: ["invalid", `${DEFAULTS}.harness.type`],
+  },
+  {
+    name: "a default harness whose model is null",
+    defaults: "{harness: {type: cli, model: null}}",
+    refused: ["invalid", `${DEFAULTS}.harness.model`],
+  },
+  {
+    name: "a default harness without type or model, which every worker replaces",
+    defaults: "{harness: {reasoningLevel: low}}",
+    lead: "model: a",
+    maker: "model: w",
+    refused: ["invalid", `${DEFAULTS}.harness`],
+  },
+  {
     name: "a default model of null",
     defaults: "{model: null}",
     refused: ["invalid", `${DEFAULTS}.model`],

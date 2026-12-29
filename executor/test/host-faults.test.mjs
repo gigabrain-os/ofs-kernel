@@ -664,7 +664,7 @@ for (const [name, prepare] of WRITER_DIED) {
   });
 }
 
-await test("a format 2 journal that another tool switched to write-ahead mode returns to rollback mode", async (t) => {
+await test("a journal of this host that another tool switched to write-ahead mode returns to rollback mode", async (t) => {
   const root = await scratch(t);
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });

@@ -352,3 +352,28 @@ await test("the stored compilations are those of the committed starts, and a res
     settings(10),
   );
 });
+
+// Recorded from the build before nested scopes (DECISIONS.md 13): a factory without them
+// compiles to the text it compiled to before.
+const FLAT = {
+  writing: "f4da79ac75f8fdf85ac384c7d794a641c147a240a2ae5b0da18c28e25e1ad61b",
+  maintenance: "2711fb8b75140a75ef1a7c2813b8b74bb6b9f4ebb86fe3a5186b163a2e3d9c20",
+  repair: "f02ef27638a53e6fd5aaf45ef655e4ea4b3d0fe4cdd466f5ebc21574dcc7e34e",
+  listing: "ac385bd0bf006cc7b7864a382425c2f48f1310f2f0c0dc262770565e280fc6f0",
+};
+
+await test("each flat fixture keeps the compilation hash it had before nested scopes, as plan on started", async (t) => {
+  const wired = wiring();
+  const checks = { parses: wired.checks.sound };
+  const api = await open({ ...wired, checks, home: join(await scratch(t), "home"), human: {} });
+  t.after(() => api.close());
+  /** @type {Record<string, unknown>} */
+  const plans = {};
+  for (const name of Object.keys(FLAT)) {
+    const dir = join(import.meta.dirname, "../../packet/fixtures", name);
+    const { id } = await api.send(start(dir, name));
+    const { value: first } = await api.watch(id)[Symbol.asyncIterator]().next();
+    plans[name] = first?.data.plan;
+  }
+  assert.deepEqual(plans, FLAT);
+});

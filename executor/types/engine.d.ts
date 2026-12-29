@@ -34,6 +34,8 @@ type TaskState = {
   from: { task: string; dir: string | null } | null;
   /** The stage the start command named to enter at. */
   entry: string | null;
+  /** The stage the start command named to stop at, once it is done. */
+  until: string | null;
   status: Status;
   request: string;
   dir: string | null;
@@ -42,6 +44,8 @@ type TaskState = {
   visit: number;
   /** Stage of the current visit, null while the task is still at start. */
   stage: string | null;
+  /** Whether the task is at the start of the scope stage named by stage, before any visit of it. */
+  opening: boolean;
   phase: Phase;
   /** Position in the gates or edges of the current stage. */
   index: number;
@@ -62,7 +66,7 @@ type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean;
 type Started = {
   type: "started";
   id: string;
-  data: { factory: string; request: string; by: string | null; stage?: string | null; from?: string | null; plan?: string };
+  data: { factory: string; request: string; by: string | null; stage?: string | null; from?: string | null; until?: string | null; plan?: string };
   /** The state the task named by from ended in. */
   earlier?: TaskState | null;
 };

@@ -32,6 +32,7 @@ type StartCommand = {
   dir: string;
   request: string;
   stage: string | null;
+  until: string | null;
   from: string | null;
   by: string | null;
 };

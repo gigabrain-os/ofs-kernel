@@ -121,9 +121,9 @@ export class Runtime {
     const text = JSON.stringify(compiled);
     const plan = hashOf(text);
     const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
-    const { dir: factory, request: asked, by, stage, from } = sent;
+    const { dir: factory, request: asked, by, stage, from, until } = sent;
     const id = randomUUID();
-    const begun = this.#started(id, { factory, request: asked, by, stage, from, plan });
+    const begun = this.#started(id, { factory, request: asked, by, stage, from, until, plan });
     if (begun.earlier !== null && !FINAL.includes(begun.earlier.status)) {
       const next = "Continue a task once it has completed, failed or been cancelled.";
       throw fault("conflict", `task ${from} has not ended`, next, "from");

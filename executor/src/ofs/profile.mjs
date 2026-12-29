@@ -5,6 +5,7 @@ const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"
 const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", "blueprint"];
 const ROOT_SETTINGS = ["secrets", "mcpServers", "hooks", "networkPolicy", "workerDefaults"];
 const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", "x-ref"];
+const SCOPE_FIELDS = ["worker", "start", "stages", "gates", "to", "displayName", "description"];
 const WORKER_FIELDS = ["description", "workerRole", ...SETTINGS, "requiredRepos", "networkPolicy"];
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
 // As object keys, whole numbers move ahead of the others and __proto__ names the prototype, so a
@@ -28,18 +29,24 @@ export function supportedFactory(factory) {
   supportedSettings(workerDefaults, `${FACTORY}.workerDefaults`, repositories);
   const path = `${FACTORY}.blueprint`;
   only(blueprint, ["worker", "start", "stages"], path);
-  only(blueprint.start, ["to"], `${path}.start`);
-  /** @type {Record<string, StageFile>} */
-  const stages = {};
-  for (const [name, stage] of Object.entries(blueprint.stages)) {
-    supportedName(name, `${path}.stages.${name}`);
-    stages[name] = supportedStage(stage, `${path}.stages.${name}`);
-  }
-  const start = supportedEdges(blueprint.start.to, `${path}.start.to`);
+  const scope = supportedScope(blueprint, path);
   const worker = localWorker(blueprint.worker, `${path}.worker`);
   // Each repository is held as owner, then name, however the file orders them.
   const held = repositories.map(({ owner, name }) => ({ owner, name }));
-  return { ...factory, repositories: held, blueprint: { worker, start, stages } };
+  return { ...factory, repositories: held, blueprint: { worker, ...scope } };
+}
+
+// The start edges and the stages of one scope: the blueprint, or a scope stage at any depth.
+/** @param {DeclaredScope} scope @param {string} path @returns {ScopeFile} */
+function supportedScope(scope, path) {
+  only(scope.start, ["to"], `${path}.start`);
+  /** @type {Record<string, StageFile>} */
+  const stages = {};
+  for (const [name, stage] of Object.entries(scope.stages)) {
+    supportedName(name, `${path}.stages.${name}`);
+    stages[name] = supportedStage(stage, `${path}.stages.${name}`);
+  }
+  return { start: supportedEdges(scope.start.to, `${path}.start.to`), stages };
 }
 
 // The model binding and the effective settings of a worker. One rule serves every field: a
@@ -109,25 +116,22 @@ function supportedSettings(level, path, repositories) {
 
 /** @param {DeclaredStage} stage @param {string} path @returns {StageFile} */
 function supportedStage(stage, path) {
-  only(stage, STAGE_FIELDS, path);
-  const { prompt, worker, inputs = null, outputs = null } = stage;
-  // Past the schema and the fields above, a stage is a leaf: its prompt is text or names a file.
-  if (typeof prompt !== "string") only(prompt, ["file"], `${path}.prompt`);
+  // Past the schema a stage with stages is a scope stage, which has a start and no call of its
+  // own; every other stage is a leaf, whose prompt is text or names a file.
+  const { prompt, start, stages, inputs = null, outputs = null } = stage;
+  const scope = start !== undefined && stages !== undefined ? { start, stages } : null;
+  only(stage, scope === null ? STAGE_FIELDS : SCOPE_FIELDS, path);
+  if (typeof prompt === "object") only(prompt, ["file"], `${path}.prompt`);
   const to = supportedEdges(stage.to, `${path}.to`);
   const gates = Object.entries(stage.gates ?? {}).map(([name, gate]) => {
     supportedName(name, `${path}.gates.${name}`);
     return supportedGate(name, gate, `${path}.gates.${name}`, typeof stage.to !== "string");
   });
   const check = supportedCheck(stage["x-ref"], `${path}.x-ref`);
-  return {
-    worker: localWorker(worker, `${path}.worker`),
-    prompt,
-    inputs,
-    outputs,
-    check,
-    gates,
-    to,
-  };
+  const worker = localWorker(stage.worker, `${path}.worker`);
+  const held = { inputs, outputs, check, gates, to };
+  if (scope === null) return { worker, prompt, ...held };
+  return { worker, ...held, ...supportedScope(scope, path) };
 }
 
 // The one extension of the profile: x-ref names a host check and carries nothing else.

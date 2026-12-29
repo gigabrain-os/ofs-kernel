@@ -2,14 +2,18 @@ type Edge = { stage: string; when: string | null };
 
 type Gate = { name: string; prompt: string; when: string | null; outputs: string };
 
+/** A leaf has a prompt. A scope stage has the edges of its own start in its place. */
 type Stage = {
   worker: string;
-  prompt: string;
+  prompt?: string;
   inputs: string | null;
   outputs: string | null;
   check: string | null;
   gates: Gate[];
   to: Edge[];
+  start?: Edge[];
+  /** The scope stage directly around this stage, absent directly inside the root. */
+  scope?: string;
 };
 
 type Plan = { worker: string; start: Edge[]; stages: Record<string, Stage>; workspace: boolean };

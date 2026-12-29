@@ -34,12 +34,35 @@ cancelling still work, and it continues when a host opens with the pinned versio
 called again with an effect ID it has seen returns its stored result or rejects with code
 `uncertain`.
 
-`start` takes two optional fields. `stage` enters the task at that stage on visit 1, past
-`start.to`. `from` names an ended task of the home: the new task has its own ID, pins the
-factory as it is now, begins from the latest results of the named task (each with visit 0) and
-goes on in its sessions, and `workspace` is told which task and directory it continues.
+`start` takes three optional fields. `stage` begins the task at that stage, past the root's
+`start.to`: a leaf is entered on visit 1, a scope stage begins at its own start. `from` names an
+ended task of the home: the new task has its own ID, pins the factory as it is now, begins from
+the latest results of the named task (each with visit 0) and goes on in its sessions, and
+`workspace` is told which task and directory it continues. `until` names a stage: the task
+completes with that stage's text the first time the stage is done, which is when its work has
+finished (for a scope stage, when the scope was left) and each gate of that visit was answered
+or skipped; the edges of the stage are left unjudged.
 `annotate` (`key id type data? by?`) records a remark as one `annotated` event and changes
 nothing else; a consumer reads it from `watch`. The terminal client sends neither yet.
+
+## Nested scopes
+
+A stage with `start` and `stages` is a scope stage, to any depth. The plan stays one map from
+stage name to stage in which a stage directly inside a scope stage names it as `scope`, so the
+scope a task is in follows from the stage it is at.
+
+- An edge to a scope stage puts the task at the start of that scope: its start edges are judged
+  by the scope's worker, calls and records there say stage `start` with `scope` naming the
+  scope stage, and the snapshot's `stage` is the scope stage.
+- The worker of a scope judges its start edges and the gates and edges of the stages directly
+  inside it, in one session named after the scope stage. A leaf staffed by that worker works in
+  the same session; any other leaf has a session named after itself.
+- An edge to `end` inside a scope leaves it. That is one visit of the scope stage and one
+  `exited {stage, visit}` record. The scope's result is the text of the last visit finished
+  inside it; its own gates and edges follow, judged by the worker of the scope around it.
+- `entered`, `requested`, `returned`, `failed`, `gate.opened`, `gate.answered`, `routed`,
+  `exited` and `annotated` carry `scope` when their place lies inside a nested scope. `results`
+  is one flat map of leaves and scope stages, and the 32 visits are counted for the task.
 
 ## Use from a terminal
 
@@ -100,9 +123,9 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 | Files | `factory.yaml`, every `workers/<name>/worker.md` and the prompt files the blueprint names; one YAML mapping each; CRLF normalised; raw worker body. Everything else in the tree (`skills/`, `automations/`, `runners/`, `webhooks/`, `scorers/`, `benchmarks/`) is neither read nor refused | duplicate keys, several documents, missing fences, an alias without its anchor, a path the process may not read → `invalid`; symbolic links at the root, `factory.yaml` or under `workers/` → `unsupported` |
 | Version | `schemaVersion: "0.2.0"`, checked first | any other string → `unsupported` |
 | Factory | `name`, `description`, `repositories` of `{owner, name}`, `secrets`, `mcpServers`, `hooks`, `networkPolicy`, `workerDefaults` (`model` or `harness`, `runner`, `secrets`, `mcpServers`, `hooks`), `blueprint` | `codeForge`, `deferred`, `agentDefaults`, `codeForges`, `cloudProviders`, `integrations`, `scorerDefaults`, a model that starts with `router:`, a missing blueprint, any `x-` key → `unsupported`; unknown plain keys, a hook source in an undeclared repository, a runner without its file `runners/NAME.yaml` → `invalid` |
-| Workers | `description`, `workerRole`, `model`, `harness`, `runner`, `secrets`, `mcpServers`, `requiredRepos`, `hooks`, `networkPolicy`; exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, a harness without `type` or `model`, a worker or runner reference with `/` → `unsupported`; zero or two foremen, no model or harness at any level, `requiredRepos` that name no declared repository → `invalid` |
+| Workers | `description`, `workerRole`, `model`, `harness`, `runner`, `secrets`, `mcpServers`, `requiredRepos`, `hooks`, `networkPolicy`; exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, a worker's harness without `type` or `model`, a worker or runner reference with `/` → `unsupported`; zero or two foremen, no model or harness at any level, a default harness without `type` or `model`, `requiredRepos` that name no declared repository → `invalid` |
 | Worker settings | For every worker the compiler resolves `{harness, runner, secrets, mcpServers, hooks, networkPolicy}` by one rule: a declared value replaces the level above whole, an omitted or null one takes it. The level above is `workerDefaults`, then the root for `secrets` and `mcpServers`; the root for `networkPolicy`; the root's hooks are appended. They are stored in the compilation and handed to `turn` as `settings`. The executor acts on none of them and loads nothing they name; `x-` keys inside a harness, an MCP server, a hook source or a network policy are handed on as written | A start whose blueprint names a worker with a harness, a runner, a network policy, or nonempty secrets, MCP servers or hooks, when `turn.enforces` lacks that name → `unsupported`, before anything is recorded. `turn.enforces` that is not an array of distinct names of the six → `open` fails with `invalid` |
-| Blueprint | One flat scope; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, an `x-` key beside `file`, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
+| Blueprint | A root scope and inline nested scopes to any depth; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; scope stages with `worker`, `start`, `stages`, `gates`, `to`, `displayName`, `description`; `to` as one target or an ordered `{stage, when}` list; disconnected stages at every depth | `extends`, an `x-` key beside `file`, `displayName` or `description` on a leaf, `inputs`, `outputs` or `x-ref` on a scope stage → `unsupported`; a stage name used twice at any depth, a target outside the scope of its edge, `start` to `end`, an `end` its scope's start cannot reach, unknown workers, the foreman inside a nested scope, a scope stage staffed by the worker of a scope around it, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
 | Extension | `x-ref: {check: NAME}` on a leaf, bound in `checks` before start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
 
@@ -139,9 +162,19 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
   the operation that needs its state once it has ended. Watching loads no compilation. The same
   holds when `started` names another compilation than the task's row. A start that compiles to
   the hash of a stored row with other text is refused with `unsupported`, and the host goes on.
-- A format 2 home whose writer died, a commit cut off midway included, opens at its last commit
-  and its pending call is made again. A format 2 journal that another tool switched to
+- The journal is format 3; a home of format 2 is refused like any other format. A home of this
+  format whose writer died, a commit cut off midway included, opens at its last commit and its
+  pending call is made again. A journal of this format that another tool switched to
   write-ahead mode is returned to rollback mode.
+- A scope stage is held in the plan as a leaf is, with `inputs`, `outputs` and `check` null,
+  its start edges as `start` in place of `prompt`, and `scope` last. Its `displayName` and
+  `description` are accepted and stay out of the plan. The map lists a scope stage before the
+  stages inside it.
+- A `requested` record for a judgment at the start of a nested scope says `on: "edge"`, as the
+  one at the root's start does.
+- A task that fails at the start of a nested scope says `no condition of start held`; the
+  `scope` of its `failed` record names the scope.
+- A start refused for `stage` or `until` names the field in `path`. `stage` is looked at first.
 - A home or journal the process may not create, read or write is refused at open as `invalid`,
   with the cause in the message.
 - A blueprint or stage `worker` that starts with `warp/` is a shared worker reference and is
@@ -171,4 +204,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 319 of 600, ofs 438, host 946, cli 257, total 1,960 of 3,000.
+lines: engine 356 of 600, ofs 460, host 946, cli 257, total 2,019 of 3,000.

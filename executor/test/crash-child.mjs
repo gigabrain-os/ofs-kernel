@@ -1,5 +1,5 @@
 // Drives one task to its end and then a second that continues it, and records the home feed.
-// Dies at the crash point it is given. The gates of each task are answered with the words it is
+// Dies at the crash point it is given: at an event, around a call, or after a command returned. The gates of each task are answered with the words it is
 // given, in order, then with go. Remarks go in while a call runs, at every gate and after the end.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,10 +27,21 @@ const api = await open({
   }),
 });
 
+// Every command goes through here, so the child can die between any two it issues one after the
+// other: after the nth has returned and before the next is sent.
+let sent = 0;
+/** @param {JsonObject} command @param {object} [authority] */
+async function send(command, authority) {
+  const snapshot = await api.send(command, authority);
+  sent += 1;
+  if (sent === crash.command) die();
+  return snapshot;
+}
+
 // Every command has a key of its own, so a restart that sends it again changes nothing.
 /** @param {string} id @param {string} key */
 function remark(id, key) {
-  return api.send({ kind: "annotate", key, id, type: "crash", data: { key } }, human);
+  return send({ kind: "annotate", key, id, type: "crash", data: { key } }, human);
 }
 
 // The word for a gate follows from its place among the gates the journal holds, so a restart
@@ -44,7 +55,7 @@ async function approve(id, gate) {
   }
   await remark(id, `at-${gate}`);
   const text = words[opened - 1] ?? "go";
-  return api.send({ kind: "answer", key: `go-${gate}`, id, gate, text }, human);
+  return send({ kind: "answer", key: `go-${gate}`, id, gate, text }, human);
 }
 
 // Once the first task has ended: a remark on it, then the task that continues it.
@@ -52,7 +63,7 @@ async function approve(id, gate) {
 async function follow(id) {
   await remark(id, "after");
   const more = again === null ? {} : { stage: again };
-  const next = await api.send({
+  const next = await send({
     kind: "start",
     key: "again",
     dir,
@@ -66,7 +77,7 @@ async function follow(id) {
 const seen = readLog(feedLog);
 const feed = api.watch(null, seen.at(-1)?.pos ?? 0);
 const entry = stage === null ? {} : { stage };
-const task = await api.send({ kind: "start", key: "crash", dir, request: "survive", ...entry });
+const task = await send({ kind: "start", key: "crash", dir, request: "survive", ...entry });
 await remark(task.id, "early");
 if (task.gate !== undefined) await approve(task.id, task.gate.id);
 if (ENDS.includes(task.status)) await follow(task.id);

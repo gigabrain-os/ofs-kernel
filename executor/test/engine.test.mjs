@@ -236,3 +236,41 @@ await test("a remark is recorded with where the task was and leaves the state as
   assert.deepEqual(reduce(LOOP, ended, { type: "annotated", data }).state, ended);
   assert.throws(() => reduce(LOOP, null, { type: "annotated", data }), { code: "missing" });
 });
+
+await test("leaving a scope counts one visit: at visit 32 it is left, and at visit 33 the task fails with limit", () => {
+  const { prompt: _prompt, ...bare } = SPIN;
+  const part = { ...bare, worker: "hand", gates: [], to: [TO_END] };
+  /** @type {Plan} */
+  const plan = {
+    worker: "lead",
+    workspace: false,
+    start: [{ stage: "part", when: null }],
+    stages: {
+      part: { ...part, start: [{ stage: "spin", when: null }] },
+      spin: { ...SPIN, worker: "hand", gates: [], scope: "part" },
+    },
+  };
+  /** @param {number} rounds The visits of the leaf before its worker says the work is done. */
+  const after = (rounds) =>
+    drive(plan, (call) => {
+      const more = call.kind === "judge" && call.prompt === "Another round.";
+      return reply(call, more === call.visit < rounds);
+    });
+  const left = after(31);
+  assert.deepEqual(
+    [left.state.status, left.state.visit, left.state.results.part, left.types.at(-3)],
+    ["completed", 32, { visit: 32, text: "x", answers: {} }, "exited"],
+    "31 visits of the leaf, and the scope is left on visit 32",
+  );
+  const spent = after(32);
+  assert.deepEqual(
+    [spent.state.status, spent.state.error?.code, spent.state.visit, spent.state.stage],
+    ["failed", "limit", 32, "spin"],
+  );
+  assert.deepEqual(
+    [spent.types.includes("exited"), spent.types.at(-2), spent.types.at(-1)],
+    [false, "routed", "failed"],
+    "the edge to end was taken and the scope was not left",
+  );
+  assert.equal(spent.state.results.part, undefined);
+});

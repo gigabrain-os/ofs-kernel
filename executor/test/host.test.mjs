@@ -434,6 +434,40 @@ await test("a journal of another format version is refused with its files unchan
   assert.ok(bytes.equals(await readFile(journal)));
 });
 
+await test("a journal of format 2 is refused with its files unchanged, and this host's own journal opens again and its waiting task completes", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const first = await open({ ...wiring(), home, human: {} });
+  const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
+  await until(first, id);
+  const waiting = await first.read(id);
+  await first.close();
+  const journal = join(home, "journal.db");
+  /** @param {number} format */
+  const stamp = (format) => {
+    const db = new DatabaseSync(journal);
+    const before = db.prepare("PRAGMA user_version").get()?.user_version;
+    db.exec(`PRAGMA user_version = ${format}`);
+    db.close();
+    return before;
+  };
+  assert.equal(stamp(2), 3, "this host writes format 3");
+  const files = await readdir(home);
+  const bytes = await readFile(journal);
+  await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
+    assert.match(String(error), /journal\.db holds format 2/);
+    return refusal("unsupported")(error);
+  });
+  assert.deepEqual(await readdir(home), files);
+  assert.ok(bytes.equals(await readFile(journal)));
+  stamp(3);
+  const { api, human } = await boot(t, home, wiring());
+  assert.deepEqual(await api.read(id), waiting);
+  await api.send(answer(id, waiting.gate, "go"), human);
+  await until(api, id, waiting.seq);
+  assert.equal((await api.read(id)).status, "completed");
+});
+
 await test("replaying the journal through the reducer gives the same records, state and pending work", async (t) => {
   const root = await scratch(t);
   const { api, human } = await boot(t, join(root, "home"), wiring());

@@ -17,8 +17,8 @@ type TrustedInput = {
 
 type TurnScript = (input: TrustedInput) => unknown;
 
-/** Where a crash child dies: at the nth event its feed consumer logged, or around its nth call. */
-type CrashPoint = { event?: number; call?: number; stored?: boolean };
+/** Where a crash child dies: at the nth event its feed consumer logged, around its nth call, or after the nth command it sent has returned. */
+type CrashPoint = { event?: number; call?: number; stored?: boolean; command?: number };
 
 /** What a crash child does: the gate answers, the stage the first task enters at, and the stage the task that continues it enters at. */
 type CrashRun = { words: string[]; stage: string | null; again: string | null };
@@ -120,4 +120,29 @@ type BlueprintData = {
   [field: string]: unknown;
   start: { to?: EdgesFile };
   stages: Record<string, StageData>;
+};
+
+/** One drawn stage of a generated blueprint with scopes: a leaf when kids is null, else a scope stage. */
+type ScopeShape = {
+  worker: number;
+  /** 0 no gate, 1 a gate, 2 a gate with a condition. */
+  gate: number;
+  /** Which earlier stage of the scope the word redo leads back to. */
+  back: number;
+  /** 0 one start edge, 1 one with a condition, 2 two with conditions. */
+  start: number;
+  kids: ScopeShape[] | null;
+};
+
+/** What a generated blueprint says of one stage, kept apart from the compiled plan. */
+type Placed = { parent: string | null; worker: string; nested: boolean; depth: number };
+
+/** One drawn run over a generated blueprint: the gate answers, the judge's bias, where to enter and stop, where to reopen. */
+type ScopeRun = {
+  root: Pick<ScopeShape, "start"> & { kids: ScopeShape[] };
+  words: string[];
+  bias: number;
+  entry: number | null;
+  until: number | null;
+  cut: number;
 };

@@ -132,6 +132,37 @@ export async function until(api, id, after = 0) {
   return events;
 }
 
+// Hold the inputs the functions received against the journal. The first call of an effect is
+// checked against the requested record that issued it, which the journal wrote before the call
+// was made; a call made again must have the input of that first call. Returns the first input
+// of each effect, in the order the effects were first called.
+/** @param {JsonObject[]} calls @param {TaskEvent[]} events @param {string} [where] @returns {JsonObject[]} */
+export function firstInputs(calls, events, where = "") {
+  /** @type {Map<unknown, JsonObject>} */
+  const first = new Map();
+  for (const call of calls) {
+    const earlier = first.get(call.effect);
+    if (earlier !== undefined) {
+      const repeated = `effect ${call.effect} called again has the input of its first call`;
+      assert.deepEqual(call, earlier, repeated + where);
+      continue;
+    }
+    first.set(call.effect, call);
+    const asked = events.find(
+      (event) => event.type === "requested" && event.data.effect === call.effect,
+    );
+    assert.ok(asked, `effect ${call.effect} was requested in the journal before its call${where}`);
+    const { kind, stage, visit, worker, session } = asked.data;
+    const place = kind === "workspace" ? {} : { stage, visit };
+    const turn = kind === "work" || kind === "judge" ? { kind, worker, session } : {};
+    const named = { effect: asked.data.effect, task: asked.id, ...place, ...turn };
+    const shown = Object.fromEntries(Object.keys(named).map((field) => [field, call[field]]));
+    const issued = `the first call of effect ${call.effect} has what its requested record names`;
+    assert.deepEqual(shown, named, issued + where);
+  }
+  return [...first.values()];
+}
+
 /** @param {string} dir @param {string} [key] @returns {JsonObject} */
 export function start(dir, key = "start") {
   return { kind: "start", key, dir, request: "do it" };
