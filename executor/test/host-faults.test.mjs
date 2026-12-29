@@ -7,6 +7,7 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { open } from "../src/host/index.mjs";
+import { exec as asked } from "./no-full-flush.mjs";
 import {
   FACTORIES,
   factory,
@@ -684,11 +685,11 @@ await test("the connection that writes the journal asks for the full flush befor
   const home = join(await scratch(t), "home");
   /** @type {{ db: DatabaseSync, sql: string }[]} */
   const ran = [];
-  const exec = DatabaseSync.prototype.exec;
+  // This one journal runs what the host asks for, past the preload that spares the other tests.
   /** @this {DatabaseSync} @param {string} sql */
   function seenExec(sql) {
     ran.push({ db: this, sql });
-    return exec.call(this, sql);
+    return asked.call(this, sql);
   }
   t.mock.method(DatabaseSync.prototype, "exec", seenExec);
   for (const opening of ["creating", "reopening"]) {
