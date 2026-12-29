@@ -155,31 +155,22 @@ function untakeable(path, cause) {
   return fault("invalid", `home ${path} cannot be taken (${String(cause)})`, next, path);
 }
 
-// The primary SQLite result code of an error; extended codes keep it in their low byte.
-/** @param {unknown} error @returns {number | null} */
-function codeOf(error) {
-  const code = error instanceof Error && "errcode" in error ? error.errcode : null;
-  return typeof code === "number" ? code % 256 : null;
-}
-
 /** @param {string} path @param {string} found @returns {Fault} */
 function unsupported(path, found) {
   const next = `Open this home with a host that reads that format; this one reads format ${FORMAT}.`;
   return fault("unsupported", `${path} holds ${found}`, next, path);
 }
 
-/** @param {string} path @returns {Fault} */
-function held(path) {
-  const next = "Close the other host of this home first; a home has one writer.";
-  return fault("conflict", `${path} is held by another writer`, next, path);
-}
-
 // What a failure to open or read the journal means: held, another kind of file, or out of reach.
 /** @param {unknown} error @param {string} path @returns {unknown} */
 function asFault(error, path) {
   if (!(error instanceof Error) || "next" in error) return error;
-  const code = codeOf(error);
-  if (code === SQLITE_BUSY) return held(path);
+  // The primary SQLite result code; extended codes keep it in their low byte.
+  const code = "errcode" in error && typeof error.errcode === "number" ? error.errcode % 256 : null;
+  if (code === SQLITE_BUSY) {
+    const next = "Close the other host of this home first; a home has one writer.";
+    return fault("conflict", `${path} is held by another writer`, next, path);
+  }
   if (code === SQLITE_NOTADB || code === SQLITE_CORRUPT) {
     return unsupported(path, `no journal this host can read (${error.message})`);
   }
