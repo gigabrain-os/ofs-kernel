@@ -230,10 +230,7 @@ export class Runtime {
   /** @param {Task} task @param {Step} step @param {Pick<Entry, "command" | "pinned">} [extra] */
   #record(task, step, extra) {
     const at = new Date().toISOString();
-    // A remark is recorded as it was sent, with where the task was and nothing more.
-    const records = step.records.map(({ type, data }) => {
-      return { type, data: type === "annotated" ? data : { ...data, at } };
-    });
+    const records = step.records.map(({ type, data }) => ({ type, data: { ...data, at } }));
     const events = this.#append(task, { id: task.id, seq: task.seq, records, ...extra });
     task.state = step.state;
     task.seq += events.length;

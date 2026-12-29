@@ -189,10 +189,7 @@ function compiledOf(spec) {
   }
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
-  // Only the workers the blueprint names are read and pinned.
-  for (const name of ["lead", ...Object.values(spec.stages).map((stage) => stage.worker)]) {
-    const { body, model } = spec.workers[name] ?? {};
-    assert.ok(body !== undefined);
+  for (const [name, { body, model }] of Object.entries(spec.workers)) {
     workers[name] = { system: body, model: model ?? spec.model };
   }
   const workspace = spec.repositories.length > 0;
@@ -249,18 +246,6 @@ function frontmatterOf(files, name) {
   const worker = files.workers[name];
   assert.ok(worker);
   return worker.frontmatter;
-}
-
-// Change the frontmatter of a worker that staffs a stage and is not the foreman: the compiler
-// reads the workers the blueprint names and no other.
-/** @param {FactoryFiles} files @param {number} pick @param {(frontmatter: Mapping) => void} change @returns {boolean} */
-function changeHand(files, pick, change) {
-  const staffed = Object.values(blueprintOf(files).stages).map((stage) => String(stage.worker));
-  const hands = staffed.filter((name) => name !== "lead");
-  const name = hands[pick % hands.length];
-  if (name === undefined) return false;
-  change(frontmatterOf(files, name));
-  return true;
 }
 
 /** @param {FactoryFiles} files @param {number} pick @param {string} file @returns {boolean} */
@@ -349,20 +334,17 @@ const CHANGES = [
       stage.gates = { ...stage.gates, extra: { prompt: "Go on?", outputs: "go", strange: true } };
     },
   ],
-  ["two foremen", "invalid", (f, n) => changeHand(f, n, (w) => void (w.workerRole = "foreman"))],
+  ["two foremen", "invalid", (f) => void (frontmatterOf(f, "hand").workerRole = "foreman")],
+  [
+    "a second foreman in a new worker",
+    "invalid",
+    (f) => void (f.workers.zed = { frontmatter: { workerRole: "foreman" }, body: "" }),
+  ],
   ["no foreman", "invalid", (f) => void delete frontmatterOf(f, "lead").workerRole],
-  [
-    "a spawn list",
-    "unsupported",
-    (f, n) => changeHand(f, n, (w) => void (w.spawnableBy = ["lead"])),
-  ],
-  [
-    "a shared worker",
-    "unsupported",
-    (f, n) => changeHand(f, n, (w) => void (w.extends = "warp/a/b@1")),
-  ],
-  ["a worker runner", "unsupported", (f, n) => changeHand(f, n, (w) => void (w.runner = "box"))],
-  ["an unknown worker field", "invalid", (f, n) => changeHand(f, n, (w) => void (w.mood = "good"))],
+  ["a spawn list", "unsupported", (f) => void (frontmatterOf(f, "hand").spawnableBy = ["lead"])],
+  ["a shared worker", "unsupported", (f) => void (frontmatterOf(f, "aide").extends = "warp/a/b@1")],
+  ["a worker runner", "unsupported", (f) => void (frontmatterOf(f, "aide").runner = "box")],
+  ["an unknown worker field", "invalid", (f) => void (frontmatterOf(f, "hand").mood = "good")],
   ["a prompt file that is absent", "invalid", (f, n) => movePrompt(f, n, "stages/none.md")],
   ["a prompt file outside the factory", "invalid", (f, n) => movePrompt(f, n, "../factory.yaml")],
   ["a prompt file that is a directory", "invalid", (f, n) => movePrompt(f, n, "workers/lead")],

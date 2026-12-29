@@ -97,10 +97,10 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 
 | Area | Accepted | Refused |
 |---|---|---|
-| Files | `factory.yaml`, the `workers/<name>/worker.md` of each worker the blueprint names and the prompt files it names; one YAML mapping each; CRLF normalised; raw worker body. Everything else in the tree (`skills/`, `automations/`, `runners/`, `webhooks/`, `scorers/`, `benchmarks/`, workers the blueprint does not name) is neither read nor refused | duplicate keys, several documents, missing fences, an alias without its anchor, a path the process may not read → `invalid`; a symbolic link at the root, `factory.yaml`, `workers/` or a named worker → `unsupported` |
+| Files | `factory.yaml`, every `workers/<name>/worker.md` and the prompt files the blueprint names; one YAML mapping each; CRLF normalised; raw worker body. Everything else in the tree (`skills/`, `automations/`, `runners/`, `webhooks/`, `scorers/`, `benchmarks/`) is neither read nor refused | duplicate keys, several documents, missing fences, an alias without its anchor, a path the process may not read → `invalid`; symbolic links at the root, `factory.yaml` or under `workers/` → `unsupported` |
 | Version | `schemaVersion: "0.2.0"`, checked first | any other string → `unsupported` |
 | Factory | `name`, `description`, `repositories` of `{owner, name}`, `workerDefaults.model`, `blueprint` | `codeForge`, `deferred`, `hooks` (also empty), secrets, MCP servers, network policy, harness, runner, integrations, a missing blueprint, any `x-` key → `unsupported`; unknown plain keys → `invalid` |
-| Workers | `description`, `workerRole`, `model` (null or absent inherits); exactly one foreman among the workers the blueprint names, which staffs the root | `extends`, `params`, `spawnableBy`, `runner`, `harness`, hooks and the rest → `unsupported`; zero or two foremen → `invalid` |
+| Workers | `description`, `workerRole`, `model` (null or absent inherits); exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, `runner`, `harness`, hooks and the rest → `unsupported`; zero or two foremen → `invalid` |
 | Blueprint | One flat scope; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; `to` as one target or an ordered `{stage, when}` list; disconnected stages | `extends`, nested scopes, an `x-` key beside `file`, `displayName`, stage `description` → `unsupported`; unknown targets, `start` to `end`, unreachable `end`, unknown workers, a prompt file that is missing, empty, a directory, a link, under a link, named by an absolute path or outside the root → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
 | Extension | `x-ref: {check: NAME}` on a leaf, bound in `checks` before start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
@@ -145,10 +145,7 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 - `ofs answer --key K` without `--gate` repeats the earlier answer that carries K, whichever gate
   it was given to. The terminal client prints line breaks and tabs as they are and every
   other control character as `\xNN`.
-- An `annotated` event carries `type`, `data`, `by`, `stage` and `visit` and no `at`. `stage`
-  and `visit` are those of the snapshot, so they stay set after the task has ended, and both
-  are null before the first stage is entered. `data` is held as JSON writes it and its size is
-  that of this JSON.
+- `data` of an `annotated` event is held as JSON writes it, and its size is that of this JSON.
 - A task that continues another takes `previous` and `answers` from the stage the named task
   finished last. When the plan of the new task has no such stage they are null and `{}`. A
   condition on `start` is judged with `previous` null in a continued task too.
@@ -167,4 +164,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 320 of 600, ofs 371, host 895, cli 257, total 1,843 of 3,000.
+lines: engine 319 of 600, ofs 367, host 890, cli 257, total 1,833 of 3,000.

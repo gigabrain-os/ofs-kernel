@@ -257,7 +257,7 @@ await test("gates keep their declared order", async (t) => {
 
 await test("symbolic links in the tree are unsupported", async (t) => {
   const root = await scratch(t);
-  const linkedWorker = await factory(root, BASE.replace("worker: maker", "worker: twin"));
+  const linkedWorker = await factory(root, BASE);
   await symlink(join(linkedWorker, "workers", "maker"), join(linkedWorker, "workers", "twin"));
   await assert.rejects(compile(linkedWorker), refusal("unsupported"));
   const linkedRoot = join(root, "link");
@@ -283,20 +283,6 @@ await test("other OFS resources are neither refused nor read, whatever they hold
   } finally {
     for (const resource of resources) await chmod(join(dir, resource), 0o755);
   }
-});
-
-await test("a worker the blueprint does not name is not read", async (t) => {
-  const root = await scratch(t);
-  const plain = await compile(await factory(root, BASE));
-  const others = {
-    second: "---\nworkerRole: foreman\n---\nAlso leads.\n",
-    broken: "no frontmatter",
-    remote: "---\nrunner: box\nspawnableBy: [lead]\n---\nRuns elsewhere.\n",
-  };
-  const dir = await factory(root, BASE, others);
-  await symlink(join(dir, "workers", "maker"), join(dir, "workers", "twin"));
-  assert.deepEqual(await compile(dir), plain);
-  assert.deepEqual(Object.keys(plain.workers).toSorted(), ["lead", "maker"]);
 });
 
 const FILED = BASE.replace("prompt: Show it.", "prompt: {file: stages/show.md}");

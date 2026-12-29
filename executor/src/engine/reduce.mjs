@@ -95,8 +95,7 @@ function begin(plan, prior, input) {
   const { request: asked, stage: entry = null } = input.data;
   if (typeof asked !== "string") throw broken("a task starts with a request as text");
   if (entry !== null && !Object.hasOwn(plan.stages, entry)) {
-    const next = `Enter at one of: ${Object.keys(plan.stages).join(", ")}.`;
-    throw fault("invalid", `the plan has no stage ${entry}`, next, "stage");
+    throw fault("invalid", `the plan has no stage ${entry}`, "Name a stage of the plan.", "stage");
   }
   const earlier = input.earlier ?? null;
   // What the earlier task finished is older than any work of this one: visit 0.

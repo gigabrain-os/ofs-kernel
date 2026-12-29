@@ -24,10 +24,7 @@ export async function compile(given) {
   /** @type {Record<string, WorkerBinding>} */
   const workers = {};
   const foremen = [];
-  const { blueprint } = factory;
-  const leaves = Object.entries(blueprint.stages);
-  const named = [blueprint.worker, ...leaves.map(([, stage]) => stage.worker)];
-  for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir, named))) {
+  for (const [name, { frontmatter, body }] of Object.entries(await readWorkers(dir))) {
     const label = `workers/${name}/worker.md`;
     validate("worker", frontmatter, label);
     supportedWorker(frontmatter, label);
@@ -36,8 +33,9 @@ export async function compile(given) {
     workers[name] = { system: body, model: own ?? factory.workerDefaults.model };
     if (frontmatter.workerRole === "foreman") foremen.push(name);
   }
+  const { blueprint } = factory;
   if (foremen.length !== 1) {
-    const found = `${foremen.length} of the workers the blueprint names declare workerRole: foreman`;
+    const found = `${foremen.length} of the local workers declare workerRole: foreman`;
     throw refuse("invalid", `a factory has exactly one foreman; ${found}`, "workers");
   }
   if (blueprint.worker !== foremen[0]) {
@@ -46,7 +44,7 @@ export async function compile(given) {
   const targets = Object.keys(blueprint.stages);
   /** @type {Record<string, Stage>} */
   const stages = {};
-  for (const [name, stage] of leaves) {
+  for (const [name, stage] of Object.entries(blueprint.stages)) {
     const path = `${BLUEPRINT}.stages.${name}`;
     if (!Object.hasOwn(workers, stage.worker)) {
       throw refuse("invalid", `worker ${stage.worker} has no workers/ directory`, `${path}.worker`);

@@ -1,4 +1,4 @@
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { refuse } from "./fault.mjs";
@@ -16,22 +16,22 @@ export async function readFactory(dir) {
   return mapping(await textOf(join(dir, "factory.yaml"), "factory.yaml"), "factory.yaml");
 }
 
-// The workers the blueprint names, each from its own directory under workers/. Nothing else in
-// the tree is opened: every other resource of a factory belongs to another program.
-/** @param {string} dir @param {string[]} names @returns {Promise<Record<string, WorkerFile>>} */
-export async function readWorkers(dir, names) {
+// Every worker under workers/. The other resources of a factory tree belong to other programs.
+/** @param {string} dir @returns {Promise<Record<string, WorkerFile>>} */
+export async function readWorkers(dir) {
   /** @type {Record<string, WorkerFile>} */
   const workers = {};
   if ((await kindOf(join(dir, "workers"), "workers")) !== "directory") return workers;
-  for (const name of new Set(names)) {
-    if (/^\.{1,2}$|[/\\]/.test(name)) continue;
+  const names = await readdir(join(dir, "workers")).catch(unreadable("workers"));
+  for (const name of names.toSorted()) {
     const worker = await readWorker(join(dir, "workers", name), `workers/${name}`);
     if (worker !== null) workers[name] = worker;
   }
   return workers;
 }
 
-// The text of a prompt file: a regular file with content, inside the root and behind no link.
+// The text of a prompt file: a regular file with content, inside the root and behind no link,
+// neither as the file nor as a directory on the way to it.
 /** @param {string} dir @param {string} file @param {string} label @returns {Promise<string>} */
 export async function readPrompt(dir, file, label) {
   const steps = relative(dir, resolve(dir, file)).split(sep);
@@ -44,9 +44,7 @@ export async function readPrompt(dir, file, label) {
   }
   const text = found ? await textOf(path, label) : "";
   if (text === "") {
-    const message =
-      "a prompt file is a regular file with text, inside the factory and behind no link";
-    throw refuse("invalid", message, label);
+    throw refuse("invalid", "a prompt file is a nonempty regular file inside the factory", label);
   }
   return text;
 }

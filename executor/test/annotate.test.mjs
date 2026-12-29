@@ -12,6 +12,14 @@ function remark(id, key, more = {}) {
   return { kind: "annotate", key, id, type: "message", ...more };
 }
 
+// The data of a remark without its time, which every event carries as a text.
+/** @param {FeedItem | undefined} event @returns {JsonObject} */
+function timeless(event) {
+  assert.equal(typeof event?.data.at, "string", "like every event it carries at");
+  const { at: _at, ...data } = event?.data ?? {};
+  return data;
+}
+
 // The committed events of a task after `after`, as a watch replays them now.
 /** @param {Api} api @param {string} id @param {number} [after] @returns {Promise<TaskEvent[]>} */
 async function recorded(api, id, after = 0) {
@@ -64,7 +72,7 @@ await test("a remark is one event that says where the task was and changes nothi
   const events = await recorded(api, id, waiting.seq);
   const where = { stage: "draft", visit: 1 };
   assert.deepEqual(
-    events.map((event) => [event.seq, event.type, event.data]),
+    events.map((event) => [event.seq, event.type, timeless(event)]),
     [
       [
         noted.seq,
@@ -117,7 +125,7 @@ await test("a remark made before the first stage is in no stage and no visit", a
   await waitFor(() => prepare.length === 1);
   prepare[0]?.({ dir: join(tmpdir(), "space") });
   const events = await until(api, id);
-  const data = events.find((event) => event.type === "annotated")?.data;
+  const data = timeless(events.find((event) => event.type === "annotated"));
   assert.deepEqual(data, { type: "message", data: {}, by: null, stage: null, visit: null });
   assert.equal(wired.calls.filter((call) => call.kind === "work").length, 2, "the work went on");
 });
@@ -201,7 +209,7 @@ await test("a live watcher closes at the terminal event; a later watch yields th
     ["gate.opened", "cancelled", "annotated"],
     "a watch of an ended task yields the remark and closes",
   );
-  assert.deepEqual(whole.at(-1)?.data, {
+  assert.deepEqual(timeless(whole.at(-1)), {
     type: "diagnosis",
     data: {},
     by: null,

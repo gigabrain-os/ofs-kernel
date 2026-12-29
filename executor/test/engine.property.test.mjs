@@ -252,7 +252,9 @@ class Walk {
       if (data.yes === true) this.at.opened = true;
       else this.at.gate += 1;
     } else this.at.judged.push(data.yes === true);
-    if (kind === "work" && this.plan.stages[stage]?.check === null) this.finishWork();
+    // A work call that failed has finished no work: only a returned turn can.
+    const returned = type === "returned" && kind === "work";
+    if (returned && this.plan.stages[stage]?.check === null) this.finishWork();
     if (kind === "check" && data.ok === true) this.finishWork();
     this.vetoed = kind === "check" && data.ok !== true && type !== "failed";
   }
