@@ -20,38 +20,37 @@ export class Feeds {
   watch(id, after) {
     /** @type {Subscriber | null} */
     let subscriber = null;
-    /** @returns {Promise<FeedResult>} */
-    const step = async () => {
-      subscriber ??= this.#subscribe(id, after);
-      for (;;) {
-        const item = this.#take(subscriber);
-        if (item !== null) return { done: false, value: item };
-        if (subscriber.state === "done" && subscriber.failure !== null) throw subscriber.failure;
-        if (subscriber.state === "done") return { done: true, value: undefined };
-        const waiting = subscriber;
-        await new Promise((resolve) => {
-          waiting.wake = () => resolve(undefined);
-        });
-      }
-    };
-    /** @type {Promise<unknown>} */
-    let last = Promise.resolve();
+    // The generator answers calls made while one is waiting in order.
+    const items = this.#items(() => {
+      subscriber = this.#subscribe(id, after);
+      return subscriber;
+    });
     /** @type {Feed} */
     const feed = {
-      // Calls made while one is waiting are answered in order.
-      next: () => {
-        const result = last.then(step, step);
-        last = result.catch(() => undefined);
-        return result;
-      },
-      return: async () => {
-        if (subscriber === null) subscriber = this.#idle();
-        else this.#end(subscriber);
-        return { done: true, value: undefined };
+      next: () => items.next(),
+      // Ending the subscriber first releases a call that is waiting for the next item.
+      return: () => {
+        if (subscriber !== null) this.#end(subscriber);
+        return items.return(undefined);
       },
       [Symbol.asyncIterator]: () => feed,
     };
     return feed;
+  }
+
+  /** @param {() => Subscriber} subscribe @returns {AsyncGenerator<FeedItem, undefined, undefined>} */
+  async *#items(subscribe) {
+    const subscriber = subscribe();
+    for (;;) {
+      const item = this.#take(subscriber);
+      if (item !== null) yield item;
+      else if (subscriber.state !== "done") {
+        await new Promise((resolve) => {
+          subscriber.wake = () => resolve(undefined);
+        });
+      } else if (subscriber.failure !== null) throw subscriber.failure;
+      else return;
+    }
   }
 
   /** @param {TaskEvent[]} events */
