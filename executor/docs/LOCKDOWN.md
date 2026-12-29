@@ -197,11 +197,11 @@ Nonblank lines as `packet/tests/boundary.mjs` counts them.
 
 | Layer | Baseline | Locked | End |
 |---|---|---|---|
-| engine | 309 | 309 | 288 |
+| engine | 309 | 309 | 291 |
 | ofs | 429 | 429 | 351 |
-| host | 943 | 943 | 808 |
+| host | 943 | 943 | 885 |
 | cli | 282 | 282 | 257 |
-| total | 1,963 | 1,963 | 1,704 |
+| total | 1,963 | 1,963 | 1,784 |
 
 The owner's aim during the descent was below 1,600. It was not reached; "What is left" says why.
 
@@ -209,10 +209,9 @@ The owner's aim during the descent was below 1,600. It was not reached; "What is
 
 | Reason | Lines | Steps |
 |---|---|---|
-| Checked twice | 113 | `host/replay.mjs` copied every journal field before the reducer read it (53). `ofs/profile.mjs` re-checked the type of every field the schema had already checked; measured, none of those checks refused anything in the whole suite (60). |
+| Checked twice | 60 | `host/replay.mjs` was removed (53) and put back, see below. `ofs/profile.mjs` re-checked the type of every field the schema had already checked; measured, none of those checks refused anything in the whole suite (60). |
 | Two paths for one thing | 68 | One way to build a dispatch (17). One function makes a call and records it (13). Progress is published like events (5). The stages of the plan are built once, not read and then compiled (in the 60 above). Workers are compiled where the factory is (7). Cancellation, a judge's verdict and the check request are handled where the input is told apart (18). SQLite code and held home explained in one place (7). `--after`, `--by`, `--note` passed as given (16, less 1). |
 | State kept by hand that the language keeps | 33 | A watcher is one generator: check, subscribe, replay, live. The `replay`/`live`/`done` state, the page buffer, the idle subscriber and the chain that ordered calls to `next()` go (2 + 6 + 21). A call's promise settles once by itself (4). |
-| Guards for what cannot happen | 6 | The engine's check that a result has the type of its call (3); the wrong-kind input is built by the host from the call. Small ones in the dispatch path. |
 | Lists written one name per line | 22 | Three lists of names as one line of words each. |
 | Other | 17 | Inlined one-use helpers (`byteSize`, `numberOf`, `codeOf`, `held`), a named advice text. |
 
@@ -221,6 +220,8 @@ The owner's aim during the descent was below 1,600. It was not reached; "What is
 | What | Why |
 |---|---|
 | Closing the journal when a task fails to load at open (+6) | Removing it passed the lock. Without it the home stays locked inside the process until the garbage collector runs. No test holds it: a hole in the tests. |
+| Verifying the journal on replay: `host/replay.mjs`, the engine's check that a result has the type of its call, and the guard for a pinned plan without a stage's worker (+68) | An independent comparison of the locked source with the descent, sent at the owner's request, showed that a damaged journal opened silently and a tampered task could complete. At `locked` it was refused with `unsupported` and the advice to restore the journal. Whether a host verifies its journal is a durability decision for the owner, not for the descent. No test holds it. |
+| A refused or stopped watcher rejects every later `next()`, and a pending `next()` keeps a handler (+12) | Same comparison: after the generator rewrite the first call rejected and later ones returned `done`, and a pending call nobody awaited ended the process when the host stopped. No test holds either. |
 | A repository held as `owner` then `name` (+2) | The rewrite of the profile kept the key order of the file. Found by comparing compiled output with the locked source. No test holds the order. |
 
 ## Tried and not kept
@@ -245,6 +246,7 @@ differed. `bytes` is unchanged. An adapter that hashes the serialised input woul
 |---|---|---|
 | `engine/reduce.mjs` | 288 | the engine property (every record against the plan), `engine.test.mjs`, the contract script |
 | `ofs/index.mjs`, `profile.mjs`, `read.mjs`, `schema.mjs`, `fault.mjs` | 351 | the compiler property (40 single changes, each refused with its code), `ofs.test.mjs` |
+| `host/replay.mjs` | 66 | the replay-equivalence test for valid journals; nothing holds its refusals |
 | `host/runtime.mjs` | about 300 | the host property against the model, crash tests, the five model traces, `host.test.mjs`, `host-faults.test.mjs` |
 | `host/journal.mjs` | 164 | `home-lock.test.mjs`, the busy-writer test, crash tests, the review's reproductions |
 | `host/feeds.mjs` | about 130 | the host property (replay from any cursor, late watchers), `host.test.mjs`, the contract script |
@@ -278,6 +280,11 @@ holds. The tests are frozen in this phase, so these are holes to close after it:
 | `runtime.mjs`: `bytes` recorded for work only | `bytes` on a judge call |
 | `ofs/index.mjs`: `model: null` in a worker file no longer falls back to the default | a worker with a null model |
 | `ofs/profile.mjs`: no check of extra fields on `start`, on an edge, on a gate (3) | an `x-` field in those three places |
+
+## Rule learned
+
+Passing tests are no evidence for code that only damaged or hostile input reaches. Before such a
+guard goes, run that input on the locked source and on the changed one and compare.
 
 ## Checks at the end
 
