@@ -25,12 +25,7 @@ export class Runtime {
     this.#bound = bound;
     this.#journal = new Journal(bound.home);
     this.#feeds = new Feeds(this.#journal, (id) => this.#unfinished.has(id));
-    try {
-      for (const id of this.#journal.unfinished()) this.#unfinished.set(id, this.#load(id));
-    } catch (error) {
-      this.#journal.close();
-      throw error;
-    }
+    for (const id of this.#journal.unfinished()) this.#unfinished.set(id, this.#load(id));
     // Work resumes after the caller has the API, so a client that only reads starts no call.
     setImmediate(() => {
       for (const task of this.#unfinished.values()) this.#dispatch(task);
