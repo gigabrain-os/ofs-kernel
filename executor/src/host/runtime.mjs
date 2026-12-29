@@ -170,10 +170,9 @@ export class Runtime {
       for (const { type, data } of page) {
         if (announced === 0) {
           const input = /** @type {EngineInput} */ ({ type, id, data });
-          ({
-            state,
-            records: { length: announced },
-          } = reduce(pinned.plan, state, input));
+          const step = reduce(pinned.plan, state, input);
+          state = step.state;
+          announced = step.records.length;
         }
         announced -= 1;
         seq += 1;
