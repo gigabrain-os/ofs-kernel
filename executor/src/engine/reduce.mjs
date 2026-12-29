@@ -26,18 +26,10 @@ export function request(plan, state) {
   if (state.phase === "workspace") return { ...context, kind: "workspace" };
   if (state.phase === "check") return checkRequest(plan, state, context);
   const prior = state.last === null ? undefined : state.results[state.last];
-  const evidence = { previous: prior?.text ?? null, answers: prior?.answers ?? {} };
-  if (state.phase === "work") return workRequest(plan, state, { ...context, ...evidence });
-  const condition = conditionAt(plan, state);
+  const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
+  if (state.phase === "work") return workRequest(plan, state, turn);
   const session = `${state.id}/${SCOPE}`;
-  return {
-    ...context,
-    ...evidence,
-    kind: "judge",
-    worker: plan.worker,
-    session,
-    prompt: condition,
-  };
+  return { ...turn, kind: "judge", worker: plan.worker, session, prompt: conditionAt(plan, state) };
 }
 
 /** @param {Plan} plan @param {TaskState} state @param {CallContext} context @returns {CheckRequest} */
@@ -138,8 +130,10 @@ function resume(plan, prior, input) {
   /** @type {Run} */
   const run = { plan, state: structuredClone(prior), records: [] };
   if (input.type === "gate.answered") answer(run, input.data);
-  else if (input.type === "cancelled") cancel(run, input.data);
-  else settle(run, input);
+  else if (input.type === "cancelled") {
+    run.records.push({ type: "cancelled", data: input.data });
+    finish(run, "cancelled");
+  } else settle(run, input);
   return run;
 }
 
@@ -164,12 +158,6 @@ function answer(run, data) {
   state.gate = null;
   state.status = "running";
   visitGates(run, state.index + 1);
-}
-
-/** @param {Run} run @param {{ by: string | null }} data */
-function cancel(run, data) {
-  run.records.push({ type: "cancelled", data });
-  finish(run, "cancelled");
 }
 
 /** @param {Run} run @param {EngineInput & { type: "prepared" | "returned" | "failed" }} input */
@@ -207,17 +195,12 @@ function advance(run, call, outcome) {
       const next = "Start a new task with a request the check accepts.";
       fail(run, "check", outcome.reason ?? `check ${call.check} refused the result`, next);
     }
-  } else judged(run, outcome.yes === true);
-}
-
-/** @param {Run} run @param {boolean} yes */
-function judged(run, yes) {
-  const { phase, index } = run.state;
-  if (phase === "gate") {
-    if (yes) openGate(run, index);
-    else visitGates(run, index + 1);
-  } else if (yes) route(run, index);
-  else leave(run, index + 1);
+  } else if (state.phase === "gate") {
+    // A judge said whether the condition of this gate or edge holds.
+    if (outcome.yes === true) openGate(run, state.index);
+    else visitGates(run, state.index + 1);
+  } else if (outcome.yes === true) route(run, state.index);
+  else leave(run, state.index + 1);
 }
 
 // The work of this visit is finished: its turn returned and its check, if any, passed.
