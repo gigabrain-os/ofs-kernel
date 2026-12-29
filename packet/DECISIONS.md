@@ -40,8 +40,20 @@ These add no operation, callback or command. Each fixes one reading of the exist
 - **returned carries the text.** A person cannot decide at a gate without seeing the work. The journal needs the text for replay anyway.
 - **visit is a number counted across the task.** It lets a function see whether an answer is older than the work it was given for.
 - **Several words need conditions.** An answer that sends work back must not pass through an unconditional target.
-- **failed is final.** A retry would need a second meaning for the terminal event.
+- **failed is final.** A retry would need a second meaning for the terminal event. Decision 8 gives the retry as a new task.
+
+## 7 · A remark on a task
+
+- **Use cases** A person sends a message to an agent while its turn runs, and the record must show it. A person records why a task failed, or that the work was finished by hand, on the task itself.
+- **Rejected** A store beside the journal for each of these, which is a second record that can disagree with the first and that replay and the home feed do not carry. One command for each kind of remark, which grows the surface with every consumer. Delivery of a message by the host, which would give the host a way into a running call.
+- **Compatibility** annotate is a fourth command kind and annotated a new event type. The operations stay three and the callbacks stay three. A task's state, its calls and their inputs are the same with and without annotations. annotated is the one event that may follow a terminal event, so a client must not take the last event of a task to be its end. No released host exists, so the journal stays at format 1.
+
+## 8 · A new task continues an ended one
+
+- **Use cases** A task failed at review because of a passing fault, and the person wants review run again without paying for the implementation twice. A task completed, and the person wants its last stage run again after correcting a prompt.
+- **Rejected** A retry command on the failed task, which gives the terminal event a second meaning and makes failed a state a task can leave. A new task with the earlier results copied into its request, which loses the sessions and the workspace and depends on a model repeating them. Reopening the task in place, which needs a rule for the visit limit and for watchers that closed at its end.
+- **Compatibility** from is an optional field of start. started gains from, and the workspace input gains from. A task started without it behaves as before. The named task is never changed. Inherited results carry visit 0, so a function still sees that they are older than any work of the new task. No released host exists, so the journal stays at format 1.
 
 ## Held back
 
-Starting at a named stage, settings for a stage in the factory file, a retry command and a version for each worker. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.
+Settings for a stage in the factory file and a version for each worker. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.
