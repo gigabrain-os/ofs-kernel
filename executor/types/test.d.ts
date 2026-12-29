@@ -146,3 +146,21 @@ type ScopeRun = {
   until: number | null;
   cut: number;
 };
+
+/** A task that ended before the one under test: how it ended, and the request and answers that led there. */
+type PastTask = {
+  status: Status;
+  flow: "gated" | "checked" | "renamed";
+  request?: string;
+  answers?: [text: string, note: string | null][];
+};
+
+/** What the last task of a chain begins with, given the IDs of the tasks before it, and what its first call receives. */
+type InheritedCase = {
+  name: string;
+  past: PastTask[];
+  flow: PastTask["flow"];
+  inherited: (ids: string[]) => unknown;
+  previous: string | null;
+  answers: unknown;
+};

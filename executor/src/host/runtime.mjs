@@ -122,13 +122,20 @@ export class Runtime {
     const plan = hashOf(text);
     const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
     const { dir: factory, request: asked, by, stage, from, until } = sent;
-    const id = randomUUID();
-    const begun = this.#started(id, { factory, request: asked, by, stage, from, until, plan });
-    if (begun.earlier !== null && !FINAL.includes(begun.earlier.status)) {
+    const named = from === null ? null : this.#find(from).state;
+    if (named !== null && !FINAL.includes(named.status)) {
       const next = "Continue a task once it has completed, failed or been cancelled.";
       throw fault("conflict", `task ${from} has not ended`, next, "from");
     }
-    const step = reduce(pinned.plan, null, begun);
+    // What the named task finished is older than any work of this one: visit 0.
+    const kept = Object.entries(named?.results ?? {})
+      .filter(([name]) => Object.hasOwn(compiled.plan.stages, name))
+      .map(([name, result]) => [name, { ...result, visit: 0 }]);
+    const results = Object.fromEntries(kept);
+    const inherited = named && { chain: named.chain, dir: named.dir, last: named.last, results };
+    const id = randomUUID();
+    const data = { factory, request: asked, by, stage, from, until, inherited, plan };
+    const step = reduce(pinned.plan, null, { type: "started", id, data });
     /** @type {Task} */
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
     this.#record(task, step, { command: { key: sent.key, content }, pinned: { ...pinned, text } });
@@ -179,14 +186,6 @@ export class Runtime {
     return { turn: turn.version, workspace: space, checks: pinnedChecks };
   }
 
-  // The start of a task as the engine takes it: one that continues another begins from the state
-  // that task ended in, which the journal holds and nothing changes.
-  /** @param {string} id @param {Started["data"]} data @returns {Started & { earlier: TaskState | null }} */
-  #started(id, data) {
-    const earlier = typeof data.from === "string" ? this.#find(data.from).state : null;
-    return { type: "started", id, data, earlier };
-  }
-
   /** @param {string} id @returns {Task} */
   #find(id) {
     return this.#unfinished.get(id) ?? this.#load(id);
@@ -216,8 +215,7 @@ export class Runtime {
         try {
           if (expected.length === 0) {
             const input = /** @type {EngineInput} */ ({ type, id, data });
-            const begun = input.type === "started" ? this.#started(id, input.data) : input;
-            ({ state, records: expected } = reduce(pinned.plan, state, begun));
+            ({ state, records: expected } = reduce(pinned.plan, state, input));
           }
           // The one reference to the compilation: started names the one the task row names.
           if (type === "started" && data.plan !== pinned.hash) throw new Error("other");

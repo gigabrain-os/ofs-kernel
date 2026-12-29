@@ -63,12 +63,22 @@ type TaskState = {
 
 type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean; ok?: boolean; reason?: string };
 
+/** What a task that continues another begins with, as its started event records it. */
+type Inherited = Pick<TaskState, "chain" | "last" | "dir" | "results">;
+
 type Started = {
   type: "started";
   id: string;
-  data: { factory: string; request: string; by: string | null; stage?: string | null; from?: string | null; until?: string | null; plan?: string };
-  /** The state the task named by from ended in. */
-  earlier?: TaskState | null;
+  data: {
+    factory: string;
+    request: string;
+    by: string | null;
+    stage?: string | null;
+    from?: string | null;
+    until?: string | null;
+    inherited?: Inherited | null;
+    plan?: string;
+  };
 };
 
 type EngineInput =

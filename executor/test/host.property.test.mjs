@@ -431,6 +431,34 @@ class Home {
     assert.deepEqual(call.from, task.from === null ? null : { task: task.from.id, dir });
   }
 
+  // started says what a continuation begins with: what the events of the named task add up to,
+  // over what that task began with itself.
+  /** @param {ModelTask} task */
+  inherited(task) {
+    const { from } = task;
+    const begun = this.live.find((event) => event.id === task.id);
+    if (from === null) return assert.equal(begun?.data.inherited, null);
+    const [first, ...events] = this.live.filter((event) => event.id === from.id);
+    const before = /** @type {Inherited | null} */ (first?.data.inherited);
+    let last = before?.last ?? null;
+    const results = { ...before?.results };
+    for (const { type, data } of events) {
+      const stage = String(data.stage);
+      if (type === "returned" && data.kind === "work") {
+        results[stage] = { visit: 0, text: String(data.text), answers: {} };
+        last = stage;
+      } else if (type === "gate.answered") {
+        const answer = { text: String(data.text), note: /** @type {string | null} */ (data.note) };
+        Object.assign(results[stage]?.answers ?? {}, { [String(data.name)]: answer });
+      }
+    }
+    const { stage, first: entry } = FLOWS[task.flow];
+    const kept = Object.entries(results).filter(([name]) => [stage, entry].includes(name));
+    const dir = FLOWS[from.flow].space ? join(this.store, "space") : null;
+    const expected = { chain: task.chain, dir, last, results: Object.fromEntries(kept) };
+    assert.deepEqual(begun?.data.inherited, expected);
+  }
+
   async finish() {
     const { api } = this.host();
     await this.verifyAll();
@@ -448,6 +476,7 @@ class Home {
       const waiting = turns(20).then(() => ({ done: false }));
       assert.equal((await Promise.race([late, waiting])).done, true, "a late watcher closes too");
     }
+    for (const task of this.model.tasks) this.inherited(task);
     const work = readLog(join(this.store, "work.log"));
     assert.equal(new Set(work).size, work.length, "no effect did its work twice");
     const calls = readLog(join(this.store, "calls.log"));

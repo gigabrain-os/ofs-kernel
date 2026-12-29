@@ -115,23 +115,22 @@ function begin(plan, prior, input) {
   if (prior !== null) {
     throw fault("conflict", `task ${prior.id} has already started`, "Read the task instead.");
   }
-  const { request: asked, stage: entry = null, until = null } = input.data;
+  const { request: asked, stage: entry = null, until = null, from = null } = input.data;
+  const { inherited = null } = input.data;
   if (typeof asked !== "string") throw broken("a task starts with a request as text");
+  if ((from === null) !== (inherited === null)) throw broken("from and inherited come together");
   for (const [field, name] of Object.entries({ stage: entry, until })) {
     if (name !== null && !Object.hasOwn(plan.stages, name)) {
       throw fault("invalid", `the plan has no stage ${name}`, "Name a stage of the plan.", field);
     }
   }
-  const earlier = input.earlier ?? null;
-  // What the earlier task finished is older than any work of this one: visit 0.
-  const kept = Object.entries(earlier?.results ?? {}).filter(([name]) =>
-    Object.hasOwn(plan.stages, name),
-  );
+  const own = { chain: input.id, dir: null, last: null, results: {} };
+  const { chain, dir, last, results } = inherited ?? own;
   /** @type {TaskState} */
   const state = {
     id: input.id,
-    chain: earlier === null ? input.id : earlier.chain,
-    from: earlier === null ? null : { task: earlier.id, dir: earlier.dir },
+    chain,
+    from: from === null ? null : { task: from, dir },
     entry,
     until,
     status: "running",
@@ -145,8 +144,8 @@ function begin(plan, prior, input) {
     index: 0,
     effect: null,
     text: null,
-    last: earlier === null ? null : earlier.last,
-    results: Object.fromEntries(kept.map(([name, result]) => [name, { ...result, visit: 0 }])),
+    last,
+    results,
     gate: null,
     output: null,
     error: null,

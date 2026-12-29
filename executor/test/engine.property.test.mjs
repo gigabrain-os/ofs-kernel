@@ -6,6 +6,7 @@ import { test } from "node:test";
 import * as fc from "fast-check";
 import { reduce } from "../src/engine/reduce.mjs";
 import { settings } from "./property.mjs";
+import { inheritedFrom } from "./support.mjs";
 
 const ID = "t";
 const NAMES = ["alpha", "beta", "gamma", "delta"];
@@ -557,12 +558,12 @@ await test("a task that continues another begins from its latest results, at vis
       const before = persisted(earlier);
       // Enter at a drawn stage of the new plan, or along start.to when the draw names none.
       const stage = Object.hasOwn(next.stages, NAMES[pick] ?? "") ? (NAMES[pick] ?? null) : null;
-      const data = { factory: "/f", request: "again", by: null, stage, from: ID };
+      const inherited = inheritedFrom(earlier, next);
+      const data = { factory: "/f", request: "again", by: null, stage, from: ID, inherited };
       const { state, request, records } = reduce(next, null, {
         type: "started",
         id: "u",
         data,
-        earlier,
       });
       assert.deepEqual(earlier, before, "the named task is not written into");
       assert.deepEqual(records[0], { type: "started", data });

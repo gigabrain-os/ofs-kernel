@@ -163,6 +163,15 @@ export function firstInputs(calls, events, where = "") {
   return [...first.values()];
 }
 
+// What started records for a task on `plan` that continues the one which ended in this state
+// (API.md): the latest results of the stages the plan has, each older than any work of the task.
+/** @param {TaskState} ended @param {Plan} plan @returns {Inherited} */
+export function inheritedFrom({ chain, dir, last, results }, plan) {
+  const kept = Object.entries(results).filter(([name]) => Object.hasOwn(plan.stages, name));
+  const older = kept.map(([name, { text, answers }]) => [name, { visit: 0, text, answers }]);
+  return { chain, dir, last, results: Object.fromEntries(older) };
+}
+
 /** @param {string} dir @param {string} [key] @returns {JsonObject} */
 export function start(dir, key = "start") {
   return { kind: "start", key, dir, request: "do it" };

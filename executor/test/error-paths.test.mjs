@@ -54,6 +54,10 @@ const DAMAGE = [
     "a start whose request is no text",
     (home) => rewrite(home, "started", (e) => ({ ...e, data: { ...e.data, request: 7 } })),
   ],
+  [
+    "a start that continues a task and does not say what it begins with",
+    (home) => rewrite(home, "started", (e) => ({ ...e, data: { ...e.data, from: "other" } })),
+  ],
   ["an announced event deleted", (home) => rewrite(home, "entered", () => null)],
   ["a recorded input deleted", (home) => rewrite(home, "returned", () => null)],
   [

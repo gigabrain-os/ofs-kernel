@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { reduce } from "../src/engine/reduce.mjs";
+import { inheritedFrom } from "./support.mjs";
 
 /** @type {Plan} */
 const LOOP = {
@@ -196,7 +197,8 @@ await test("a task that continues another keeps its results at visit 0 and its s
   /** @type {Plan} */
   const plan = { ...LOOP, start: [{ stage: "spin", when: "The request is clear." }] };
   const data = { factory: "/f", request: "again", by: null, stage: null, from: "t" };
-  const second = reduce(plan, null, { type: "started", id: "u", data, earlier });
+  const begun = { ...data, inherited: inheritedFrom(earlier, plan) };
+  const second = reduce(plan, null, { type: "started", id: "u", data: begun });
   assert.deepEqual(second.state.results, { spin: { visit: 0, text: "x", answers: {} } });
   assert.deepEqual(
     [second.state.chain, second.state.from, second.state.visit, second.state.effect],
@@ -220,7 +222,12 @@ await test("a task that continues another keeps its results at visit 0 and its s
     "the first visit sees the last finished result of the named task",
   );
   // A third task of the chain is named after the first, not after the one it continues.
-  const third = reduce(plan, null, { type: "started", id: "v", data, earlier: entered.state });
+  const inherited = inheritedFrom(entered.state, plan);
+  const third = reduce(plan, null, {
+    type: "started",
+    id: "v",
+    data: { ...data, from: "u", inherited },
+  });
   assert.deepEqual([third.state.chain, third.state.from?.task], ["t", "u"]);
 });
 

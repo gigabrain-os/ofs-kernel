@@ -14,7 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { FINAL, fault } from "../engine/reduce.mjs";
 
 // Raise FORMAT whenever a host would read an existing journal differently, pinned plans included.
-const FORMAT = 3;
+const FORMAT = 4;
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;

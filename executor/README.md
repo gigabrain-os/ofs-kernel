@@ -162,7 +162,7 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
   the operation that needs its state once it has ended. Watching loads no compilation. The same
   holds when `started` names another compilation than the task's row. A start that compiles to
   the hash of a stored row with other text is refused with `unsupported`, and the host goes on.
-- The journal is format 3; a home of format 2 is refused like any other format. A home of this
+- The journal is format 4; a home of format 2 or 3 is refused like any other format. A home of this
   format whose writer died, a commit cut off midway included, opens at its last commit and its
   pending call is made again. A journal of this format that another tool switched to
   write-ahead mode is returned to rollback mode.
@@ -186,6 +186,11 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
   it was given to. The terminal client prints line breaks and tabs as they are and every
   other control character as `\xNN`.
 - `data` of an `annotated` event is held as JSON writes it, and its size is that of this JSON.
+- `started` of a task that continues another carries `inherited`: the first task of the chain, the
+  directory of the named task, the stage it finished last and its latest results for the stages
+  of the new plan. The host reads the named task once, when the command arrives. A task is loaded
+  from its own events alone, so its cost is the same anywhere in a chain. When the named task
+  finished no visit of its own, `last` and `results` are what it inherited itself.
 - A task that continues another takes `previous` and `answers` from the stage the named task
   finished last. When the plan of the new task has no such stage they are null and `{}`. A
   condition on `start` is judged with `previous` null in a continued task too.
@@ -204,4 +209,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 356 of 600, ofs 460, host 946, cli 257, total 2,019 of 3,000.
+lines: engine 355 of 600, ofs 460, host 945, cli 257, total 2,017 of 3,000.
