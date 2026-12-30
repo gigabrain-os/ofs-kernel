@@ -1,62 +1,208 @@
-# OFS reference executor: clean-room build and review
+# OFS kernel
 
-A blind agent builds the executor in `executor/` from the design packet in `packet/`. A review pipeline in `review/` checks every change against the packet.
+A small engine that runs a software factory: work that passes through stages, done by AI agents, tested by checks and
+approved by people. You describe the factory in files. The kernel runs it one stage at a time, waits for people where you
+said it should, and keeps a record of everything that happened. Stop it at any moment, and it goes on where it was.
 
-| Path | What it is |
-|---|---|
-| `packet/` | The design packet, exported from `gigabrain-os/ofs-kernel` at the commit in `packet.commit`. The source of truth. |
-| `executor/` | The executor. The builder agent works here and sees only this folder and `packet/`. |
-| `launch-executor.sh` | Starts a builder session: sandboxed, offline, auto mode. |
-| `review/principles.md` | The register of principles every change is held to. |
-| `review/reviewer.md`, `followup.md`, `refuter.md` | Instructions for the reviewing agents: severity ranks, triggers, decision tree. |
-| `review/config.json` | Review blocks by risk level, reviewer model and effort, retired reproductions. |
-| `review/run.mjs` | The review pipeline. |
-| `review/out/` | One folder per review run: findings, report, verdict, reproductions. |
-| `review/snapshots/` | The executor as each review saw it, so a follow-up round can diff against it. |
+It runs factories written in the [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) (OFS) 0.2.0.
 
-## Setting up on a new machine
+- **Small.** About 2,000 lines of JavaScript, two dependencies, no server.
+- **Durable.** Each step is in a SQLite file before the next one starts. After a crash, open it again and it continues.
+- **Any agent.** You supply one function that calls your agent or model. The kernel contains none.
+- **People decide.** A gate stops the task until a person answers it, for a minute or a month.
 
-Requires Node 24 and Claude Code.
+A factory for software can look like this. Blue is an agent, green your own code, yellow a person:
 
-```sh
-cd executor
-npm ci --no-offline        # .npmrc keeps npm offline for the builder; this one install needs the network
-npm run check && npm test
-cd ..
-node review/run.mjs check  # hard checks, including every earlier reproduction
+```mermaid
+flowchart LR
+  request([Request]) --> plan[Plan]
+  plan --> approve{{Approve the plan?}}
+  approve -- revise --> plan
+  approve -- go --> build[Build]
+  build --> tests[/Tests pass?/]
+  tests -- yes --> review[Review]
+  tests -- no --> failed([Failed])
+  review -- changes needed --> build
+  review -- good --> ship{{Ship it?}}
+  ship -- not yet --> build
+  ship -- yes --> release[Release]
+  release --> done([Done])
+
+  classDef agent fill:#dbeafe,stroke:#2563eb,color:#111
+  classDef code fill:#dcfce7,stroke:#16a34a,color:#111
+  classDef person fill:#fef3c7,stroke:#d97706,color:#111
+  class plan,build,review,release agent
+  class tests code
+  class approve,ship person
 ```
 
-`executor/.claude/settings.json` holds the builder's sandbox. Its three `Read(~/__underworld/...)` deny rules name folders on the first machine; replace them with the folders that hold other runtimes on yours.
+> **Status:** before 1.0. The API can still change, and the kernel is not on npm yet.
 
-## Working loop
+## Try it
 
-1. **Builder.** Put instructions in `executor/review-feedback/README.md`, start a session in `executor/` and say: `Read review-feedback/README.md and do what it says.` For a new session:
-   `claude --strict-mcp-config --add-dir ../packet --permission-mode auto "<prompt>"`
-2. **Hard checks.** `node review/run.mjs check`
-3. **Review.**
-   - Fresh full review: `node review/run.mjs review`
-   - Review of one change: `node review/run.mjs review --base <git ref>`
-   - Same reviewer on what changed since its last round: `node review/run.mjs followup review/out/<run>`
-4. **Feedback.** Copy `report.md`, `findings.json`, `refutation.json` and `repro/*.mjs` from the run into `executor/review-feedback/`, change `../../../../executor/` to `../../` in the test imports, and write the README for the builder.
+You need Node 24.2 or later. No account and no model: the example uses a stand-in for the agent.
 
-A follow-up resumes the reviewer's Claude Code session, which lives on the machine that ran it. On another machine, start with a fresh `review`.
+```sh
+git clone https://github.com/gigabrain-os/ofs-kernel.git
+cd ofs-kernel/executor
+npm ci --omit=dev --no-offline
+export OFS_HOME="$PWD/.home"
+examples/launch.mjs start examples/snippet 'const double = (n) => n * 2'
+```
 
-## Decisions on record
+The task passes its check, then stops and asks you:
 
-- The `./cli` package export is a launcher entry outside the three-operation host surface (ARCH-2).
-- The README is enough documentation for the package (ARCH-5).
-- A foreign-format home is refused before the host creates anything of its own in it. SQLite's housekeeping on open is outside the rule (DUR-5).
-- A finding whose trigger this version of the code cannot produce is a question for the owner and stays out of the verdict.
-- Size ceilings are a design signal. Going over is reported and decided by the owner (ARCH-4).
+```text
+gate decision: Keep this source?
+answer with one of: keep | revise
+```
 
-## Open items
+Answer with the task's ID, which is printed above the question:
 
-- Exit rule: whether P1 findings keep blocking approval or go to a backlog once no reachable P0 remains.
-- Deletion pass on the executor once a review approves. `src/host/journal.mjs` is the first place to look.
-- One fresh full review before the core is frozen. Turn `refute` off in `review/config.json` after that.
-- Held-out fault tests written from `packet/API.md`, a scan of builder session logs for sandbox workarounds, and a similarity scan against `ofs-runtime`.
-- Delivery of review reports to GitHub pull requests.
+```sh
+examples/launch.mjs answer TASK keep
+```
+
+The task completes. [A full transcript](executor/docs/DEMO.md) also shows a failed check, a revision and a refused answer.
+
+## How it works
+
+A **factory** is a folder. `factory.yaml` holds the stages, and `workers/` holds the instructions of each worker:
+
+```yaml
+schemaVersion: "0.2.0"
+name: notes
+repositories: []
+workerDefaults: {model: haiku}
+blueprint:
+  worker: lead
+  start: {to: write}
+  stages:
+    write:
+      worker: author
+      prompt: Write one sentence on the subject of the request.
+      x-ref: {check: short}
+      gates:
+        approve: {prompt: Publish this?, outputs: publish}
+      to: end
+```
+
+This is what it does:
+
+```mermaid
+flowchart LR
+  request([Request]) --> write["write<br/>worker: author"]
+  write --> short[/"check: short"/]
+  short -- no --> failed([Failed])
+  short -- ok --> approve{{"gate: approve<br/>Publish this?"}}
+  approve -- publish --> done([Completed])
+
+  classDef agent fill:#dbeafe,stroke:#2563eb,color:#111
+  classDef code fill:#dcfce7,stroke:#16a34a,color:#111
+  classDef person fill:#fef3c7,stroke:#d97706,color:#111
+  class write agent
+  class short code
+  class approve person
+```
+
+| Word | Meaning |
+|---|---|
+| **Task** | One request on its way through the factory |
+| **Stage** | One step: a worker gets a prompt and returns text |
+| **Check** | Your code, run on the result of a stage. When it says no, the task fails |
+| **Gate** | A question to a person, with the answers that are allowed |
+| **Edge** (`to`) | Where the task goes next. It can depend on a condition, which a worker judges |
+| **Home** | The folder with the record of all tasks |
+
+## Use it in your program
+
+In the folder that holds your clone `ofs-kernel`, save the factory above as `notes/factory.yaml`. Then add its two workers:
+
+```sh
+mkdir -p notes/workers/lead notes/workers/author
+printf -- '---\nworkerRole: foreman\n---\nJudge only by what you are given.\n' > notes/workers/lead/worker.md
+printf -- '---\ndescription: Writes.\n---\nReturn only the sentence.\n' > notes/workers/author/worker.md
+```
+
+Save this as `run.mjs` beside them, and start it with `node run.mjs`. It calls Claude Code; any agent or API that returns text will do:
+
+```js
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { open } from "./ofs-kernel/executor/src/host/index.mjs";
+
+// Your agent: gets the stage, returns text.
+async function turn({ kind, prompt, system, request, previous, model }, signal) {
+  const ask = kind === "judge" ? `Answer yes or no: ${prompt}` : prompt;
+  const text = [ask, `Request: ${request}`, `Previous result: ${previous ?? "none"}`].join("\n\n");
+  const args = ["-p", text, "--model", model, "--system-prompt", system];
+  const call = promisify(execFile)("claude", args, { signal });
+  call.child.stdin.end();
+  const answer = (await call).stdout.trim();
+  return kind === "judge" ? { yes: /^yes/i.test(answer) } : { text: answer };
+}
+turn.version = "1";
+
+// Your check: gets the result, says whether it is good.
+const short = async ({ text }) => ({ ok: text.length < 300, reason: "longer than 300 characters" });
+short.version = "1";
+
+const home = resolve("home");
+mkdirSync(home, { recursive: true });
+const human = {}; // Whoever holds this object can answer for a person.
+const kernel = await open({ home, turn, checks: { short }, human });
+
+const dir = resolve("notes");
+const { id } = await kernel.send({ kind: "start", key: randomUUID(), dir, request: "the sea" });
+
+for await (const event of kernel.watch(id)) {
+  console.log(event.type, event.data.text ?? "");
+  if (event.type !== "gate.opened") continue;
+  const { gate } = await kernel.read(id); // Here a real program would ask a person.
+  await kernel.send({ kind: "answer", key: randomUUID(), id, gate: gate.id, text: "publish" }, human);
+}
+console.log(await kernel.read(id));
+await kernel.close();
+```
+
+### Three operations
+
+| Operation | What it does |
+|---|---|
+| `send(command, human?)` | `start`, `answer`, `pause`, `resume`, `cancel` or `annotate`. Returns once the command is recorded. The same `key` never takes effect twice |
+| `read(id)` | The task now: its status, stage, open gate, output or error |
+| `watch(id, after?)` | Every event of the task from the beginning, then live. `watch(null)` follows all tasks |
+
+### Three functions you supply
+
+| Function | When it is called |
+|---|---|
+| `turn` | A worker has work to do, or a condition to judge |
+| `checks` | A stage that names a check has finished |
+| `workspace` | Once per task, to prepare a folder, when the factory names repositories |
+
+Each has a `version`. A task that began with one version is held, not continued, when you open the home with another.
+
+## Good to know
+
+- **After a crash** a call that had not finished is made again with the same `effect` ID. If your function changes something
+  outside, use that ID to see whether it already did.
+- **A failed task stays failed.** Start a new one with `from` to continue it with its earlier results.
+- **One process writes a home at a time.** A second one is refused.
+- **Your functions are not sandboxed.** They run with the rights of your program.
+- **It does not** call models, create Git branches, retry failed work or show a user interface. That is left to what you
+  build on it.
+
+## Read more
+
+- [Reference](executor/README.md): the command line, everything a factory may contain, limits and errors
+- [API contract](packet/API.md): the exact rules for each operation, event and function
+- [Design decisions](packet/DECISIONS.md): why it works the way it does
+- [Contributing](CONTRIBUTING.md): how the kernel is built, tested and reviewed
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The specification and its schemas in `packet/upstream` have their own licenses beside them.
+MIT, see [LICENSE](LICENSE). The Open Factory Spec and its schemas, in `packet/upstream`, are under MIT too, copyright Warp.
