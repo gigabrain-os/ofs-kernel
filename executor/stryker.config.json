@@ -1,7 +1,11 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
-  "commandRunner": { "command": "npm test && NODE_OPTIONS=\"$NODE_OPTIONS --import ./test/no-full-flush.mjs\" npm run -s contract" },
+  "commandRunner": { "command": "node test/mutation/mutant.mjs" },
   "mutate": ["src/**/*.mjs"],
-  "reporters": ["json", "clear-text", "progress"],
+  "reporters": ["json", "clear-text", "progress-append-only"],
+  "incremental": true,
+  "incrementalFile": "reports/mutation/incremental.json",
+  "timeoutMS": 3600000,
+  "cleanTempDir": "always",
   "concurrency": 8
 }
