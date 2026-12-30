@@ -499,14 +499,14 @@ await test("a root description is accepted and stays out of the plan", async (t)
 await test("gates keep their declared order", async (t) => {
   const yaml = BASE.replace(
     "review: {prompt: Good?, outputs: go | redo}",
-    "7th: {prompt: Z?, outputs: go | redo}\n        alpha: {prompt: A?, when: Sometimes., outputs: ok}",
+    "zeta: {prompt: Z?, outputs: go | redo}\n        7th: {prompt: A?, when: Sometimes., outputs: ok}",
   );
   const { plan } = await compile(await factory(await scratch(t), yaml));
   assert.deepEqual(
     plan.stages.show?.gates.map((gate) => [gate.name, gate.when]),
     [
-      ["7th", null],
-      ["alpha", "Sometimes."],
+      ["zeta", null],
+      ["7th", "Sometimes."],
     ],
   );
 });

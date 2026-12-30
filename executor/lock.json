@@ -74,7 +74,7 @@
   "test/mutation/run.mjs": "107ab4744f109390ff4f6997559b4fa30377ddb108a7964d126ca4aab6f8e403",
   "test/no-full-flush.mjs": "5abf98337f600a795f0b46563bfcb97178bf2208d9d2128eb0a18dd0c696e65a",
   "test/ofs.property.test.mjs": "149f3c01472a043e19a5cdbbefc5a7f6d977843ee90b7d1a359e7f1daf4ee50b",
-  "test/ofs.test.mjs": "eb72f66c605a8590b34225d64831640b5b824270cda8cd1de89f01f0478c566a",
+  "test/ofs.test.mjs": "06b4cf1bdbfaebdb01a76dbe8c917a672d15c29aa3cf4f1265c762e0dde0699c",
   "test/property.mjs": "1221bdd3218cc376f1aca45e51c94688c6e79d2ae90a3fd322c5a172aa3590ef",
   "test/readme.test.mjs": "7fc7d00d032456b5fbb3709e130597e2b077ee489437e4aa55874f9676991b2a",
   "test/scopes.property.test.mjs": "bbf6f9f31d4d6ded1bb3bbd24ad309876b1f32232ec25b7e0260555ae52a6879",
