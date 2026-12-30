@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
@@ -61,8 +62,10 @@ async function observe(root) {
 /** @param {import("node:test").TestContext} t @param {string} dir @param {CrashRun} words @param {CrashPoint} [point] */
 async function survive(t, dir, words, point) {
   const root = await scratch();
-  if (point !== undefined)
+  if (point !== undefined) {
     assert.equal(await runChild(root, dir, point, words), KILLED, JSON.stringify(point));
+    assert.ok(existsSync(join(root, "store-died")), `it died at ${JSON.stringify(point)}`);
+  }
   assert.equal(await runChild(root, dir, {}, words), 0, `restart after ${JSON.stringify(point)}`);
   return observe(root);
 }

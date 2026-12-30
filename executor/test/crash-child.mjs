@@ -1,7 +1,7 @@
 // Drives one task to its end and then a second that continues it, and records the home feed.
 // Dies at the crash point it is given: at an event, around a call, or after a command returned. The gates of each task are answered with the words it is
 // given, in order, then with go. Remarks go in while a call runs, at every gate and after the end.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { open } from "../src/host/index.mjs";
@@ -13,7 +13,11 @@ const crash = JSON.parse(point);
 /** @type {CrashRun} */
 const { words, stage, again } = JSON.parse(given);
 const ENDS = ["completed", "failed", "cancelled"];
-const die = () => process.kill(process.pid, "SIGKILL");
+// It leaves a mark, because on Windows an error of this program ends with the same exit code.
+const die = () => {
+  writeFileSync(`${store}-died`, "");
+  process.kill(process.pid, "SIGKILL");
+};
 const feedLog = join(store, "feed.log");
 const human = {};
 let calls = readLog(join(store, "work.log")).length;
