@@ -11,7 +11,7 @@ const root=await mkdtemp(join(tmpdir(),'ofs-contract-'));
 const fixtures=join(root,'fixtures');
 let api,human;
 const calls=[],checked=[],spaces=[];
-let halted=null,settled=false;
+let halted=null,settle;
 let release;
 const held=new Promise(r=>{release=r});
 const check=async ({text,dir,results})=>{a.ok(dir && results);checked.push(text);return {ok:text.startsWith('def '),reason:'expected a function'}};
@@ -27,7 +27,7 @@ const turn=async (x,signal,report)=>{
   if(x.request==='slow'){await held;report({note:'half'})}
   if(x.request==='halt' && !halted){
     halted=x;
-    await new Promise((_,no)=>signal.addEventListener('abort',()=>setTimeout(()=>{settled=true;report({note:'late'});no(new Error('stopped'))},20)));
+    await new Promise((_,no)=>signal.addEventListener('abort',()=>{settle=()=>{report({note:'late'});no(new Error('stopped'))}}));
   }
   if(x.kind==='judge'){
     a.equal(x.worker==='lead',x.session===calls.find(y=>y.task===x.task && y.kind==='judge' && y.worker==='lead')?.session);
@@ -246,8 +246,10 @@ try{
   a.equal(calls.filter(x=>x.task===halt.id).length,1);a.ok(calls.length>before);
   const on=await api.send(resume,human);
   a.equal('paused' in on,false);a.equal(on.seq,stopped.seq+1);
+  for(let i=0;i<20;i++)await new Promise(setImmediate);
+  a.equal(calls.filter(x=>x.task===halt.id).length,1);
+  settle();
   await until(halt.id,'completed');
-  a.equal(settled,true);
   const twice=calls.filter(x=>x.task===halt.id);
   a.deepEqual(twice[1],twice[0]);a.equal(new Set(twice.map(x=>x.effect)).size,twice.length-1);
   await bad(api.send({...pause,key:'halt-4'},human),'conflict');
