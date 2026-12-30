@@ -48,7 +48,7 @@ type AnswerCommand = {
   by: string | null;
 };
 
-type CancelCommand = { kind: "cancel"; key: string; id: string; by: string | null };
+type MarkCommand = { kind: "cancel" | "pause" | "resume"; key: string; id: string; by: string | null };
 
 type AnnotateCommand = {
   kind: "annotate";
@@ -59,7 +59,7 @@ type AnnotateCommand = {
   by: string | null;
 };
 
-type Command = StartCommand | AnswerCommand | CancelCommand | AnnotateCommand;
+type Command = StartCommand | AnswerCommand | MarkCommand | AnnotateCommand;
 
 type Snapshot = {
   id: string;
@@ -70,6 +70,7 @@ type Snapshot = {
   gate?: OpenGate;
   output?: string;
   error?: FaultData;
+  paused?: true;
 };
 
 type TaskEvent = { id: string; seq: number; pos: number; type: string; data: JsonObject };
@@ -99,7 +100,8 @@ type PinnedVersions = { turn: string; workspace: string | null; checks: Record<s
 
 type Pinned = Compiled & { hash: string; versions: PinnedVersions };
 
-type RunningCall = { effect: string; abort: AbortController };
+/** effect is null once the call was aborted: what it comes to is dropped. */
+type RunningCall = { effect: string | null; abort: AbortController };
 
 type Task = {
   id: string;

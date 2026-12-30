@@ -39,6 +39,8 @@ type TaskState = {
   /** What the start command said the workspace needs. */
   workspace: JsonObject | null;
   status: Status;
+  /** Whether a person holds the task: it keeps its place and has no request until resumed. */
+  paused: boolean;
   request: string;
   dir: string | null;
   /** Effects issued so far; the next effect ID is derived from it. */
@@ -84,13 +86,18 @@ type Started = {
   };
 };
 
+type Hold =
+  | { type: "paused"; data: { by: string | null } }
+  | { type: "resumed"; data: { by: string | null } };
+
 type EngineInput =
   | Started
   | { type: "annotated"; data: { type: string; data: JsonObject; by: string | null } }
   | { type: "prepared" | "returned"; data: CallOutcome }
   | { type: "failed"; data: { effect: string; error: FaultData } }
   | { type: "gate.answered"; data: { gate: string; text: unknown; note: string | null; by: string | null } }
-  | { type: "cancelled"; data: { by: string | null } };
+  | { type: "cancelled"; data: { by: string | null } }
+  | Hold;
 
 type EngineRecord = { type: string; data: Record<string, unknown> };
 

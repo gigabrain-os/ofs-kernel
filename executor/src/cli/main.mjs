@@ -12,6 +12,8 @@ const USAGE = `usage: ofs [--home DIR] [--json] COMMAND
   watch TASK [--after SEQ]                         show the record, then follow to the next pause
   answer TASK [WORD] [--gate ID] [--note TEXT] [--key K] [--by WHO]
   cancel TASK [--key K] [--by WHO]
+  pause TASK [--key K] [--by WHO]                  stop its call and hold it, also over a restart
+  resume TASK [--key K] [--by WHO]                 let it go on and follow it to its next pause
   feed [--after POS] [--follow]                    events of every task in the home
 The home is --home, else $OFS_HOME, else ~/.ofs. One process at a time writes a home.`;
 const UNEXPECTED =
@@ -32,7 +34,7 @@ const SHOWN =
 const OBSERVER = "this terminal has no trusted functions";
 const FINAL = new Set(["completed", "failed", "cancelled"]);
 /** @type {Record<string, (context: CliContext) => Promise<void>>} */
-const COMMANDS = { start, read, watch, answer, cancel, feed };
+const COMMANDS = { start, read, watch, answer, cancel: mark, pause: mark, resume: mark, feed };
 
 // Run one command against a home. A launcher calls this with the operator's trusted functions.
 /** @param {Wiring} [wiring] @param {string[]} [argv] @returns {Promise<void>} */
@@ -48,7 +50,7 @@ export async function run(wiring, argv = process.argv.slice(2)) {
     const human = {};
     const home = flags.home ?? process.env.OFS_HOME ?? join(homedir(), ".ofs");
     api = await open({ ...(wiring ?? { turn: observe, checks: {} }), home, human });
-    await command({ api, human, flags, args, wired: wiring !== undefined });
+    await command({ api, human, name, flags, args, wired: wiring !== undefined });
   } catch (error) {
     process.exitCode = 1;
     process.stderr.write(`${describeError(error, json)}\n`);
@@ -129,9 +131,11 @@ async function answeredGates(api, id, seq) {
 }
 
 /** @param {CliContext} context */
-async function cancel({ api, human, flags, args }) {
-  const command = { kind: "cancel", key: keyOf(flags, "cancel"), id: taskOf(args), by: flags.by };
-  print(flags, await api.send(command, human));
+async function mark({ api, human, name, flags, args }) {
+  const id = taskOf(args);
+  const { seq } = await api.read(id);
+  const sent = await api.send({ kind: name, key: keyOf(flags, name), id, by: flags.by }, human);
+  print(flags, name === "resume" ? await follow(api, id, seq, flags) : sent);
 }
 
 /** @param {CliContext} context */
@@ -153,14 +157,15 @@ function idle() {
   });
 }
 
-// Print what happens to a task after `after` until it pauses at a gate, is held or ends.
+// Print what happens to a task after `after` until it waits at a gate, is paused or held, or ends.
 /** @param {Api} api @param {string} id @param {number} after @param {CliFlags} flags @returns {Promise<Snapshot>} */
 async function follow(api, id, after, flags) {
   /** @param {number} seen */
   const settled = async (seen) => {
     const snapshot = await api.read(id);
-    const paused = snapshot.status !== "running" || snapshot.error !== undefined;
-    return paused && snapshot.seq <= seen ? snapshot : null;
+    const { status, error, paused } = snapshot;
+    const still = status !== "running" || error !== undefined || paused;
+    return still && snapshot.seq <= seen ? snapshot : null;
   };
   let snapshot = await settled(after);
   if (snapshot !== null) return snapshot;
@@ -178,13 +183,14 @@ function print(flags, snapshot) {
     process.stdout.write(`${JSON.stringify(snapshot)}\n`);
     return;
   }
-  const { id, status, stage, gate, output, error, dir } = snapshot;
+  const { id, status, stage, gate, output, error, dir, paused } = snapshot;
   const lines = [`task ${id} is ${status}${stage === undefined ? "" : ` at ${stage}`}`];
   if (dir !== undefined) lines.push(`workspace ${dir}`);
   if (gate !== undefined) {
     lines.push(`gate ${gate.name}: ${gate.prompt}`, `answer with one of: ${gate.outputs}`);
     lines.push(`  ofs answer ${id} WORD --gate ${gate.id}`);
   }
+  if (paused) lines.push("paused, resume it with:", `  ofs resume ${id}`);
   if (output !== undefined) lines.push(`output: ${output}`);
   if (error !== undefined) {
     const held = FINAL.has(status) ? "" : "held, ";

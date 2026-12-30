@@ -15,6 +15,9 @@ type TrustedInput = {
   report: Report;
 };
 
+/** A call that hangs until the test settles it. */
+type HeldCall = { signal: AbortSignal; report: Report; settle: () => void };
+
 type TurnScript = (input: TrustedInput) => unknown;
 
 /** Where a crash child dies: at the nth event its feed consumer logged, around its nth call, or after the nth command it sent has returned. */

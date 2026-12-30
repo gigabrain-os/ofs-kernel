@@ -18,7 +18,7 @@ API 1 and local blueprint profile 1 of the build packet. Requires Node 24.
 ```js
 import { open } from "ofs-executor";
 
-const human = {}; // the capability: answer, cancel and annotate need this exact object
+const human = {}; // the capability: every command but start needs this exact object
 const api = await open({ home, turn, checks: { parses }, workspace, limits: { stall: 600_000 }, human });
 const { id } = await api.send({ kind: "start", key: "order-17", dir: "/factories/repair", request: "…" });
 for await (const event of api.watch(id)) if (event.type === "gate.opened") break;
@@ -47,6 +47,16 @@ or skipped; the edges of the stage are left unjudged. `workspace` is a JSON obje
 refuses it.
 `annotate` (`key id type data? by?`) records a remark as one `annotated` event and changes
 nothing else; a consumer reads it from `watch`. The terminal client sends neither yet.
+
+`pause` (`key id by?`) holds one task until `resume` (`key id by?`), also over a restart, while
+the other tasks go on. Each is recorded as one event, `paused` or `resumed`, with `by`. The
+snapshot carries `paused: true` meanwhile; status, stage and an open gate stay as they are. The
+signal of a running call is aborted, and what the call still returns or reports is dropped; a
+function that ignores its signal may go on working outside. On resume the call is made again
+with the same effect ID and input and with new clocks, but not before the aborted one has
+settled. An open gate can be answered while the task is paused: the answer is recorded, and what
+follows from it waits for resume. A pause of a paused task, a resume of one that is not, and
+either on an ended task fail with `conflict`.
 
 ## Nested scopes
 
@@ -80,14 +90,18 @@ ofs read TASK                                               # snapshot; add --js
 ofs watch TASK [--after SEQ]                                # the record, then live to the next pause
 examples/launch.mjs answer TASK keep --gate GATE --note 'why' --by user:ana
 ofs cancel TASK
+ofs pause TASK                                              # stop its call and hold it, also over a restart
+examples/launch.mjs resume TASK                             # let it go on, then follow to the next pause
 ofs feed [--after POS] [--follow]                           # every task of the home
 ```
 
 Each command is one process that opens the home, acts and closes it, so a task survives between
 commands at any point. `answer` without a word asks at the terminal; `--gate` ties a scripted
-answer to the gate that was shown. Run bare, `ofs` wires no functions: it inspects, answers and
-cancels, every task is held while it is open, and `start` is refused with `unbound`. Faults
-print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and exit 1.
+answer to the gate that was shown. A command that follows a task also stops when the task is
+paused, says how to resume it and exits 0. Run bare, `ofs` wires no functions: it inspects,
+answers, cancels, pauses and resumes, every task is held while it is open, and `start` is refused
+with `unbound`. Faults print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`,
+and exit 1.
 
 ## What stays with the operator
 
@@ -212,4 +226,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 356 of 600, ofs 460, host 954, cli 257, total 2,027 of 3,000.
+lines: engine 373 of 600, ofs 460, host 956, cli 263, total 2,052 of 3,000.

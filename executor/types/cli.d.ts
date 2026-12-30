@@ -12,4 +12,4 @@ type CliFlags = {
   follow?: boolean;
 };
 
-type CliContext = { api: Api; human: object; flags: CliFlags; args: string[]; wired: boolean };
+type CliContext = { api: Api; human: object; name: string; flags: CliFlags; args: string[]; wired: boolean };

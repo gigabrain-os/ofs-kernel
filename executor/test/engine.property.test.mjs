@@ -83,6 +83,7 @@ const move = fc.oneof(
   { weight: 12, arbitrary: fc.constant("settle") },
   { weight: 1, arbitrary: fc.constantFrom("stale", "repeat", "restart", "badword", "stalegate") },
   { weight: 2, arbitrary: fc.constant("remark") },
+  { weight: 1, arbitrary: fc.constant("hold") },
 );
 const choiceArb = fc.record({
   move,
@@ -160,7 +161,9 @@ function answered(gate, text, note) {
 function settling(plan, step, choice, judge) {
   const { request, state } = step;
   if (request === null) {
-    if (state.gate === null) return { type: "cancelled", data: { by: null } };
+    if (state.gate === null) {
+      return { type: state.paused ? "resumed" : "cancelled", data: { by: null } };
+    }
     const words = state.gate.outputs.split(" | ");
     const note = choice.yes ? choice.text : null;
     return answered(state.gate.id, words[choice.pick % words.length], note);
@@ -187,6 +190,13 @@ function disturbing(step, choice, last) {
       data: { type: choice.text, data, by: choice.ok ? "user:ana" : null },
     };
   }
+  if (choice.move === "hold") {
+    // Paused twice, resumed twice, or the late result of the call the pause aborted.
+    if (state.paused && state.effect !== null && !choice.yes) {
+      return { type: "returned", data: { effect: state.effect, text: choice.text, yes: true } };
+    }
+    return { type: choice.ok === state.paused ? "resumed" : "paused", data: { by: null } };
+  }
   if (choice.move === "restart") return started(state);
   if (choice.move === "repeat") return last ?? started(state);
   if (choice.move === "stale") {
@@ -209,6 +219,8 @@ function refusalOf(step, input) {
   if (input.type === "annotated") return null;
   if (FINAL.includes(state.status) || input.type === "started") return "conflict";
   if (input.type === "cancelled") return null;
+  if (input.type === "paused") return state.paused ? "conflict" : null;
+  if (input.type === "resumed") return state.paused ? null : "conflict";
   if (input.type === "gate.answered") {
     if (state.gate === null || state.gate.id !== input.data.gate) return "conflict";
     const declared = state.gate.outputs.split(" | ");
@@ -271,6 +283,8 @@ class Walk {
       assert.deepEqual(records, [{ type: "annotated", data: { ...input.data, ...where } }]);
       return;
     }
+    if (input.type === "paused") assert.deepEqual(records, [input], "a pause does nothing else");
+    if (step.state.paused) assert.equal(records.length, 1, "nothing follows while it is paused");
     const issued = records.filter((record) => record.type === "requested");
     assert.ok(issued.length <= 1, "one input issues at most one request");
     for (const [index, record] of records.entries()) {
@@ -331,7 +345,7 @@ class Walk {
       assert.equal(data.output, this.previous ?? "", "end returns the last output");
       this.end = "completed";
     } else if (type === "cancelled") this.end = "cancelled";
-    else assert.equal(type, "started");
+    else assert.ok(["started", "paused", "resumed"].includes(type), type);
   }
 
   /** @param {Record<string, unknown>} data */
@@ -443,9 +457,12 @@ class Walk {
 // What a step says about the task, whatever led to it.
 /** @param {Step} step @param {Walk} walk */
 function invariants({ state, request }, walk) {
-  assert.equal(request?.effect ?? null, state.effect, "the request is the one outstanding effect");
+  const asked = state.paused ? null : state.effect;
+  assert.equal(request?.effect ?? null, asked, "the request is the one outstanding effect");
   assert.equal(state.status === "waiting", state.gate !== null, "waiting means an open gate");
-  assert.equal(state.status === "running", request !== null, "a running task has its one call");
+  const goes = state.status === "running" && !state.paused;
+  assert.equal(goes, request !== null, "a running task has its one call unless it is paused");
+  assert.ok(!state.paused || !FINAL.includes(state.status), "a task that ended is not paused");
   assert.ok(state.visit <= LAST_VISIT);
   assert.deepEqual(state.results, walk.results, "the latest result of each finished stage");
   if (request === null) return;
@@ -593,6 +610,40 @@ await test("a journal replayed without its annotated events ends in the same tas
     { ...settings(200), examples: [[ROUND, REMARKED]] },
   );
   assert.ok(remarks > 0 && afterEnd > 0, "remarks were drawn, some after the end of a task");
+});
+
+await test("a task that was paused and resumed at any places does what it does without", async () => {
+  let pauses = 0;
+  let answers = 0;
+  await fc.assert(
+    fc.property(planArb, scriptArb, (plan, drawnScript) => {
+      const { step, records } = play(plan, { ...drawnScript, cancelAt: null });
+      const by = { by: null };
+      const last = step.state.paused
+        ? reduce(plan, step.state, { type: "resumed", data: by })
+        : step;
+      if (last !== step) records.push(...last.records);
+      for (const [index, { type }] of records.entries()) {
+        if (type === "paused") pauses += 1;
+        if (type === "gate.answered" && records[index + 1]?.type === "resumed") answers += 1;
+      }
+      const aside = ["paused", "resumed", "annotated"];
+      const bare = records.filter((record) => !aside.includes(record.type));
+      /** @type {EngineRecord[]} */
+      const again = [];
+      /** @type {Step | undefined} */
+      let plain;
+      while (again.length < bare.length) {
+        const input = /** @type {EngineInput} */ ({ id: ID, ...bare[again.length] });
+        plain = reduce(plan, plain?.state ?? null, input);
+        again.push(...plain.records);
+      }
+      assert.deepEqual(again, bare);
+      assert.deepEqual([plain?.state, plain?.request], [last.state, last.request]);
+    }),
+    settings(200),
+  );
+  assert.ok(pauses > 0 && answers > 0, "pauses were drawn, some with an answer before the resume");
 });
 
 await test("a task that continues another begins from its latest results, at visit 0, in its sessions", async () => {

@@ -8,6 +8,7 @@ import { hashOf, Journal } from "./journal.mjs";
 
 const RECOVER = "Make the home writable, open it again and send the command again with its key.";
 const REOPEN = "Open the home again.";
+const MARKS = /** @type {const} */ ({ cancel: "cancelled", pause: "paused", resume: "resumed" });
 // The settings of a worker a turn function may enforce, in the order a refusal names them.
 /** @type {(keyof Settings)[]} */
 export const SETTINGS = ["harness", "runner", "secrets", "mcpServers", "hooks", "networkPolicy"];
@@ -46,8 +47,7 @@ export class Runtime {
     this.#requireOpen();
     const sent = normalize(command);
     if (sent.kind !== "start" && authority !== this.#bound.human) {
-      const next =
-        "Send answers, cancellations and remarks from the terminal that holds the human capability.";
+      const next = "Send it from the terminal that holds the human capability.";
       throw fault("forbidden", `${sent.kind} needs the human capability of this open host`, next);
     }
     const hash = hashOf(JSON.stringify(sent));
@@ -60,9 +60,9 @@ export class Runtime {
     const input =
       sent.kind === "answer"
         ? { type: "gate.answered", data: { gate: sent.gate, text: sent.text, note: sent.note, by } }
-        : sent.kind === "cancel"
-          ? { type: "cancelled", data: { by } }
-          : { type: "annotated", data: { type: sent.type, data: sent.data, by } };
+        : sent.kind === "annotate"
+          ? { type: "annotated", data: { type: sent.type, data: sent.data, by } }
+          : { type: MARKS[sent.kind], data: { by } };
     const step = reduce(task.pinned.plan, task.state, input);
     this.#record(task, step, { command: { key: sent.key, hash } });
     return snapshot(task);
@@ -265,9 +265,10 @@ export class Runtime {
     task.seq += events.length;
     if (FINAL.includes(task.state.status)) this.#unfinished.delete(task.id);
     else this.#unfinished.set(task.id, task);
-    if (task.running !== null && task.running.effect !== task.state.effect) {
+    // A call the task no longer waits for is aborted, and is in the way until its function settles.
+    if (task.running !== null && task.running.effect !== step.request?.effect) {
+      task.running.effect = null;
       task.running.abort.abort();
-      task.running = null;
     }
     this.#feeds.publish(events);
     // Dispatch waits for the next turn of the event loop, after the commit is visible to watchers.
@@ -316,9 +317,10 @@ export class Runtime {
       const { type, data } = await call(fn, input, { abort, limits: this.#bound.limits, report })
         .then((returned) => outcome(pending, returned))
         .catch((error) => failure(pending, error));
-      // A call aborted by cancellation or close settles late; its task has moved on or stays pending.
-      if (this.#closed || task.running !== running) return;
+      if (this.#closed) return;
       task.running = null;
+      // What an aborted call came to is dropped. A task resumed meanwhile makes it again.
+      if (running.effect === null) return this.#dispatch(task);
       const measured = { binding, elapsed: Math.round(performance.now() - began), ...size };
       const settled = /** @type {EngineInput} */ ({ type, data: { ...data, ...measured } });
       this.#record(task, reduce(task.pinned.plan, task.state, settled));
@@ -390,5 +392,6 @@ function snapshot({ state, seq, held }) {
   // A hold stands only while work or a gate lies ahead; a finished task shows its outcome.
   const error = state.error ?? (FINAL.includes(state.status) ? null : held);
   if (error !== null) view.error = error;
+  if (state.paused) view.paused = true;
   return structuredClone(view);
 }

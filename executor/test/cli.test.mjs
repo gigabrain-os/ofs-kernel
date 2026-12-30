@@ -6,7 +6,8 @@ import process from "node:process";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { run as client } from "../src/cli/main.mjs";
-import { FACTORIES, factory, scratch, wiring } from "./support.mjs";
+import { Runtime } from "../src/host/runtime.mjs";
+import { FACTORIES, factory, scratch, waitFor, wiring } from "./support.mjs";
 
 const LAUNCHER = join(import.meta.dirname, "launcher.mjs");
 const BARE = join(import.meta.dirname, "../src/cli/main.mjs");
@@ -379,10 +380,13 @@ await test("a command without what it needs is invalid, and an unexpected error 
   const home = join(root, "home");
   const ofsHere = terminal(t, home, wiring());
   const dir = await factory(root, FACTORIES.gated);
-  for (const args of [[], ["start"], ["start", dir], ["read"], ["watch"], ["answer"], ["cancel"]]) {
+  for (const args of [[], ["start"], ["start", dir], ["read"], ["watch"], ["answer"]]) {
     const refused = await ofsHere(args);
     assert.deepEqual([refused.code, refused.out], [1, ""], args.join(" "));
     assert.match(refused.err, /^invalid: /);
+  }
+  for (const name of ["cancel", "pause", "resume"]) {
+    assert.match((await ofsHere([name])).err, /^invalid: name a task\n/);
   }
   assert.match((await ofsHere(["start", dir, "write", "--by", ""])).err, /^invalid: .*\(by\)\n/);
   const broken = Object.defineProperty(wiring(), "turn", {
@@ -433,4 +437,70 @@ await test("without --home and OFS_HOME the home is .ofs in the home directory o
   delete process.env.OFS_HOME;
   await client(wiring(), ["feed"]);
   assert.deepEqual(await readdir(user), [".ofs"]);
+});
+
+await test("pause prints the paused task and how to resume it; resume follows it on", async (t) => {
+  const root = await scratch(t);
+  const ofsHere = terminal(t, join(root, "home"), wiring());
+  const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
+  const pause = ["pause", id, "--key", "k1", "--by", "user:ana"];
+  const paused = await ofsHere(pause);
+  assert.equal(paused.code, 0, paused.err);
+  const shown = `^task ${id} is waiting at draft\ngate review: .*\n.*\n.*\npaused.*\n  ofs resume ${id}\n$`;
+  assert.match(paused.out, new RegExp(shown), "the snapshot, and no record");
+  assert.equal((await ofsHere(pause)).out, paused.out, "the same key again");
+  assert.match((await ofsHere(["pause", id])).err, /^conflict: the task is already paused\n/);
+  assert.equal(jsonLines((await ofsHere(["read", id, "--json"])).out)[0]?.paused, true);
+
+  // An answer is taken, and the client does not wait for what follows it.
+  const answered = await ofsHere(["answer", id, "redo"]);
+  assert.equal(answered.code, 0, answered.err);
+  assert.match(answered.out, /gate\.answered .*\ntask \S+ is running at draft\npaused/);
+  assert.match((await ofsHere(["watch", id])).out, /paused {8}by="user:ana"\n/);
+
+  const resume = ["resume", id, "--key", "k2", "--by", "user:ben"];
+  const resumed = await ofsHere(resume);
+  assert.equal(resumed.code, 0, resumed.err);
+  assert.match(resumed.out, /^ +\d+ resumed {7}by="user:ben"\n +\d+ requested /);
+  assert.match(resumed.out, /gate\.opened .*\ntask \S+ is waiting at draft\n/);
+  assert.doesNotMatch(resumed.out, /^paused/m);
+  assert.match(
+    (await ofsHere(resume)).out,
+    /^task \S+ is waiting at draft\n/,
+    "the same key again",
+  );
+  assert.match((await ofsHere(["resume", id])).err, /^conflict: the task is not paused\n/);
+});
+
+await test("a client that follows a task stops when another client of its host pauses it", async (t) => {
+  const root = await scratch(t);
+  let visits = 0;
+  const wired = wiring(({ kind, signal }) => {
+    if (kind !== "work" || ++visits === 1) return undefined;
+    return new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("stop"))));
+  });
+  const ofsHere = terminal(t, join(root, "home"), wired);
+  const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
+  // The client opens its host itself; the answer shows this test that host and its human object.
+  /** @type {{ host: Runtime, human: unknown }[]} */
+  const seen = [];
+  const { send } = Runtime.prototype;
+  t.mock.method(
+    Runtime.prototype,
+    "send",
+    /** @this {Runtime} @param {unknown} command @param {unknown} human */
+    function (command, human) {
+      seen.push({ host: this, human });
+      return send.call(this, command, human);
+    },
+  );
+  const following = ofsHere(["answer", id, "redo"]);
+  await waitFor(() => visits === 2);
+  const [other] = seen;
+  assert.ok(other);
+  await other.host.send({ kind: "pause", key: "p", id, by: "user:ben" }, other.human);
+  const { code, out, err } = await following;
+  assert.equal(code, 0, err);
+  assert.match(out, new RegExp(`paused {8}by="user:ben"\ntask ${id} is running at draft\npaused`));
+  assert.ok(out.endsWith(`\n  ofs resume ${id}\n`));
 });

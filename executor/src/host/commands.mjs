@@ -4,9 +4,11 @@ const FIELDS = {
   start: { needs: ["dir", "request"], takes: ["stage", "from", "until", "workspace", "by"] },
   answer: { needs: ["id", "gate"], takes: ["text", "note", "by"] },
   cancel: { needs: ["id"], takes: ["by"] },
+  pause: { needs: ["id"], takes: ["by"] },
+  resume: { needs: ["id"], takes: ["by"] },
   annotate: { needs: ["id", "type"], takes: ["data", "by"] },
 };
-const NEXT = "Send start, answer, cancel or annotate with the fields API 1 lists.";
+const NEXT = "Send a command with the fields API 1 lists for its kind.";
 const LARGEST = 65536;
 
 // Check the shape of a command and give it one canonical form, which is its content for a repeated key.
@@ -15,7 +17,7 @@ export function normalize(command) {
   const given = /** @type {Record<string, unknown>} */ (command ?? {});
   const kind = /** @type {keyof typeof FIELDS} */ (given.kind);
   if (typeof given !== "object" || typeof kind !== "string" || !Object.hasOwn(FIELDS, kind)) {
-    throw invalid("a command has kind start, answer, cancel or annotate", "kind");
+    throw invalid(`a command has one of the kinds ${Object.keys(FIELDS).join(", ")}`, "kind");
   }
   const named = ["key", ...FIELDS[kind].needs];
   requireFields(given, named, ["kind", ...named, ...FIELDS[kind].takes]);
@@ -27,11 +29,11 @@ export function normalize(command) {
     const start = { kind, key, dir, request, stage, from, until, workspace, by };
     return /** @type {StartCommand} */ (start);
   }
-  if (kind === "cancel") return /** @type {CancelCommand} */ ({ kind, key, id, by });
   if (kind === "annotate") {
     const data = objectOf("data", given.data);
     return /** @type {AnnotateCommand} */ ({ kind, key, id, type, data, by });
   }
+  if (kind !== "answer") return /** @type {MarkCommand} */ ({ kind, key, id, by });
   return /** @type {AnswerCommand} */ ({ kind, key, id, gate, text, note: given.note ?? null, by });
 }
 

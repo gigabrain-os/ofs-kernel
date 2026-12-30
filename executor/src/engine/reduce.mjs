@@ -21,7 +21,7 @@ export function reduce(plan, prior, input) {
 
 /** @param {Plan} plan @param {TaskState} state @returns {WorkRequest | null} */
 export function request(plan, state) {
-  if (state.effect === null) return null;
+  if (state.effect === null || state.paused) return null;
   const context = { effect: state.effect, stage: placeOf(state), visit: state.visit };
   if (state.phase === "workspace") return { ...context, kind: "workspace" };
   if (state.phase === "check") {
@@ -34,7 +34,7 @@ export function request(plan, state) {
   const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
   if (state.phase === "work") return workRequest(plan, state, turn);
   const scope = scopeAt(plan, state);
-  const worker = scope === undefined ? plan.worker : stageOf(plan, scope).worker;
+  const worker = leadOf(plan, scope);
   const session = `${state.chain}/${scope ?? SCOPE}`;
   return { ...turn, kind: "judge", worker, session, prompt: conditionAt(plan, state) };
 }
@@ -71,9 +71,11 @@ function conditionAt(plan, state) {
 /** @param {Plan} plan @param {string} chain @param {string} stage @returns {string} */
 function sessionOf(plan, chain, stage) {
   const { worker, scope } = stageOf(plan, stage);
-  const lead = scope === undefined ? plan.worker : stageOf(plan, scope).worker;
-  return `${chain}/${worker === lead ? (scope ?? SCOPE) : stage}`;
+  return `${chain}/${worker === leadOf(plan, scope) ? (scope ?? SCOPE) : stage}`;
 }
+
+/** @param {Plan} plan @param {string | undefined} scope @returns {string} The worker of a scope. */
+const leadOf = (plan, scope) => (scope === undefined ? plan.worker : stageOf(plan, scope).worker);
 
 /** @param {Plan} plan @param {string | null} name @returns {Stage} */
 function stageOf(plan, name) {
@@ -135,6 +137,7 @@ function begin(plan, prior, input) {
     until,
     workspace,
     status: "running",
+    paused: false,
     request: asked,
     dir: null,
     effects: 0,
@@ -178,7 +181,8 @@ function resume(plan, prior, input) {
   else if (input.type === "cancelled") {
     run.records.push({ type: "cancelled", data: input.data });
     finish(run, "cancelled");
-  } else settle(run, input);
+  } else if (input.type === "paused" || input.type === "resumed") hold(run, input);
+  else settle(run, input);
   return run;
 }
 
@@ -202,7 +206,22 @@ function answer(run, data) {
   note(run, "gate.answered", { ...data, ...context });
   state.gate = null;
   state.status = "running";
-  visitGates(run, state.index + 1);
+  if (!state.paused) visitGates(run, state.index + 1);
+}
+
+// A paused task keeps its place and its outstanding effect. What an answer led to meanwhile
+// follows on resume: only then is a running task without an effect.
+/** @param {Run} run @param {Hold} input */
+function hold(run, { type, data }) {
+  const { state } = run;
+  const paused = type === "paused";
+  if (state.paused === paused) {
+    const message = `the task is ${paused ? "already" : "not"} paused`;
+    throw fault("conflict", message, "Read the task to see whether it is paused.");
+  }
+  run.records.push({ type, data });
+  state.paused = paused;
+  if (state.status === "running" && state.effect === null) visitGates(run, state.index + 1);
 }
 
 // Leave start: for the stage the command named, else along the edges of start.
@@ -381,5 +400,5 @@ function fail(run, code, message, next) {
 
 /** @param {Run} run @param {Status} status */
 function finish(run, status) {
-  Object.assign(run.state, { status, effect: null, gate: null });
+  Object.assign(run.state, { status, effect: null, gate: null, paused: false });
 }

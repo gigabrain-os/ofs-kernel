@@ -3,7 +3,8 @@ import { fault } from "../engine/reduce.mjs";
 
 const FAILED = "Start a new task once the cause is fixed; a failed task is final.";
 
-// Run one trusted function under the stall and wall clocks. Rejects with timeout when a clock runs out.
+// Run one trusted function under the stall and wall clocks. Rejects with timeout when a clock runs
+// out. An aborted call has no clock and reports nothing, and settles when the function does.
 /** @param {TrustedFunction} fn @param {JsonObject} input @param {CallOptions} options @returns {Promise<unknown>} */
 export function call(fn, input, { abort, limits, report }) {
   return new Promise((resolve, reject) => {
@@ -32,13 +33,9 @@ export function call(fn, input, { abort, limits, report }) {
       stall = setTimeout(expire, limits.stall, "stall", limits.stall);
       report(data);
     };
-    // The first of abort, a clock and the function settles the call; what comes later changes nothing.
-    abort.signal.addEventListener("abort", () => {
-      close();
-      reject(fault("conflict", "the call was aborted", "The task records why."));
-    });
-    Promise.resolve()
-      .then(() => fn(input, abort.signal, progress))
+    abort.signal.addEventListener("abort", close);
+    // The function is called at once, so nothing can pause or end the task before it runs.
+    new Promise((done) => done(fn(input, abort.signal, progress)))
       .finally(close)
       .then(resolve, reject);
   });
