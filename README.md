@@ -25,13 +25,12 @@ flowchart LR
   review -- changes needed --> build
   review -- good --> ship{{Ship it?}}
   ship -- not yet --> build
-  ship -- yes --> release[Release]
-  release --> done([Done])
+  ship -- yes --> done([Done])
 
   classDef agent fill:#dbeafe,stroke:#2563eb,color:#111
   classDef code fill:#dcfce7,stroke:#16a34a,color:#111
   classDef person fill:#fef3c7,stroke:#d97706,color:#111
-  class plan,build,review,release agent
+  class plan,build,review agent
   class tests code
   class approve,ship person
 ```
