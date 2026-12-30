@@ -388,6 +388,10 @@ await test("a command without what it needs is invalid, and an unexpected error 
   for (const name of ["cancel", "pause", "resume"]) {
     assert.match((await ofsHere([name])).err, /^invalid: name a task\n/);
   }
+  for (const name of ["cancel", "pause"]) {
+    // The command is judged first, whatever the task.
+    assert.match((await ofsHere([name, "absent", "--by", ""])).err, /^invalid: .*\(by\)\n/);
+  }
   assert.match((await ofsHere(["start", dir, "write", "--by", ""])).err, /^invalid: .*\(by\)\n/);
   const broken = Object.defineProperty(wiring(), "turn", {
     enumerable: true,

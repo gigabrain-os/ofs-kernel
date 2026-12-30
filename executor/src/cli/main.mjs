@@ -133,7 +133,7 @@ async function answeredGates(api, id, seq) {
 /** @param {CliContext} context */
 async function mark({ api, human, name, flags, args }) {
   const id = taskOf(args);
-  const { seq } = await api.read(id);
+  const seq = name === "resume" ? (await api.read(id)).seq : 0;
   const sent = await api.send({ kind: name, key: keyOf(flags, name), id, by: flags.by }, human);
   print(flags, name === "resume" ? await follow(api, id, seq, flags) : sent);
 }
