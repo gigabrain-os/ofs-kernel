@@ -50,10 +50,10 @@ export class Runtime {
         "Send answers, cancellations and remarks from the terminal that holds the human capability.";
       throw fault("forbidden", `${sent.kind} needs the human capability of this open host`, next);
     }
-    const content = JSON.stringify(sent);
-    const repeated = this.#repeated(sent.key, content);
+    const hash = hashOf(JSON.stringify(sent));
+    const repeated = this.#repeated(sent.key, hash);
     if (repeated !== null) return repeated;
-    if (sent.kind === "start") return this.#start(sent, content);
+    if (sent.kind === "start") return this.#start(sent, hash);
     const task = this.#find(sent.id);
     const { by } = sent;
     /** @type {EngineInput} */
@@ -64,7 +64,7 @@ export class Runtime {
           ? { type: "cancelled", data: { by } }
           : { type: "annotated", data: { type: sent.type, data: sent.data, by } };
     const step = reduce(task.pinned.plan, task.state, input);
-    this.#record(task, step, { command: { key: sent.key, content } });
+    this.#record(task, step, { command: { key: sent.key, hash } });
     return snapshot(task);
   }
 
@@ -99,29 +99,33 @@ export class Runtime {
   }
 
   // The snapshot of the task an earlier command with this key acted on, or null for a new key.
-  /** @param {string} key @param {string} content @returns {Snapshot | null} */
-  #repeated(key, content) {
+  /** @param {string} key @param {string} hash @returns {Snapshot | null} */
+  #repeated(key, hash) {
     const earlier = this.#journal.command(key);
     if (earlier === null) return null;
-    if (earlier.content !== content) {
+    if (earlier.hash !== hash) {
       const next = "Use a new key for a new command, or repeat the earlier command exactly.";
       throw fault("conflict", `key ${key} already carries another command`, next, "key");
     }
     return snapshot(this.#find(earlier.id));
   }
 
-  /** @param {StartCommand} sent @param {string} content @returns {Promise<Snapshot>} */
-  async #start(sent, content) {
+  /** @param {StartCommand} sent @param {string} hash @returns {Promise<Snapshot>} */
+  async #start(sent, hash) {
     const compiled = await compile(sent.dir);
     // Compiling read files; the home may have changed meanwhile.
     this.#requireOpen();
-    const repeated = this.#repeated(sent.key, content);
+    const repeated = this.#repeated(sent.key, hash);
     if (repeated !== null) return repeated;
     this.#requireEnforced(compiled);
     const text = JSON.stringify(compiled);
     const plan = hashOf(text);
     const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
-    const { dir: factory, request: asked, by, stage, from, until } = sent;
+    const { dir: factory, request: asked, by, stage, from, until, workspace } = sent;
+    if (workspace !== null && !compiled.plan.workspace) {
+      const next = "Leave workspace out, or start a factory that declares repositories.";
+      throw fault("invalid", "workspace needs a factory with repositories", next, "workspace");
+    }
     const named = from === null ? null : this.#find(from).state;
     if (named !== null && !FINAL.includes(named.status)) {
       const next = "Continue a task once it has completed, failed or been cancelled.";
@@ -134,11 +138,11 @@ export class Runtime {
     const results = Object.fromEntries(kept);
     const inherited = named && { chain: named.chain, dir: named.dir, last: named.last, results };
     const id = randomUUID();
-    const data = { factory, request: asked, by, stage, from, until, inherited, plan };
+    const data = { factory, request: asked, by, stage, from, until, workspace, inherited, plan };
     const step = reduce(pinned.plan, null, { type: "started", id, data });
     /** @type {Task} */
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
-    this.#record(task, step, { command: { key: sent.key, content }, pinned: { ...pinned, text } });
+    this.#record(task, step, { command: { key: sent.key, hash }, pinned: { ...pinned, text } });
     return snapshot(task);
   }
 
@@ -344,7 +348,8 @@ export class Runtime {
     const { effect, stage, visit } = pending;
     const common = { effect, task: task.id, request: state.request };
     if (pending.kind === "workspace") {
-      const input = { ...common, repositories: pinned.repositories, from: state.from };
+      const { repositories } = pinned;
+      const input = { ...common, repositories, workspace: state.workspace, from: state.from };
       return dispatchTo(workspace, "workspace", input);
     }
     const shared = { ...common, stage, visit, dir: state.dir, results: state.results };

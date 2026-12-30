@@ -34,14 +34,17 @@ cancelling still work, and it continues when a host opens with the pinned versio
 called again with an effect ID it has seen returns its stored result or rejects with code
 `uncertain`.
 
-`start` takes three optional fields. `stage` begins the task at that stage, past the root's
+`start` takes four optional fields. `stage` begins the task at that stage, past the root's
 `start.to`: a leaf is entered on visit 1, a scope stage begins at its own start. `from` names an
 ended task of the home: the new task has its own ID, pins the factory as it is now, begins from
 the latest results of the named task (each with visit 0) and goes on in its sessions, and
 `workspace` is told which task and directory it continues. `until` names a stage: the task
 completes with that stage's text the first time the stage is done, which is when its work has
 finished (for a scope stage, when the scope was left) and each gate of that visit was answered
-or skipped; the edges of the stage are left unjudged.
+or skipped; the edges of the stage are left unjudged. `workspace` is a JSON object of at most
+65536 bytes that says what this task needs of its directory: `started` records it and the
+`workspace` function receives it, no other function does, and a factory without repositories
+refuses it.
 `annotate` (`key id type data? by?`) records a remark as one `annotated` event and changes
 nothing else; a consumer reads it from `watch`. The terminal client sends neither yet.
 
@@ -162,8 +165,8 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
   the operation that needs its state once it has ended. Watching loads no compilation. The same
   holds when `started` names another compilation than the task's row. A start that compiles to
   the hash of a stored row with other text is refused with `unsupported`, and the host goes on.
-- The journal is format 4; a home of format 2 or 3 is refused like any other format. A home of this
-  format whose writer died, a commit cut off midway included, opens at its last commit and its
+- The journal is format 5; a home of format 2, 3 or 4 is refused like any other format. A home of
+  this format whose writer died, a commit cut off midway included, opens at its last commit and its
   pending call is made again. A journal of this format that another tool switched to
   write-ahead mode is returned to rollback mode.
 - A scope stage is held in the plan as a leaf is, with `inputs`, `outputs` and `check` null,
@@ -209,4 +212,4 @@ print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`, and
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 355 of 600, ofs 460, host 945, cli 257, total 2,017 of 3,000.
+lines: engine 356 of 600, ofs 460, host 954, cli 257, total 2,027 of 3,000.

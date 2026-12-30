@@ -1,13 +1,13 @@
 import { fault } from "../engine/reduce.mjs";
 
 const FIELDS = {
-  start: { needs: ["dir", "request"], takes: ["stage", "from", "until", "by"] },
+  start: { needs: ["dir", "request"], takes: ["stage", "from", "until", "workspace", "by"] },
   answer: { needs: ["id", "gate"], takes: ["text", "note", "by"] },
   cancel: { needs: ["id"], takes: ["by"] },
   annotate: { needs: ["id", "type"], takes: ["data", "by"] },
 };
 const NEXT = "Send start, answer, cancel or annotate with the fields API 1 lists.";
-const REMARK = 65536;
+const LARGEST = 65536;
 
 // Check the shape of a command and give it one canonical form, which is its content for a repeated key.
 /** @param {unknown} command @returns {Command} */
@@ -23,11 +23,14 @@ export function normalize(command) {
   const by = given.by ?? null;
   if (kind === "start") {
     const { stage = null, from = null, until = null } = given;
-    return /** @type {StartCommand} */ ({ kind, key, dir, request, stage, from, until, by });
+    const workspace = given.workspace === undefined ? null : objectOf("workspace", given.workspace);
+    const start = { kind, key, dir, request, stage, from, until, workspace, by };
+    return /** @type {StartCommand} */ (start);
   }
   if (kind === "cancel") return /** @type {CancelCommand} */ ({ kind, key, id, by });
   if (kind === "annotate") {
-    return /** @type {AnnotateCommand} */ ({ kind, key, id, type, data: remark(given.data), by });
+    const data = objectOf("data", given.data);
+    return /** @type {AnnotateCommand} */ ({ kind, key, id, type, data, by });
   }
   return /** @type {AnswerCommand} */ ({ kind, key, id, gate, text, note: given.note ?? null, by });
 }
@@ -51,17 +54,17 @@ function requireFields(given, named, known) {
   }
 }
 
-// The data of a remark as the journal will hold it: a JSON object, {} when none was given.
-/** @param {unknown} data @returns {JsonObject} */
-function remark(data = {}) {
+// The object a field gives, as the journal will hold it: a JSON object, {} when none was given.
+/** @param {string} field @param {unknown} data @returns {JsonObject} */
+function objectOf(field, data = {}) {
   try {
     const json = JSON.stringify(data);
     const plain = [null, Object.prototype].includes(Object.getPrototypeOf(data));
-    if (plain && json[0] === "{" && Buffer.byteLength(json) <= REMARK) return JSON.parse(json);
+    if (plain && json[0] === "{" && Buffer.byteLength(json) <= LARGEST) return JSON.parse(json);
   } catch {
     // What JSON cannot hold is refused with the rest.
   }
-  throw invalid(`data is a JSON object of at most ${REMARK} bytes`, "data");
+  throw invalid(`${field} is a JSON object of at most ${LARGEST} bytes`, field);
 }
 
 /** @param {string} message @param {string} path @returns {Fault} */

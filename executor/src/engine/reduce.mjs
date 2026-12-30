@@ -116,7 +116,7 @@ function begin(plan, prior, input) {
     throw fault("conflict", `task ${prior.id} has already started`, "Read the task instead.");
   }
   const { request: asked, stage: entry = null, until = null, from = null } = input.data;
-  const { inherited = null } = input.data;
+  const { inherited = null, workspace = null } = input.data;
   if (typeof asked !== "string") throw broken("a task starts with a request as text");
   if ((from === null) !== (inherited === null)) throw broken("from and inherited come together");
   for (const [field, name] of Object.entries({ stage: entry, until })) {
@@ -133,6 +133,7 @@ function begin(plan, prior, input) {
     from: from === null ? null : { task: from, dir },
     entry,
     until,
+    workspace,
     status: "running",
     request: asked,
     dir: null,

@@ -1,9 +1,9 @@
 {
   "../packet/.gitignore": "cf237c7aff44efbe6e502e645c3e06da03a69d7bdeb43392108ef3348143417e",
-  "../packet/API.md": "f3748aa3a24c647f87e1f312f97c56eda915da3e31386ba4abd8188fb77d9d85",
+  "../packet/API.md": "41daea1bbaa2010ddf8436c21c07286852c63379ea65b8e4a165367d773978e5",
   "../packet/BUILD.md": "7831c0bf1810575fecfe923d1ceeb548f7d3ac29f1fb25009d99d23b881ff515",
   "../packet/CONFORMANCE.md": "2ae442eba99268dc35ccc1824fe6dae69295a55204a1f91fbff7e28b85bd6f29",
-  "../packet/DECISIONS.md": "dbe06b5c940a4f2858758c4cfbd37bd2af9981d37ccf3aa7d8b9f2a12ffe2d8d",
+  "../packet/DECISIONS.md": "e427466bc956b87c812b137f730b74fc3aef27eea719dcba342fc1418b63e6fc",
   "../packet/PROFILE.md": "028b8f5606d41b31cb95a0a8ae22098fa9dc30d348cdd0e14ce1eaf376eb731d",
   "../packet/START.md": "bb1a72de6ebf7a2beffa5dd507187440e94ee178ba5eeec5d7c59eda1537bc4f",
   "../packet/fixtures/almanac/factory.yaml": "99b801187ffde33c0471cb07abdb5793209dbafc0ee827144910a8c2fb1353cc",
@@ -53,6 +53,7 @@
   "stryker.config.json": "88d6cb2b6459d7ca92da8ab5576da39d37ab2bfcb3a8ae8614762dbd653da60a",
   "test/annotate.test.mjs": "b20d8983896d5a6b65554611a37bc2b556d24916b98ee270eda9e01366023173",
   "test/cli.test.mjs": "0cc8c6a3d0c6ab0b28c6bca0233baa5a94725c0b5bfc84976bebf2c411fa0f27",
+  "test/commands.test.mjs": "9bb09b14cec06fb04048408c4ae9f9fe104faa51d9c29d04f0180f69d70aa5e6",
   "test/compilation.test.mjs": "c0a4e2feecac704903fb5b804e7001963b02ed7b75dfd86cc240749cd708ba38",
   "test/continue.test.mjs": "2cbdf198f8404fbd4a2977c5615973e161db1c7d16b14dd886986f9fd2cd9825",
   "test/crash-child.mjs": "0f43dfe6abd8d396b48f691fa1b70156547584cad228354013acba7ce3c613f5",
@@ -65,7 +66,7 @@
   "test/home-lock.test.mjs": "777a4c52f33e0aad8956ca76b3c0fe07135651cdbef107b97b24fa92c366a322",
   "test/host-faults.test.mjs": "1a8655740e71eb9ab2a3634db64fc85d91486d2e29c3c97c0395e67946dc49fe",
   "test/host.property.test.mjs": "b77965b2d0978a7aae4bba4dc7557f3d6fd9ab6878260f833492690042a82cc8",
-  "test/host.test.mjs": "f6b7aea55232924711f3aa623ac68e4776225c2a2c2121a7e5e3a2b85a3a2149",
+  "test/host.test.mjs": "ec360302b12e91ddb2989ea558e4384ec12b29a4ed026851bdf13c4840cd4cbf",
   "test/inherited.test.mjs": "47ff6176d41523866b980377553d25e64f94b7aa39ad04bb46755c4484603d89",
   "test/launcher.mjs": "229a307c09488b4a16f541b7030bb0f58b54c61e9dbac4d4d4977d3de392418c",
   "test/model.test.mjs": "74fe5475914d151fd0aeb543ecf8b7d65f3bdd9925340f4f5e293784ba73d985",
@@ -82,6 +83,7 @@
   "test/settings.test.mjs": "422b97dcc14c3389cba89c8afddb85904218236cdb490dd140cb59341bb11c2c",
   "test/support.mjs": "fdeec36b3f49fce2b03276f79cb22cc76698f5ecf6df022ec5a46754854d0337",
   "test/until.test.mjs": "44f0060fc7aab03ef7576db55f987ba84834655cdcc7b7458d93799516754f4c",
+  "test/workspace.test.mjs": "c089439d7faee7e0587cc1b662ad9f93e9d4bf93c021d171950850b5b7c862d9",
   "tsconfig.json": "4112f57c9dd6f645a046a77928fcd575f8577671d458f746e68c1eb635fc1f13",
   "types/test.d.ts": "d9894bcf7af092eb76d91d9b86a50bcb45f9457fe8b35898c1d95984da14cd4b"
 }

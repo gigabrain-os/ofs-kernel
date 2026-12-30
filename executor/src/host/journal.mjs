@@ -14,7 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { FINAL, fault } from "../engine/reduce.mjs";
 
 // Raise FORMAT whenever a host would read an existing journal differently, pinned plans included.
-const FORMAT = 4;
+const FORMAT = 5;
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
@@ -22,7 +22,7 @@ const PAGE = 256;
 const TABLES = `
 CREATE TABLE compilations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;
 CREATE TABLE tasks (id TEXT PRIMARY KEY, plan TEXT NOT NULL, versions TEXT NOT NULL) STRICT;
-CREATE TABLE commands (key TEXT PRIMARY KEY, id TEXT NOT NULL, content TEXT NOT NULL) STRICT;
+CREATE TABLE commands (key TEXT PRIMARY KEY, id TEXT NOT NULL, hash TEXT NOT NULL) STRICT;
 CREATE TABLE events (pos INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, seq INTEGER NOT NULL,
   type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE (id, seq)) STRICT;
 PRAGMA user_version = ${FORMAT};`;
@@ -74,8 +74,8 @@ export class Journal {
         task.run(id, hash, JSON.stringify(versions));
       }
       if (command !== undefined) {
-        const row = this.#db.prepare("INSERT INTO commands (key, id, content) VALUES (?, ?, ?)");
-        row.run(command.key, id, command.content);
+        const row = this.#db.prepare("INSERT INTO commands (key, id, hash) VALUES (?, ?, ?)");
+        row.run(command.key, id, command.hash);
       }
       const events = records.map(({ type, data }, index) => {
         const next = seq + index + 1;
@@ -102,10 +102,11 @@ export class Journal {
     return { ...JSON.parse(String(text)), hash, versions: JSON.parse(String(versions)) };
   }
 
-  /** @param {string} key @returns {{ id: string, content: string } | null} */
+  // Which task a key was used for, and the hash of the content it came with.
+  /** @param {string} key @returns {{ id: string, hash: string } | null} */
   command(key) {
-    const row = this.#db.prepare("SELECT id, content FROM commands WHERE key = ?").get(key);
-    return row === undefined ? null : { id: String(row.id), content: String(row.content) };
+    const row = this.#db.prepare("SELECT id, hash FROM commands WHERE key = ?").get(key);
+    return row === undefined ? null : { id: String(row.id), hash: String(row.hash) };
   }
 
   // A task has ended exactly when its last event that is not a remark is a terminal one.
@@ -150,7 +151,7 @@ export class Journal {
   }
 }
 
-/** @param {string} text @returns {string} The SHA-256 of a compilation's text, in lowercase hex. */
+/** @param {string} text @returns {string} The SHA-256 of the text, in lowercase hex. */
 export function hashOf(text) {
   return createHash("sha256").update(text).digest("hex");
 }

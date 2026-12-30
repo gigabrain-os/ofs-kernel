@@ -34,6 +34,7 @@ type StartCommand = {
   stage: string | null;
   until: string | null;
   from: string | null;
+  workspace: JsonObject | null;
   by: string | null;
 };
 
@@ -114,7 +115,8 @@ type Entry = {
   id: string;
   seq: number;
   records: EngineRecord[];
-  command?: { key: string; content: string };
+  /** The key of the command and the hash of its content. */
+  command?: { key: string; hash: string };
   /** What a new task is pinned to: the hash and text of its compilation, and its versions. */
   pinned?: Pinned & { text: string };
 };

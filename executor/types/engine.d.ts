@@ -36,6 +36,8 @@ type TaskState = {
   entry: string | null;
   /** The stage the start command named to stop at, once it is done. */
   until: string | null;
+  /** What the start command said the workspace needs. */
+  workspace: JsonObject | null;
   status: Status;
   request: string;
   dir: string | null;
@@ -76,6 +78,7 @@ type Started = {
     stage?: string | null;
     from?: string | null;
     until?: string | null;
+    workspace?: JsonObject | null;
     inherited?: Inherited | null;
     plan?: string;
   };
