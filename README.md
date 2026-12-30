@@ -4,7 +4,7 @@ A blind agent builds the executor in `executor/` from the design packet in `pack
 
 | Path | What it is |
 |---|---|
-| `packet/` | The design packet, exported from `gigabrain-os/ofs-reference` at the commit in `packet.commit`. The source of truth. |
+| `packet/` | The design packet, exported from `gigabrain-os/ofs-kernel` at the commit in `packet.commit`. The source of truth. |
 | `executor/` | The executor. The builder agent works here and sees only this folder and `packet/`. |
 | `launch-executor.sh` | Starts a builder session: sandboxed, offline, auto mode. |
 | `review/principles.md` | The register of principles every change is held to. |
