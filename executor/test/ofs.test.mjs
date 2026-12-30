@@ -23,6 +23,7 @@ const refusedAt = (code, path) => (error) => {
 // the place it must name.
 /** @type {[string, FaultCode, string, (yaml: string) => string, Record<string, string>?][]} */
 const REFUSED = [
+  ["a written null in place of the mapping", "invalid", "factory.yaml", () => "null\n"],
   ["a duplicate key", "invalid", "factory.yaml", (y) => `${y}name: again\n`],
   [
     "an extension on start",

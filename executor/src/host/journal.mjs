@@ -167,7 +167,7 @@ function damaged(which) {
 /** @param {string} home @param {string} path */
 function requireWritable(home, path) {
   try {
-    if (!existsSync(home)) mkdirSync(home, { recursive: true });
+    mkdirSync(home, { recursive: true });
     accessSync(home, constants.W_OK);
     if (existsSync(path)) accessSync(path, constants.W_OK);
   } catch (error) {

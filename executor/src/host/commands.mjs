@@ -16,7 +16,7 @@ const LARGEST = 65536;
 export function normalize(command) {
   const given = /** @type {Record<string, unknown>} */ (command ?? {});
   const kind = /** @type {keyof typeof FIELDS} */ (given.kind);
-  if (typeof given !== "object" || typeof kind !== "string" || !Object.hasOwn(FIELDS, kind)) {
+  if (typeof kind !== "string" || !Object.hasOwn(FIELDS, kind)) {
     throw invalid(`a command has one of the kinds ${Object.keys(FIELDS).join(", ")}`, "kind");
   }
   const named = ["key", ...FIELDS[kind].needs];

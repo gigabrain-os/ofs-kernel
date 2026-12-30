@@ -56,3 +56,7 @@ A follow-up resumes the reviewer's Claude Code session, which lives on the machi
 - One fresh full review before the core is frozen. Turn `refute` off in `review/config.json` after that.
 - Held-out fault tests written from `packet/API.md`, a scan of builder session logs for sandbox workarounds, and a similarity scan against `ofs-runtime`.
 - Delivery of review reports to GitHub pull requests.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The specification and its schemas in `packet/upstream` have their own licenses beside them.

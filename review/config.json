@@ -20,7 +20,6 @@
   ],
   "runtimeDependencies": [
     "ajv",
-    "ajv-formats",
     "yaml"
   ],
   "quickChecks": [

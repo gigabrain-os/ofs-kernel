@@ -52,7 +52,7 @@ A violation of any entry that this version of the code can reach rejects the cha
 |---|---|---|---|
 | ARCH-1 | Four source directories with the edges cli → host and host → ofs, engine. | BUILD.md | boundary |
 | ARCH-2 | The public surface is `open`, three operations and three callbacks. The package's `./cli` export, `run(wiring, argv)`, is a launcher entry for the terminal client and sits outside this surface by the project owner's decision. A change to it carries two use cases, a rejected simpler design and a compatibility decision in the packet's DECISIONS.md. | BUILD.md, API.md | contract, agent |
-| ARCH-3 | Runtime dependencies are `yaml`, `ajv` and `ajv-formats`. | START.md | dependencies |
+| ARCH-3 | Runtime dependencies are `yaml` and `ajv`. | START.md | dependencies |
 | ARCH-4 | Size ceilings: 600 nonblank lines for the engine, 3,000 in total. Going over is reported with its cost and decided by the project owner. Authority, durability and OFS semantics outrank the ceiling. | BUILD.md | boundary (flag) |
 | ARCH-5 | The package ships `src`, schemas, dependency manifests and docs, with the MIT notices. | START.md | agent |
 | ARCH-6 | Data shapes are declared in `types/*.d.ts`. Source files name them in one-line annotations. | launch prompt | types:placement |

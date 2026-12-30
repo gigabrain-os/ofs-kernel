@@ -102,7 +102,7 @@ function supportedSettings(level, path, repositories) {
   // An entry of requiredRepos is read here and dropped, so an extension key on it is refused.
   /** @param {DeclaredRepository | undefined} named @param {string} at @param {boolean} [read] */
   const declared = (named, at, read) => {
-    if (read && named) only(named, ["owner", "name", "codeForge"], at);
+    if (read && named) only(named, ["owner", "name"], at);
     if (named?.codeForge !== undefined) {
       throw refuse("unsupported", "a code forge is outside the profile", `${at}.codeForge`);
     }

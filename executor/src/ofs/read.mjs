@@ -95,8 +95,7 @@ function unreadable(label) {
 
 /** @param {string} text @param {string} label @returns {Mapping} */
 function mapping(text, label) {
-  // Duplicate keys are found below, on the keys as YAML resolves them.
-  const document = parseDocument(text, { uniqueKeys: false });
+  const document = parseDocument(text);
   const [error] = document.errors;
   if (error !== undefined) throw refuse("invalid", error.message, label);
   if (document.contents === null) return {};

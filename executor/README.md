@@ -8,7 +8,7 @@ API 1 and local blueprint profile 1 of the build packet. Requires Node 24.
 | Directory | Role | Imports |
 |---|---|---|
 | `src/engine` | Pure reducer: plan + state + one input → state, records, at most one request | nothing |
-| `src/ofs` | Reads a factory tree, validates it, returns plain plan data | `yaml`, `ajv`, `ajv-formats` |
+| `src/ofs` | Reads a factory tree, validates it, returns plain plan data | `yaml`, `ajv` |
 | `src/host` | Journal, calls with stall and wall clocks, feeds, `open()` | engine, ofs, `node:sqlite` |
 | `src/cli` | Terminal client `ofs` | host |
 | `schemas` | The twelve upstream schemas, unmodified, MIT (see `schemas/LICENSE`) | |
@@ -226,4 +226,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 373 of 600, ofs 460, host 956, cli 263, total 2,052 of 3,000.
+lines: engine 373 of 600, ofs 457, host 956, cli 263, total 2,049 of 3,000.

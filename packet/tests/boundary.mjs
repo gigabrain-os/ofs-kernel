@@ -8,7 +8,7 @@ const src=join(root,'src'), problems=[], counts={engine:0,ofs:0,host:0,cli:0};
 const edges={engine:[],ofs:[],host:['engine','ofs'],cli:['host']};
 const io={
  engine:[],
- ofs:['node:fs','node:fs/promises','node:path','yaml','ajv/dist/2020.js','ajv-formats'],
+ ofs:['node:fs','node:fs/promises','node:path','yaml','ajv/dist/2020.js'],
  host:['node:fs','node:fs/promises','node:path','node:sqlite','node:crypto','node:events','node:timers/promises'],
  cli:['node:readline/promises','node:process','node:path','node:os','node:util']
 };

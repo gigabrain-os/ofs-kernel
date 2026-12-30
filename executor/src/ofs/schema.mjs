@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import addFormats from "ajv-formats";
 import { refuse } from "./fault.mjs";
 
 const SCHEMAS = join(import.meta.dirname, "../../schemas");
@@ -31,7 +30,6 @@ export async function validator() {
 async function load() {
   // The upstream schemas leave `type` implied beside `required` and `pattern`.
   const ajv = new Ajv2020({ strictTypes: false });
-  addFormats.default(ajv);
   // The two schemas the others refer to, and that refer to each other.
   for (const name of ["common", "import"]) ajv.addSchema(await schema(name), `${name}.schema.json`);
   return {
