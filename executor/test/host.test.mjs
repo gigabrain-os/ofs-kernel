@@ -76,6 +76,21 @@ await test("an exact duplicate returns the same task without another effect; oth
   assert.equal(new Set(wired.calls.map((call) => call.effect)).size, wired.calls.length);
 });
 
+await test("a kind that is no name is invalid, and a request may be empty", async (t) => {
+  const root = await scratch(t);
+  const { api, human } = await boot(t, join(root, "home"), wiring());
+  const begin = { ...start(await factory(root, FACTORIES.gated)), request: "" };
+  const { id } = await api.send(begin);
+  assert.equal((await api.watch(id).next()).value?.data.request, "");
+  // As the name of a property a list of one text reads like the text.
+  for (const command of [null, "cancel", { kind: ["cancel"], key: "stop", id }]) {
+    await assert.rejects(api.send(command, human), refusal("invalid"));
+  }
+  for (const other of ["", 7, null, undefined, [id]]) {
+    await assert.rejects(api.read(other), refusal("invalid"));
+  }
+});
+
 await test("two starts sent together under one key make one task", async (t) => {
   const root = await scratch(t);
   const { api } = await boot(t, join(root, "home"), wiring());
@@ -207,6 +222,8 @@ await test("a watcher in the middle of its queue loses, repeats and reorders not
   const { feeds, feed } = queued("t");
   const first = feed.next();
   await turns();
+  // What happens to another task is none of its business.
+  feeds.publish([{ ...entered(9), id: "other" }]);
   feeds.publish([entered(1), { id: "t", type: "progress", data: { n: 1 } }, entered(2)]);
   assert.equal(await seqOf(first), 1);
   // These arrive while the watcher still holds two items it took with the first.
@@ -234,6 +251,14 @@ await test("a watcher in the middle of its queue loses, repeats and reorders not
   other.feeds.close(/** @type {any} */ (stopped));
   await assert.rejects(other.feed.next(), stopped);
   await assert.rejects(other.feed.next(), stopped);
+  // A watcher that has read the end of its task has closed, whatever happens to the host later.
+  const ended = queued("t");
+  const last = ended.feed.next();
+  await turns();
+  ended.feeds.publish([{ ...entered(1), type: "completed" }]);
+  assert.equal(await seqOf(last), 1);
+  ended.feeds.close(/** @type {any} */ (stopped));
+  assert.equal(await seqOf(ended.feed.next()), "done");
 });
 
 await test("no judge result can serve as an answer or as work", async (t) => {
@@ -252,7 +277,7 @@ await test("no judge result can serve as an answer or as work", async (t) => {
 
 await test("a call with no progress report for limits.stall fails with timeout and is aborted", async (t) => {
   const root = await scratch(t);
-  const { wired, signals } = slowTurn();
+  const { wired, signals, reports } = slowTurn();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { api } = await boot(t, join(root, "home"), { ...wired, limits: { stall: 40 } });
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
@@ -260,6 +285,10 @@ await test("a call with no progress report for limits.stall fails with timeout a
   t.mock.timers.tick(39);
   await turns(5);
   assert.equal((await api.read(id)).status, "running", "the call has its whole stall period");
+  reports[0]?.({ alive: true });
+  t.mock.timers.tick(39);
+  await turns(5);
+  assert.equal((await api.read(id)).status, "running", "and the whole of it after a report");
   t.mock.timers.tick(1);
   const events = await until(api, id);
   assert.equal(events.at(-1)?.type, "failed");
@@ -317,7 +346,9 @@ await test("a function that rejects fails the task; uncertain keeps its code and
   assert.match(error?.next ?? "", new RegExp(`effect ${first.id}.1`));
   const second = await api.send({ ...start(dir, "second"), request: "again" });
   await until(api, second.id);
-  assert.deepEqual([(await api.read(second.id)).error?.code, wired.calls.length], ["worker", 2]);
+  const plain = (await api.read(second.id)).error;
+  assert.deepEqual([plain?.code, wired.calls.length], ["worker", 2]);
+  assert.doesNotMatch(plain?.next ?? "", /effect/, "there is nothing to look for");
 });
 
 await test("repositories without a workspace function, and a check without a binding, are unbound", async (t) => {
@@ -328,7 +359,10 @@ await test("repositories without a workspace function, and a check without a bin
   await assert.rejects(api.send(start(dir)), refusal("unbound"));
   const bare = await open({ ...wiring(), checks: {}, home: join(root, "other"), human: {} });
   t.after(() => bare.close());
-  await assert.rejects(bare.send(start(dir)), refusal("unbound"));
+  await assert.rejects(bare.send(start(dir)), (error) => {
+    assert.equal(Object(error).path, "factory.yaml.blueprint.stages.make.x-ref.check");
+    return refusal("unbound")(error);
+  });
   assert.equal(calls.length, 0);
 });
 
@@ -388,6 +422,7 @@ await test("a changed binding holds a task at its gate and the pinned version re
     const snapshot = await held.read(id);
     assert.deepEqual({ ...snapshot, error: undefined }, { ...waiting, error: undefined }, changed);
     assert.equal(snapshot.error?.code, "unbound", changed);
+    assert.match(snapshot.error?.message ?? "", new RegExp(`\\b${changed}\\b`));
     if (changed === "turn") {
       const answered = await held.send(answer(id, waiting.gate, "redo"), human);
       assert.deepEqual([answered.status, answered.error?.code], ["running", "unbound"]);
@@ -536,6 +571,7 @@ await test("the host fails a task before its 33rd visit", async (t) => {
 
 await test("records carry what reproduces and measures a call, and keep prompts out", async (t) => {
   const root = await scratch(t);
+  const began = performance.now();
   const usage = { input: 0, output: 12 };
   const wired = wiring((x) => (x.stage === "make" ? { text: "made", usage } : undefined));
   const { api } = await boot(t, join(root, "home"), wired);
@@ -544,18 +580,20 @@ await test("records carry what reproduces and measures a call, and keep prompts 
   const returned = events.filter((event) => event.type === "returned").map((event) => event.data);
   const turnInput = wired.calls.find((call) => call.stage === "make");
   assert.deepEqual(
-    returned.map((data) => [data.kind, data.binding, data.usage]),
+    returned.map((data) => [data.kind, data.binding, data.usage, "bytes" in data]),
     [
-      ["work", "turn@1", usage],
-      ["check", "check:sound@1", undefined],
-      ["work", "turn@1", null],
+      ["work", "turn@1", usage, true],
+      ["check", "check:sound@1", undefined, false],
+      ["work", "turn@1", null, true],
     ],
   );
   assert.equal(returned[0]?.bytes, Buffer.byteLength(JSON.stringify(turnInput)));
   assert.ok(events.every((event) => typeof event.data.at === "string"));
-  assert.ok(
-    returned.every((data) => Number.isInteger(data.elapsed) && typeof data.effect === "string"),
-  );
+  const longest = Math.ceil(performance.now() - began);
+  for (const { elapsed, effect } of returned) {
+    assert.ok(Number.isInteger(elapsed) && typeof effect === "string");
+    assert.ok(Number(elapsed) <= longest, `${elapsed} ms is no longer than the test`);
+  }
   assert.doesNotMatch(
     JSON.stringify(events),
     /Make it well|Lead the task|"prompt":"(Make|Show) it/,
@@ -563,22 +601,55 @@ await test("records carry what reproduces and measures a call, and keep prompts 
   assert.equal(events.find((event) => event.type === "prepared")?.data.binding, "workspace@1");
 });
 
+await test("token usage of which one number is missing is unknown", async (t) => {
+  const root = await scratch(t);
+  const dir = await factory(root, FACTORIES.gated);
+  const partial = [{ input: 5 }, { output: 5 }, { input: "5", output: 5 }];
+  const wired = wiring((x) => ({ text: "made", usage: partial[Number(x.request)] }));
+  const { api } = await boot(t, join(root, "home"), wired);
+  for (const request of partial.keys()) {
+    const { id } = await api.send({ ...start(dir, `usage-${request}`), request: `${request}` });
+    const events = await until(api, id);
+    assert.equal(events.find((event) => event.type === "returned")?.data.usage, null);
+  }
+});
+
+/** @param {unknown} version */
+const versioned = (version) => Object.assign(async () => ({ text: "" }), { version });
+
 await test("open refuses wiring that API 1 does not describe", async (t) => {
   const home = join(await scratch(t), "home");
   const wired = wiring();
-  const unversioned = Object.assign(async () => ({ text: "" }), { version: "" });
-  for (const options of [
-    { ...wired, home, human: null },
-    { ...wired, home: "", human: {} },
-    { ...wired, turn: unversioned, home, human: {} },
-    { ...wired, checks: { sound: () => ({ ok: true }) }, home, human: {} },
-    { ...wired, limits: { stall: 0 }, home, human: {} },
-    { ...wired, limits: { stall: 0.5 }, home, human: {} },
-    { ...wired, limits: null, home, human: {} },
-    { ...wired, limits: { stall: Number.POSITIVE_INFINITY }, home, human: {} },
-    { ...wired, limits: { wall: 2 ** 31 }, home, human: {} },
-    null,
-  ]) {
-    await assert.rejects(open(options), refusal("invalid"));
+  /** @type {[string, unknown][]} */
+  const wrong = [
+    ["options", null],
+    ["options", "home"],
+    ["home", { home: "" }],
+    ["home", { home: 7 }],
+    ["human", { human: null }],
+    ["human", { human: "me" }],
+    ["turn", { turn: undefined }],
+    ["turn", { turn: versioned("") }],
+    ["turn", { turn: versioned(7) }],
+    ["turn", { turn: { version: "1" } }],
+    ["checks", { checks: null }],
+    ["checks", { checks: 7 }],
+    ["checks.sound", { checks: { sound: () => ({ ok: true }) } }],
+    ["workspace", { workspace: null }],
+    ["limits", { limits: null }],
+    ["limits", { limits: 7 }],
+    ["limits.stall", { limits: { stall: 0 } }],
+    ["limits.stall", { limits: { stall: 0.5 } }],
+    ["limits.stall", { limits: { stall: "50" } }],
+    ["limits.stall", { limits: { stall: Number.POSITIVE_INFINITY } }],
+    ["limits.wall", { limits: { wall: 2 ** 31 } }],
+  ];
+  for (const [path, change] of wrong) {
+    const options = path === "options" ? change : { ...wired, home, human: {}, ...Object(change) };
+    await assert.rejects(open(options), (error) => {
+      assert.equal(Object(error).path, path, String(error));
+      return refusal("invalid")(error);
+    });
   }
+  await boot(t, home, { ...wired, limits: { stall: 1, wall: 1 } });
 });

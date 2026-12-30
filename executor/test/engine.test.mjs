@@ -134,6 +134,30 @@ await test("conditions on start are judged with no previous result; workspace co
     session: "t/foreman",
     prompt: "The request is clear.",
   });
+  const asked = { effect: "t.2", kind: "judge", stage: "start", visit: 0, worker: "lead" };
+  assert.deepEqual(prepared.records.at(-1), {
+    type: "requested",
+    data: { ...asked, session: "t/foreman", on: "edge", index: 0 },
+  });
+  const agreed = reduce(plan, prepared.state, {
+    type: "returned",
+    data: { effect: "t.2", yes: true },
+  });
+  assert.deepEqual(
+    agreed.request,
+    {
+      effect: "t.3",
+      stage: "spin",
+      visit: 1,
+      previous: null,
+      answers: {},
+      kind: "work",
+      worker: "lead",
+      session: "t/foreman",
+      prompt: "Go round.",
+    },
+    "inputs and outputs the stage does not declare are left out",
+  );
   const refused = reduce(plan, prepared.state, {
     type: "returned",
     data: { effect: "t.2", yes: false },

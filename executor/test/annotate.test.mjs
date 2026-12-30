@@ -59,6 +59,7 @@ await test("a remark is one event that says where the task was and changes nothi
     /a/,
     new Error("no"),
     Object.create({ kept: 1 }),
+    { toJSON: () => 7 },
   ];
   for (const data of [
     "text",
@@ -71,7 +72,10 @@ await test("a remark is one event that says where the task was and changes nothi
     { n: 10n },
     ...unplain,
   ]) {
-    await assert.rejects(api.send({ ...said, data }, human), refusal("invalid"), typeof data);
+    await assert.rejects(api.send({ ...said, data }, human), (error) => {
+      assert.equal(Object(error).path, "data", typeof data);
+      return refusal("invalid")(error);
+    });
   }
   await assert.rejects(api.send({ ...said, extra: 1 }, human), refusal("invalid"));
   await assert.rejects(api.send({ ...said, id: "absent" }, human), refusal("missing"));

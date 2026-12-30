@@ -18,14 +18,14 @@ const NONE = {
   networkPolicy: null,
 };
 
-// A factory with one declared repository, a foreman lead and a worker maker. root holds whole
+// A factory with two declared repositories, a foreman lead and a worker maker. root holds whole
 // lines of factory.yaml; defaults is the value of workerDefaults, or null to leave it out.
 /** @param {string} root @param {string | null} defaults @returns {string} */
 function tree(root, defaults) {
   const line = defaults === null ? "" : `workerDefaults: ${defaults}\n`;
   return `schemaVersion: "0.2.0"
 name: sample
-repositories: [{owner: acme, name: tools}]
+repositories: [{owner: acme, name: tools}, {owner: acme, name: docs}]
 ${root}${line}blueprint:
   worker: lead
   start: {to: make}

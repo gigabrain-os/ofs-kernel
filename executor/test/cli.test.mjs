@@ -3,8 +3,10 @@ import { execFile, execFileSync } from "node:child_process";
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { FACTORIES, factory, scratch } from "./support.mjs";
+import { run as client } from "../src/cli/main.mjs";
+import { FACTORIES, factory, scratch, wiring } from "./support.mjs";
 
 const LAUNCHER = join(import.meta.dirname, "launcher.mjs");
 const BARE = join(import.meta.dirname, "../src/cli/main.mjs");
@@ -19,6 +21,41 @@ function ofs(home, script, args) {
     });
   });
 }
+
+// The client in this process, as a launcher runs it: the same words, with what it writes kept. A
+// person at the terminal types `typed` when asked; the terminal stays open after it.
+/** @param {import("node:test").TestContext} t @param {string} home @param {Wiring} wired */
+function terminal(t, home, wired) {
+  /** @param {string[]} args @param {string} [typed] */
+  return async (args, typed) => {
+    const said = { out: "", err: "" };
+    const mocks = /** @type {const} */ (["stdout", "stderr"]).map((name) => {
+      const stream = process[name];
+      const write = stream.write.bind(stream);
+      /** @param {string | Uint8Array} chunk */
+      const keep = (chunk) => {
+        // The client writes text; what the test runner writes meanwhile are bytes.
+        if (typeof chunk !== "string") return write(chunk);
+        said[name === "stdout" ? "out" : "err"] += chunk;
+        return true;
+      };
+      return t.mock.method(stream, "write", keep);
+    });
+    const stdin = new PassThrough();
+    if (typed !== undefined) stdin.write(typed);
+    const terminalIn = t.mock.getter(process, "stdin", () => stdin);
+    try {
+      await client(wired, ["--home", home, ...args]);
+      return { ...said, code: process.exitCode ?? 0, stdin };
+    } finally {
+      process.exitCode = 0;
+      for (const { mock } of [...mocks, terminalIn]) mock.restore();
+    }
+  };
+}
+
+/** @param {string} text @returns {string} The ID of the task a printed snapshot names. */
+const idOf = (text) => /^task (\S+) is /m.exec(text)?.[1] ?? "";
 
 /** @param {string} text @returns {PrintedLine[]} */
 const jsonLines = (text) =>
@@ -294,4 +331,106 @@ await test("the client runs a factory with nested scopes from start to completed
   assert.match(answered.out, /exited {8}stage="issue" visit=10$/m);
   assert.match(answered.out, /^ {2}47 completed {5}output="proof 9"$/m);
   assert.match(answered.out, /is completed at issue\noutput: proof 9\n$/);
+});
+
+await test("an answer without its word is asked for at the terminal, under the gate it is for", async (t) => {
+  const root = await scratch(t);
+  const ofsHere = terminal(t, join(root, "home"), wiring());
+  const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
+  const asked = await ofsHere(["answer", id], "  go  \n");
+  assert.equal(asked.code, 0, asked.err);
+  assert.match(asked.err, /Good\?.*go \| redo/, "the question names the gate and its words");
+  assert.match(asked.out, /^task \S+ is waiting at draft\ngate review: Good\?\n/);
+  assert.match(asked.out, /gate\.answered .*text="go"/);
+  assert.match(asked.out, /is completed at draft\noutput: draft 1\n$/);
+  assert.ok(asked.stdin.isPaused(), "the terminal is given back, so the client can end");
+});
+
+await test("an answer that no gate waits for is a conflict at once, and nothing is asked", async (t) => {
+  const root = await scratch(t);
+  const ofsHere = terminal(t, join(root, "home"), wiring());
+  const dir = await factory(root, FACTORIES.gated);
+  const done = idOf((await ofsHere(["start", dir, "one"])).out);
+  await ofsHere(["answer", done, "go"]);
+  const stopped = idOf((await ofsHere(["start", dir, "two"])).out);
+  await ofsHere(["cancel", stopped]);
+  for (const args of [[done], [done, "go"], [stopped, "--key", "k"]]) {
+    const refused = await ofsHere(["answer", ...args], "go\n");
+    assert.deepEqual([refused.code, refused.out], [1, ""], args.join(" "));
+    assert.match(refused.err, /^conflict: .*\nnext: /);
+  }
+});
+
+await test("a key repeats the answer it carried only where --gate names no other gate", async (t) => {
+  const root = await scratch(t);
+  const ofsHere = terminal(t, join(root, "home"), wiring());
+  const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
+  await ofsHere(["answer", id, "redo", "--key", "k1"]);
+  // The second gate is open now: k1 belongs to the first one.
+  const other = await ofsHere(["answer", id, "redo", "--key", "k1", "--gate", `${id}.v2.g0`]);
+  assert.match(other.err, /^conflict: key k1 already carries another command/);
+  // A wrong word at the open gate is reported as such, not as a conflict with the gate before.
+  assert.match((await ofsHere(["answer", id, "maybe", "--key", "k2"])).err, /^answer: /);
+  assert.match((await ofsHere(["read", id])).out, /is waiting at draft/);
+});
+
+await test("a command without what it needs is invalid, and an unexpected error is uncertain", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const ofsHere = terminal(t, home, wiring());
+  const dir = await factory(root, FACTORIES.gated);
+  for (const args of [[], ["start"], ["start", dir], ["read"], ["watch"], ["answer"], ["cancel"]]) {
+    const refused = await ofsHere(args);
+    assert.deepEqual([refused.code, refused.out], [1, ""], args.join(" "));
+    assert.match(refused.err, /^invalid: /);
+  }
+  assert.match((await ofsHere(["start", dir, "write", "--by", ""])).err, /^invalid: .*\(by\)\n/);
+  const broken = Object.defineProperty(wiring(), "turn", {
+    enumerable: true,
+    get: () => {
+      throw new Error("no such tool");
+    },
+  });
+  const failed = await terminal(t, home, broken)(["feed"]);
+  assert.equal(failed.code, 1);
+  assert.match(failed.err, /^uncertain: no such tool\nnext: /);
+});
+
+await test("the record shows progress, the reason of a failure and no field without a value", async (t) => {
+  const root = await scratch(t);
+  const wired = wiring((x) => {
+    x.report({ note: "half" });
+    throw new Error("the tool is gone");
+  });
+  const ofsHere = terminal(t, join(root, "home"), wired);
+  const failed = await ofsHere(["start", await factory(root, FACTORIES.gated), "write"]);
+  const id = idOf(failed.out);
+  assert.match(failed.out, /^ +~ progress .*"note":"half"/m);
+  assert.match(failed.out, /^ +\d+ failed .*worker: the tool is gone$/m);
+  assert.match(failed.out, /\ntask \S+ is failed at draft\nworker: the tool is gone\nnext: /);
+  assert.doesNotMatch(failed.out, /null|undefined/);
+
+  const workspace = Object.assign(async () => ({}), { version: "1" });
+  const early = terminal(t, join(root, "home"), { ...wired, workspace });
+  const started = await early(["start", await factory(root, FACTORIES.checked), "make"]);
+  assert.match(started.out, /^task \S+ is failed\nworker: /m, "it failed before any stage");
+  // On the feed of the home a line gives the pos of its event and the task it belongs to.
+  const feed = await early(["feed"]);
+  const before = failed.out.split("\n").filter((line) => /^ +\d/.test(line)).length;
+  assert.equal(feed.code, 0, feed.err);
+  assert.match(feed.out, new RegExp(`^ +1 ${id} started `));
+  assert.match(feed.out, new RegExp(`^ +${before + 1} ${idOf(started.out)} started `, "m"));
+});
+
+await test("without --home and OFS_HOME the home is .ofs in the home directory of the user", async (t) => {
+  const user = await scratch(t);
+  const { HOME, OFS_HOME } = process.env;
+  t.after(() => {
+    Object.assign(process.env, { HOME, OFS_HOME });
+    if (OFS_HOME === undefined) delete process.env.OFS_HOME;
+  });
+  process.env.HOME = user;
+  delete process.env.OFS_HOME;
+  await client(wiring(), ["feed"]);
+  assert.deepEqual(await readdir(user), [".ofs"]);
 });

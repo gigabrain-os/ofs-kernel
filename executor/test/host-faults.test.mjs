@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, open as openFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { test } from "node:test";
@@ -243,9 +243,11 @@ await test("a changed workspace version holds a task that has no directory yet",
     return { ...functions, workspace: Object.assign(workspace, { version }) };
   };
   const first = await open({ ...wired("1", false), home, human: {} });
-  const { id } = await first.send(start(await factory(root, FACTORIES.checked)));
+  const sent = await first.send(start(await factory(root, FACTORIES.checked)));
+  const { id } = sent;
   for await (const event of first.watch(id)) if (event.type === "requested") break;
   await first.close();
+  assert.deepEqual(sent, { id, status: "running", seq: 2 }, "it is in no stage yet");
 
   const moved = wired("2", true);
   const held = await open({ ...moved, home, human: {} });
@@ -254,10 +256,13 @@ await test("a changed workspace version holds a task that has no directory yet",
     [snapshot.status, snapshot.dir, snapshot.error?.code],
     ["running", undefined, "unbound"],
   );
-  assert.match(snapshot.error?.message ?? "", /workspace is pinned at version 1/);
+  assert.match(snapshot.error?.message ?? "", /workspace is pinned at version 1\b.*\b2\b/);
   await turns(10);
   assert.equal(moved.calls.length, 0, "a held task dispatches nothing");
   await held.close();
+  const without = await open({ ...moved, workspace: undefined, home, human: {} });
+  assert.equal((await without.read(id)).error?.code, "unbound", "a host that binds none");
+  await without.close();
 
   const back = await open({ ...wired("1", true), home, human: {} });
   t.after(() => back.close());
@@ -269,12 +274,25 @@ await test("a changed workspace version holds a task that has no directory yet",
   );
 });
 
+await test("a workspace function that changed leaves a task without repositories alone", async (t) => {
+  const root = await scratch(t);
+  const home = join(root, "home");
+  const first = await open({ ...wiring(), home, human: {} });
+  const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
+  await until(first, id);
+  const waiting = await first.read(id);
+  await first.close();
+  const next = await open({ ...wiring(), workspace: undefined, home, human: {} });
+  t.after(() => next.close());
+  assert.deepEqual(await next.read(id), waiting, "it never asks for a directory");
+});
+
 await test("a rejected check fails with check, a rejected workspace with worker", async (t) => {
   const root = await scratch(t);
   const dir = await factory(root, FACTORIES.checked);
-  const refuse = Object.assign(async () => Promise.reject(new Error("the tool is gone")), {
-    version: "1",
-  });
+  // A code that is none of API 1 stays with the function that gave it.
+  const gone = Object.assign(new Error("the tool is gone"), { code: "ENOENT" });
+  const refuse = Object.assign(async () => Promise.reject(gone), { version: "1" });
   for (const [name, code] of [
     ["sound", "check"],
     ["workspace", "worker"],
@@ -339,9 +357,12 @@ await test("a progress report that is not an object throws invalid inside the fu
   const root = await scratch(t);
   /** @type {unknown[]} */
   const thrown = [];
+  /** @type {Report | undefined} */
+  let late;
   /** @type {TurnScript} */
   const script = (x) => {
     if (x.kind !== "work") return undefined;
+    late = x.report;
     const reportAnything = /** @type {(data: unknown) => void} */ (x.report);
     for (const data of ["half", 7, null, ["half"]]) {
       try {
@@ -353,7 +374,8 @@ await test("a progress report that is not an object throws invalid inside the fu
     x.report({ note: "half" });
     return { text: "done" };
   };
-  const api = await open({ ...wiring(script), home: join(root, "home"), human: {} });
+  const human = {};
+  const api = await open({ ...wiring(script), home: join(root, "home"), human });
   t.after(() => api.close());
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
   const progress = [];
@@ -363,6 +385,15 @@ await test("a progress report that is not an object throws invalid inside the fu
   }
   assert.equal(thrown.length, 4);
   for (const error of thrown) refusal("invalid")(error);
+  // The call has settled: a report made now is ignored and reaches no watcher, a wrong one too.
+  const feed = api.watch(id, (await api.read(id)).seq);
+  const next = feed.next();
+  await turns();
+  late?.({ note: "late" });
+  late?.(/** @type {any} */ ("late"));
+  await api.send({ kind: "annotate", key: "after", id, type: "note" }, human);
+  assert.equal((await next).value?.type, "annotated");
+  await feed.return?.();
   assert.deepEqual(progress, ["half"], "only the object reached the watcher");
 });
 
@@ -539,21 +570,34 @@ await test("a turn that rejects with a value that cannot be printed fails its ta
   assert.equal((await api.send(start(dir, "second"))).status, "running", "the host takes commands");
 });
 
-await test("a judge that returns text, or work that returns a judgment, fails the task with worker", async (t) => {
+await test("a call that returns what another kind of call returns fails the task and says what is missing", async (t) => {
   const root = await scratch(t);
-  const dir = await factory(root, FACTORIES.looping);
-  /** @type {[string, TurnScript][]} */
+  // Each row: the kind of call, what it returns, and the field that is missing.
+  /** @type {[string, unknown, string][]} */
   const wrong = [
-    ["judge", (x) => (x.kind === "judge" ? { text: "yes" } : undefined)],
-    ["work", (x) => (x.kind === "work" ? { yes: true } : undefined)],
+    ["judge", { text: "yes" }, "yes"],
+    ["work", { yes: true }, "text"],
+    ["work", { ok: true }, "text"],
+    ["work", { dir: root }, "text"],
+    ["work", {}, "text"],
+    ["check", { ok: "yes" }, "ok"],
+    ["workspace", {}, "dir"],
   ];
-  for (const [kind, script] of wrong) {
-    const api = await open({ ...wiring(script), home: join(root, `home-${kind}`), human: {} });
+  const flow = FACTORIES.checked.replace("to: make", "to: [{stage: make, when: It is clear.}]");
+  const dir = await factory(root, flow);
+  for (const [index, [kind, returned, field]] of wrong.entries()) {
+    const wired = wiring((x) => (x.kind === kind ? returned : { yes: true, text: "x" }));
+    const other = Object.assign(async () => returned, { version: "1" });
+    if (kind === "check") wired.checks.sound = other;
+    if (kind === "workspace") wired.workspace = other;
+    const api = await open({ ...wired, home: join(root, `home-${index}`), human: {} });
     t.after(() => api.close());
     const { id } = await api.send(start(dir));
     const events = await until(api, id);
     const { status, error } = await api.read(id);
-    assert.deepEqual([status, error?.code, events.at(-1)?.data.kind], ["failed", "worker", kind]);
+    const code = kind === "check" ? "check" : "worker";
+    assert.deepEqual([status, error?.code, events.at(-1)?.data.kind], ["failed", code, kind]);
+    assert.match(error?.message ?? "", new RegExp(`\\b${kind}\\b.*\\b${field}\\b`));
   }
 });
 
@@ -564,6 +608,13 @@ function writeJournal(path, body) {
     const db = new DatabaseSync(${JSON.stringify(path)});
     ${body}`;
   spawnSync(process.execPath, ["--no-warnings", "-e", code]);
+}
+
+/** @param {string} path @param {string} sql */
+function fill(path, sql) {
+  const db = new DatabaseSync(path);
+  db.exec(sql);
+  db.close();
 }
 
 const WAL_MODE = `db.exec("PRAGMA journal_mode = WAL");`;
@@ -606,6 +657,18 @@ const CLOSED_CLEANLY = [
   ["rollback mode", async (path) => writeJournal(path, FORMAT_1)],
   ["write-ahead mode", async (path) => writeJournal(path, WAL_MODE + FORMAT_1)],
   ["a file that is no database", async (path) => writeFile(path, "notes\n".repeat(256))],
+  ["a database that states no format", async (path) => fill(path, "CREATE TABLE t(x)")],
+  ["a format and no table", async (path) => fill(path, "PRAGMA user_version = 1")],
+  [
+    "a journal whose first page is damaged",
+    async (path) => {
+      await (await open({ ...wiring(), home: dirname(path), human: {} })).close();
+      const file = await openFile(path, "r+");
+      // Past the header of the file, which still says SQLite, lies the list of its tables.
+      await file.write(Buffer.alloc(100, 0xff), 0, 100, 100);
+      await file.close();
+    },
+  ],
 ];
 
 for (const [name, prepare] of CLOSED_CLEANLY) {
@@ -815,7 +878,16 @@ await test("a home whose last commit was cut off opens and finishes the pending 
   assert.equal(wired.calls[0]?.effect, `${started.id}.1`, "the pending call is made again");
 });
 
-for (const name of ["relative", "percent%20sign", "back\\slash"]) {
+await test("a home whose journal is a directory is refused at open as invalid", async (t) => {
+  const home = join(await scratch(t), "home");
+  await mkdir(join(home, "journal.db"), { recursive: true });
+  await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
+    assert.match(String(error), /cannot be taken/);
+    return refusal("invalid")(error);
+  });
+});
+
+for (const name of ["relative", "percent%20sign", "back\\slash", "not/yet/there"]) {
   await test(`a ${name} home opens a second time`, async (t) => {
     const root = await scratch(t);
     const dir = await factory(root, FACTORIES.gated);
