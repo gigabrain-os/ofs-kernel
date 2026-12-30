@@ -9,9 +9,9 @@ import { open } from "../src/host/index.mjs";
 import { FACTORIES, factory, refusal, scratch, start, turns, until, wiring } from "./support.mjs";
 
 // A home whose one task waits at its gate, closed again so its journal can be changed.
-/** @param {import("node:test").TestContext} t @returns {Promise<{ home: string, id: string }>} */
-async function waitingHome(t) {
-  const root = await scratch(t);
+/** @returns {Promise<{ home: string, id: string }>} */
+async function waitingHome() {
+  const root = await scratch();
   const home = join(root, "home");
   const api = await open({ ...wiring(), home, human: {} });
   const { id } = await api.send(start(await factory(root, FACTORIES.checked)));
@@ -94,8 +94,8 @@ const DAMAGE = [
 ];
 
 for (const [name, damage] of DAMAGE) {
-  await test(`a journal with ${name} is refused, and the home stays free`, async (t) => {
-    const { home, id } = await waitingHome(t);
+  await test(`a journal with ${name} is refused, and the home stays free`, async () => {
+    const { home, id } = await waitingHome();
     damage(home);
     const options = { ...wiring(), home, human: {} };
     /** @param {unknown} error */
@@ -111,7 +111,7 @@ for (const [name, damage] of DAMAGE) {
 }
 
 await test("a pinned plan without the worker of a stage stops the host before the turn is called", async (t) => {
-  const { home, id } = await waitingHome(t);
+  const { home, id } = await waitingHome();
   const db = new DatabaseSync(join(home, "journal.db"));
   const compiled = JSON.parse(String(db.prepare("SELECT text FROM compilations").get()?.text));
   delete compiled.workers.maker;
@@ -140,7 +140,7 @@ await test("a pinned plan without the worker of a stage stops the host before th
 });
 
 await test("an undamaged journal opens again and its task goes on", async (t) => {
-  const { home, id } = await waitingHome(t);
+  const { home, id } = await waitingHome();
   const human = {};
   const api = await open({ ...wiring(), home, human });
   t.after(() => api.close());
@@ -151,7 +151,7 @@ await test("an undamaged journal opens again and its task goes on", async (t) =>
 });
 
 await test("a refused watcher rejects every call, not only the first", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const api = await open({ ...wiring(), home: join(root, "home"), human: {} });
   t.after(() => api.close());
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
@@ -172,8 +172,8 @@ await test("a refused watcher rejects every call, not only the first", async (t)
   }
 });
 
-await test("a watcher of a closed host ends at once", async (t) => {
-  const root = await scratch(t);
+await test("a watcher of a closed host ends at once", async () => {
+  const root = await scratch();
   const api = await open({ ...wiring(), home: join(root, "home"), human: {} });
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
   await until(api, id);
@@ -183,7 +183,7 @@ await test("a watcher of a closed host ends at once", async (t) => {
 });
 
 await test("when the host stops, every open watcher rejects again and again, awaited or not", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   /** @type {unknown[]} */
   const unhandled = [];
   /** @param {unknown} reason */
@@ -215,7 +215,7 @@ await test("when the host stops, every open watcher rejects again and again, awa
 });
 
 await test("a judge call records the size of its input, as a work call does", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const human = {};
   const api = await open({ ...wired, home: join(root, "home"), human });
@@ -237,7 +237,7 @@ await test("a judge call records the size of its input, as a work call does", as
 });
 
 await test("a turn receives its fields in one order, call after call", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const human = {};
   const api = await open({ ...wired, home: join(root, "home"), human });
@@ -258,7 +258,7 @@ await test("a turn receives its fields in one order, call after call", async (t)
 });
 
 await test("a watcher whose cursor lies ahead does not get the event at its cursor", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const human = {};
   const api = await open({ ...wiring(), home: join(root, "home"), human });
   t.after(() => api.close());
@@ -276,7 +276,7 @@ await test("a watcher whose cursor lies ahead does not get the event at its curs
 });
 
 await test("a repository reaches workspace as owner then name, however the file orders them", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const api = await open({ ...wired, home: join(root, "home"), human: {} });
   t.after(() => api.close());
@@ -293,7 +293,7 @@ await test("a repository reaches workspace as owner then name, however the file 
 // A home in which one task has ended and has a remark after its end, and another waits at a gate.
 /** @param {import("node:test").TestContext} t @param {string} end */
 async function endedHome(t, end) {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const human = {};
@@ -359,8 +359,8 @@ const EMPTIED = [
 ];
 
 for (const [name, damage, message] of EMPTIED) {
-  await test(`a task with ${name} counts as unfinished, and open fails`, async (t) => {
-    const { home } = await waitingHome(t);
+  await test(`a task with ${name} counts as unfinished, and open fails`, async () => {
+    const { home } = await waitingHome();
     const db = new DatabaseSync(join(home, "journal.db"));
     db.exec(damage);
     db.close();

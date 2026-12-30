@@ -524,8 +524,8 @@ const LIMIT = { timeout: 120_000 };
 await test(
   "the host matches the model over generated command sequences and restarts",
   LIMIT,
-  async (t) => {
-    const base = await scratch(t);
+  async () => {
+    const base = await scratch();
     const dirs = {
       gated: await factory(base, FACTORIES.gated),
       checked: await factory(base, FACTORIES.checked),

@@ -60,7 +60,7 @@ const twice = (x) =>
 // Start a task of FLOW with these fields and follow it to its first pause or its end.
 /** @param {import("node:test").TestContext} t @param {JsonObject} fields @param {Partial<Wiring>} [bound] */
 async function begin(t, fields, bound) {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = { ...wiring(twice), ...bound };
   const human = {};
   const home = join(root, "home");

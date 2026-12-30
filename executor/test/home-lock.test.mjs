@@ -36,7 +36,7 @@ function otherProcess(home, id) {
 // A host that holds a home with one call open, which any second writer would run again.
 /** @param {import("node:test").TestContext} t */
 async function holder(t) {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const wired = wiring(() => new Promise(() => {}));
   const api = await open({ ...wired, home, human: {} });
@@ -53,8 +53,8 @@ async function assertStillHeld({ home, id, api }) {
   assert.equal((await api.read(id)).status, "running", "the holder still serves its task");
 }
 
-await test("the first open takes the home and a later one takes it after close", async (t) => {
-  const root = await scratch(t);
+await test("the first open takes the home and a later one takes it after close", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const files = (await readdir(home)).filter((name) => !name.endsWith("-journal"));

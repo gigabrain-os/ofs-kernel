@@ -56,7 +56,7 @@ const GIVEN = [
 ];
 for (const [name, object, none] of GIVEN) {
   await test(`started and the workspace function carry what the command gave, also when called again after a restart: ${name}`, async (t) => {
-    const root = await scratch(t);
+    const root = await scratch();
     const home = join(root, "home");
     const expected = none === null ? null : structuredClone(object);
     const given = none === null ? {} : { workspace: object };
@@ -87,7 +87,7 @@ for (const [name, object, none] of GIVEN) {
 }
 
 await test("no turn, no check and no other event carries the workspace of the command", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const human = {};
   const api = await open({ ...wired, home: join(root, "home"), human });
@@ -108,7 +108,7 @@ await test("no turn, no check and no other event carries the workspace of the co
 });
 
 await test("a workspace that is no JSON object of at most 65536 bytes, or that no function would read, is invalid and starts nothing", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const api = await open({ ...wired, home: join(root, "home"), human: {} });
   t.after(() => api.close());
@@ -135,7 +135,7 @@ await test("a workspace that is no JSON object of at most 65536 bytes, or that n
 });
 
 await test("a task that continues another has only the workspace its own command gave", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const human = {};
   const api = await open({ ...wired, home: join(root, "home"), human });
@@ -152,8 +152,8 @@ await test("a task that continues another has only the workspace its own command
 
 const objects = fc.dictionary(fc.string(), fc.jsonValue(), { maxKeys: 4 });
 
-await test("a repeated key takes the same JSON text of workspace and no other, before and after a restart", async (t) => {
-  const root = await scratch(t);
+await test("a repeated key takes the same JSON text of workspace and no other, before and after a restart", async () => {
+  const root = await scratch();
   const dir = await factory(root, FACTORIES.checked);
   let runs = 0;
   await fc.assert(

@@ -221,7 +221,7 @@ async function inheritedOf(api, id) {
 
 for (const { name, past, flow, inherited, previous, answers } of CASES) {
   await test(`started records what a task that continues ${name} begins with, and a restart changes nothing of it`, async (t) => {
-    const root = await scratch(t);
+    const root = await scratch();
     const home = join(root, "home");
     const human = {};
     const before = wiring(script);
@@ -257,7 +257,7 @@ for (const { name, past, flow, inherited, previous, answers } of CASES) {
 }
 
 await test("loading a continuation reads its own events alone, and starting one reads those of the task it names", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const human = {};
   const wired = wiring(script);
@@ -319,7 +319,7 @@ function lengthen(home, named, model, count) {
 }
 
 await test("the last of 5,000 tasks in a chain is read after a reopen and continued in the session of the first", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const human = {};
   const wired = wiring();

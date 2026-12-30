@@ -398,8 +398,8 @@ const CHANGES = [
   ],
 ];
 
-await test("a generated factory inside the profile compiles to the plan its files declare", async (t) => {
-  const root = await scratch(t);
+await test("a generated factory inside the profile compiles to the plan its files declare", async () => {
+  const root = await scratch();
   await fc.assert(
     fc.asyncProperty(specArb, async (spec) => {
       // fast-check draws records without a prototype; the plan is plain JSON data.
@@ -413,7 +413,7 @@ await test("a generated factory inside the profile compiles to the plan its file
 await test("one change that leaves the profile is refused before any function is called", {
   timeout: 120_000,
 }, async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const api = await open({ ...wired, home: join(root, "home"), human: {} });
   t.after(() => api.close());

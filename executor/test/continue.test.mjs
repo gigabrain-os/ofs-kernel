@@ -43,7 +43,7 @@ async function ended(api, human, command) {
 }
 
 await test("a task enters at a stage that start cannot reach, on visit 1", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, ASIDE);
@@ -75,7 +75,7 @@ await test("a task enters at a stage that start cannot reach, on visit 1", async
 });
 
 await test("a stage the plan does not have, or that is no name, is invalid and starts nothing", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, ASIDE);
@@ -89,7 +89,7 @@ await test("a stage the plan does not have, or that is no name, is invalid and s
 });
 
 await test("a chain of three tasks keeps the session names of the first", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api, human } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, FACTORIES.checked);
@@ -152,7 +152,7 @@ await test("a chain of three tasks keeps the session names of the first", async 
 });
 
 await test("from names an ended task of this home; anything else is refused and starts nothing", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api, human } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, FACTORIES.gated);
@@ -196,7 +196,7 @@ await test("from names an ended task of this home; anything else is refused and 
 });
 
 await test("a continued task takes its own factory as it was corrected", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api, human } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, FACTORIES.checked);
@@ -224,7 +224,7 @@ await test("a continued task takes its own factory as it was corrected", async (
 });
 
 await test("a file prompt changed after start leaves the task on the pinned text", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(
     root,
@@ -259,7 +259,7 @@ await test("a file prompt changed after start leaves the task on the pinned text
 });
 
 await test("the 33rd visit is counted for the new task alone", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring((x) =>
     x.kind === "judge" ? { yes: x.prompt.startsWith("Another") } : undefined,
   );

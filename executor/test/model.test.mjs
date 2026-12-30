@@ -33,7 +33,7 @@ blueprint:
 
 /** @param {import("node:test").TestContext} t @param {Wiring} wired */
 async function home(t, wired) {
-  const root = await scratch(t);
+  const root = await scratch();
   const human = {};
   const options = { ...wired, home: join(root, "home"), human };
   const api = await open(options);

@@ -10,6 +10,8 @@ import { settings } from "./property.mjs";
 import { FACTORIES, factory, firstInputs, scratch } from "./support.mjs";
 
 const CHILD = join(import.meta.dirname, "crash-child.mjs");
+// Windows ends a killed process at once too, with the exit code 1 and no signal.
+const KILLED = process.platform === "win32" ? 1 : "SIGKILL";
 
 /** @param {string} root @param {string} dir @param {CrashPoint} point @param {CrashRun} words @returns {Promise<string | number | null>} */
 function runChild(root, dir, point, words) {
@@ -44,7 +46,7 @@ async function observe(root) {
   /** @param {unknown} value */
   const neutral = (value) => {
     const named = JSON.stringify(value).replaceAll(id, "TASK").replaceAll(next, "NEXT");
-    const text = named.replaceAll(store, "STORE");
+    const text = named.replaceAll(JSON.stringify(store).slice(1, -1), "STORE");
     return JSON.parse(text.replaceAll(/"(at|elapsed)":("[^"]*"|\d+),?/g, "").replaceAll(",}", "}"));
   };
   const calls = readLog(join(store, "calls.log"));
@@ -58,9 +60,9 @@ async function observe(root) {
 
 /** @param {import("node:test").TestContext} t @param {string} dir @param {CrashRun} words @param {CrashPoint} [point] */
 async function survive(t, dir, words, point) {
-  const root = await scratch(t);
+  const root = await scratch();
   if (point !== undefined)
-    assert.equal(await runChild(root, dir, point, words), "SIGKILL", JSON.stringify(point));
+    assert.equal(await runChild(root, dir, point, words), KILLED, JSON.stringify(point));
   assert.equal(await runChild(root, dir, {}, words), 0, `restart after ${JSON.stringify(point)}`);
   return observe(root);
 }
@@ -138,7 +140,7 @@ async function crashEverywhere(t, dir, words) {
 }
 
 await test("a crash at any commit or dispatch boundary loses nothing and repeats no work", async (t) => {
-  const dir = await factory(await scratch(t), FACTORIES.checked);
+  const dir = await factory(await scratch(), FACTORIES.checked);
   const points = await crashEverywhere(t, dir, { words: [], stage: null, again: "show" });
   t.diagnostic(`${points} crash points`);
 });
@@ -229,7 +231,7 @@ blueprint:
 
 await test("a crash inside nested scopes loses nothing and repeats no work", LIMIT, async (t) => {
   const planner = "---\ndescription: Plans.\n---\nPlan it.\n";
-  const dir = await factory(await scratch(t), NESTED, { planner });
+  const dir = await factory(await scratch(), NESTED, { planner });
   const points = await crashEverywhere(t, dir, { words: [], stage: null, again: "inner" });
   t.diagnostic(`${points} crash points`);
 });
@@ -238,7 +240,7 @@ await test(
   "generated runs survive a crash at every commit and dispatch boundary",
   LIMIT,
   async (t) => {
-    const root = await scratch(t);
+    const root = await scratch();
     let points = 0;
     await fc.assert(
       fc.asyncProperty(runArb, async (run) => {

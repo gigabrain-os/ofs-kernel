@@ -122,8 +122,8 @@ function dataOf(events, type) {
     .map(({ data: { at: _at, ...data } }) => data);
 }
 
-await test("a factory with nested scopes compiles to one flat map in which a stage names the scope around it", async (t) => {
-  const { plan } = await compile(await factory(await scratch(t), DEEP, STAFF));
+await test("a factory with nested scopes compiles to one flat map in which a stage names the scope around it", async () => {
+  const { plan } = await compile(await factory(await scratch(), DEEP, STAFF));
   const none = { inputs: null, outputs: null, check: null, gates: [] };
   assert.deepEqual(plan, {
     worker: "lead",
@@ -144,7 +144,7 @@ await test("a factory with nested scopes compiles to one flat map in which a sta
     },
     workspace: false,
   });
-  const parts = await compile(await factory(await scratch(t), PARTS, STAFF));
+  const parts = await compile(await factory(await scratch(), PARTS, STAFF));
   assert.deepEqual(
     Object.keys(parts.plan.stages.plan ?? {}),
     ["worker", "inputs", "outputs", "check", "gates", "to", "start"],
@@ -153,7 +153,7 @@ await test("a factory with nested scopes compiles to one flat map in which a sta
 });
 
 await test("a scope is judged by its own worker in its own session, and its own gate and edges by its parent's", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring(sketchFirst);
   const { api, human } = await boot(t, join(root, "home"), wired);
   const { id } = await api.send(start(await factory(root, PARTS, STAFF)));
@@ -266,7 +266,7 @@ const SIBLINGS = `${HEAD}blueprint:
 `;
 
 await test("two sibling scopes each hold a scope staffed by the other's worker, each judged in a session of its own", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring(agree);
   const { api } = await boot(t, join(root, "home"), wired);
   const { id } = await api.send(start(await factory(root, SIBLINGS, STAFF)));
@@ -299,7 +299,7 @@ await test("two sibling scopes each hold a scope staffed by the other's worker, 
 });
 
 await test("the innermost end of three scopes leaves all three in a row, one visit and one exited each", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api } = await boot(t, join(root, "home"), wired);
   const { id } = await api.send(start(await factory(root, DEEP, STAFF)));
@@ -341,7 +341,7 @@ await test("the innermost end of three scopes leaves all three in a row, one vis
 });
 
 await test("a check that fails inside a scope fails the task there", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring(agree);
   const sound = Object.assign(async () => ({ ok: false, reason: "too thin" }), { version: "1" });
   const { api } = await boot(t, join(root, "home"), { ...wired, checks: { sound } });
@@ -357,8 +357,8 @@ await test("a check that fails inside a scope fails the task there", async (t) =
   assert.deepEqual(dataOf(events, "exited"), [], "the scope was not left");
 });
 
-await test("cancel inside a scope, and while the start of a scope is being judged", async (t) => {
-  const root = await scratch(t);
+await test("cancel inside a scope, and while the start of a scope is being judged", async () => {
+  const root = await scratch();
   const dir = await factory(root, PARTS, STAFF);
   for (const [name, held, stage] of /** @type {const} */ ([
     ["inside", (/** @type {TrustedInput} */ x) => x.stage === "sketch", "sketch"],
@@ -399,7 +399,7 @@ async function remark(api, human, id, key) {
 }
 
 await test("a remark records the stage and the scope: at the start of a scope, inside one, at its gate and after a failure at its start", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const dir = await factory(root, PARTS, STAFF);
   // At the start of the part, while its worker judges the first start edge.
   const first = holding(atStart);
@@ -452,7 +452,7 @@ await test("a remark records the stage and the scope: at the start of a scope, i
 });
 
 await test("the snapshot at the start of a scope is the same after a restart, and the judge is asked again under its effect", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const wired = holding(atStart);
   const first = await open({ ...wired, home, human: {} });
@@ -470,7 +470,7 @@ await test("the snapshot at the start of a scope is the same after a restart, an
 });
 
 await test("a binding changed while a task waits at the gate of a scope stage holds it, and the pinned version releases it", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const wired = wiring(sketchFirst);
   const first = await open({ ...wired, home, human: {} });
@@ -514,7 +514,7 @@ async function ended(api, human, dir, text) {
 }
 
 await test("a task that continues another at a scope stage has the start of that scope judged on the inherited output", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring(sketchFirst);
   const { api, human } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, PARTS, STAFF);
@@ -551,7 +551,7 @@ const NO_PART = `${HEAD}blueprint:
 `;
 
 await test("a task that continues another into a plan without the scope it ended in has no previous and keeps the results of the stages that remain", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring(sketchFirst);
   const { api, human } = await boot(t, join(root, "home"), wired);
   const earlier = await ended(api, human, await factory(root, PARTS, STAFF));
@@ -589,7 +589,7 @@ const SWAPPED = `${HEAD}blueprint:
 `;
 
 await test("a name that was a scope and is now a leaf, and the reverse, continue the session of that name", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring((x) => (x.prompt === "Begin." ? { yes: true } : sketchFirst(x)));
   const { api, human } = await boot(t, join(root, "home"), wired);
   const earlier = await ended(api, human, await factory(root, PARTS, STAFF), "go");
@@ -626,7 +626,7 @@ const ASKED = `${HEAD}blueprint:
 `;
 
 await test("a continued task has the root's start judged on nothing while its first leaf receives the inherited output", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring(agree);
   const { api } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, ASKED, STAFF);
@@ -737,7 +737,7 @@ const REFUSED = [
 ];
 
 await test("a scope that breaks a rule of the profile is refused before any call", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api } = await boot(t, join(root, "home"), wired);
   for (const [name, code, change] of REFUSED) {

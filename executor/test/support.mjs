@@ -1,10 +1,15 @@
 import { strict as assert } from "node:assert";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 
 const FOREMAN = "---\nworkerRole: foreman\n---\nLead the task.\n";
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
+
+/** For a test that needs what Windows lacks: permission bits, or a limit on the size of a file. */
+export const UNIX = { skip: process.platform === "win32" && "Unix only" };
 
 /** Factories written as text so each test shows the input it depends on. */
 export const FACTORIES = {
@@ -55,10 +60,17 @@ blueprint:
 `,
 };
 
-/** @param {import("node:test").TestContext} t @returns {Promise<string>} */
-export async function scratch(t) {
+// Removed when the file has ended: Windows removes no folder with an open file in it.
+/** @type {string[]} */
+const roots = [];
+process.once("exit", () => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true, maxRetries: 20 });
+});
+
+/** @returns {Promise<string>} */
+export async function scratch() {
   const root = await mkdtemp(join(tmpdir(), "ofs-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  roots.push(root);
   return root;
 }
 

@@ -65,8 +65,8 @@ const jsonLines = (text) =>
     .split("\n")
     .map((line) => JSON.parse(line));
 
-await test("a person starts a task, stops at the gate, restarts, answers and sees the result", async (t) => {
-  const root = await scratch(t);
+await test("a person starts a task, stops at the gate, restarts, answers and sees the result", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.checked);
 
@@ -128,8 +128,8 @@ await test("a person starts a task, stops at the gate, restarts, answers and see
   );
 });
 
-await test("the bare client inspects, answers and cancels; it starts nothing and runs nothing", async (t) => {
-  const root = await scratch(t);
+await test("the bare client inspects, answers and cancels; it starts nothing and runs nothing", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const refused = await ofs(home, BARE, ["start", dir, "anything"]);
@@ -165,16 +165,16 @@ await test("the bare client inspects, answers and cancels; it starts nothing and
   );
 });
 
-await test("an argument the client cannot parse is reported with an API 1 code", async (t) => {
-  const home = join(await scratch(t), "home");
+await test("an argument the client cannot parse is reported with an API 1 code", async () => {
+  const home = join(await scratch(), "home");
   const run = await ofs(home, BARE, ["--json", "--bogus"]);
   const refused = jsonLines(run.err)[0];
   assert.deepEqual([run.code, refused?.code, typeof refused?.next], [1, "invalid", "string"]);
   assert.match(refused?.message ?? "", /--bogus/);
 });
 
-await test("repeating an answer with the same --key returns the task", async (t) => {
-  const root = await scratch(t);
+await test("repeating an answer with the same --key returns the task", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const started = await ofs(home, LAUNCHER, ["start", dir, "write"]);
@@ -188,8 +188,8 @@ await test("repeating an answer with the same --key returns the task", async (t)
   assert.match(other.err, /^conflict: key k1 already carries another command/);
 });
 
-await test("the example launcher exits cleanly after a command that adds no event", async (t) => {
-  const home = join(await scratch(t), "home");
+await test("the example launcher exits cleanly after a command that adds no event", async () => {
+  const home = join(await scratch(), "home");
   const example = join(import.meta.dirname, "../examples");
   const launcher = join(example, "launch.mjs");
   const started = await ofs(home, launcher, ["start", join(example, "snippet"), "const a = 1"]);
@@ -200,8 +200,8 @@ await test("the example launcher exits cleanly after a command that adds no even
   assert.equal(read.code, 0, `read exited ${read.code}: ${read.err}`);
 });
 
-await test("an answer repeated with its --key after the task moved on returns the task", async (t) => {
-  const root = await scratch(t);
+await test("an answer repeated with its --key after the task moved on returns the task", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const started = await ofs(home, LAUNCHER, [
     "start",
@@ -223,8 +223,8 @@ await test("an answer repeated with its --key after the task moved on returns th
   assert.match(other.err, /^conflict: key k1 already carries another command/);
 });
 
-await test("control characters in factory text print as visible codes", async (t) => {
-  const root = await scratch(t);
+await test("control characters in factory text print as visible codes", async () => {
+  const root = await scratch();
   const yaml = FACTORIES.gated.replace("prompt: Good?", String.raw`prompt: "Good?\e[2K\u009b1A"`);
   const started = await ofs(join(root, "home"), LAUNCHER, [
     "start",
@@ -235,8 +235,8 @@ await test("control characters in factory text print as visible codes", async (t
   assert.doesNotMatch(started.out.replaceAll("\n", ""), /\p{Cc}/u);
 });
 
-await test("a home that cannot be created is refused with its cause and what to do", async (t) => {
-  const root = await scratch(t);
+await test("a home that cannot be created is refused with its cause and what to do", async () => {
+  const root = await scratch();
   const file = join(await factory(root, FACTORIES.gated), "factory.yaml");
   const refused = await ofs(join(file, "home"), BARE, ["feed"]);
   assert.equal(refused.code, 1);
@@ -244,8 +244,8 @@ await test("a home that cannot be created is refused with its cause and what to 
   assert.match(refused.err, /\nnext: Give the host a home directory it can create and write\.\n$/);
 });
 
-await test("the example launcher keeps everything in the home --home names", async (t) => {
-  const root = await scratch(t);
+await test("the example launcher keeps everything in the home --home names", async () => {
+  const root = await scratch();
   const example = join(import.meta.dirname, "../examples");
   const args = ["--home", join(root, "named"), "start", join(example, "snippet"), "const a = 1"];
   const started = await ofs(join(root, "environment"), join(example, "launch.mjs"), args);
@@ -255,8 +255,8 @@ await test("the example launcher keeps everything in the home --home names", asy
   assert.deepEqual(kept, ["adapter", "journal.db", "sweep.pos", "work"]);
 });
 
-await test("the example launcher takes a relative --home, command after command", async (t) => {
-  const cwd = await scratch(t);
+await test("the example launcher takes a relative --home, command after command", async () => {
+  const cwd = await scratch();
   const example = join(import.meta.dirname, "../examples");
   const { OFS_HOME: _unset, ...env } = process.env;
   /** @param {string[]} args */
@@ -266,13 +266,13 @@ await test("the example launcher takes a relative --home, command after command"
   };
   const out = launch("start", join(example, "snippet"), "const a = 1");
   assert.match(out, /is waiting at review/);
-  assert.match(out, new RegExp(`workspace ${join(await realpath(cwd), "named", "work")}`));
+  assert.ok(out.includes(`workspace ${join(await realpath(cwd), "named", "work")}`), out);
   const id = /task (\S+) is waiting/.exec(out)?.[1] ?? "";
   assert.match(launch("answer", id, "keep"), /is completed at review/);
 });
 
-await test("tabs and line breaks in output print as they are; a lone carriage return prints as a code", async (t) => {
-  const root = await scratch(t);
+await test("tabs and line breaks in output print as they are; a lone carriage return prints as a code", async () => {
+  const root = await scratch();
   const example = join(import.meta.dirname, "../examples");
   const source = "function f() {\r\n\treturn 1;\r\n}\rhidden";
   const args = ["start", join(example, "snippet"), source];
@@ -282,8 +282,8 @@ await test("tabs and line breaks in output print as they are; a lone carriage re
   assert.match(kept.out, /\noutput: function f\(\) \{\n\treturn 1;\n\}\\x0dhidden\n/);
 });
 
-await test("the client runs a factory with nested scopes from start to completed", async (t) => {
-  const home = join(await scratch(t), "home");
+await test("the client runs a factory with nested scopes from start to completed", async () => {
+  const home = join(await scratch(), "home");
 
   const started = await ofs(home, LAUNCHER, ["start", ALMANAC, "read", "the", "gauge"]);
   assert.equal(started.code, 0, started.err);
@@ -335,7 +335,7 @@ await test("the client runs a factory with nested scopes from start to completed
 });
 
 await test("an answer without its word is asked for at the terminal, under the gate it is for", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const ofsHere = terminal(t, join(root, "home"), wiring());
   const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
   const asked = await ofsHere(["answer", id], "  go  \n");
@@ -348,7 +348,7 @@ await test("an answer without its word is asked for at the terminal, under the g
 });
 
 await test("an answer that no gate waits for is a conflict at once, and nothing is asked", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const ofsHere = terminal(t, join(root, "home"), wiring());
   const dir = await factory(root, FACTORIES.gated);
   const done = idOf((await ofsHere(["start", dir, "one"])).out);
@@ -363,7 +363,7 @@ await test("an answer that no gate waits for is a conflict at once, and nothing 
 });
 
 await test("a key repeats the answer it carried only where --gate names no other gate", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const ofsHere = terminal(t, join(root, "home"), wiring());
   const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
   await ofsHere(["answer", id, "redo", "--key", "k1"]);
@@ -376,7 +376,7 @@ await test("a key repeats the answer it carried only where --gate names no other
 });
 
 await test("a command without what it needs is invalid, and an unexpected error is uncertain", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const ofsHere = terminal(t, home, wiring());
   const dir = await factory(root, FACTORIES.gated);
@@ -405,7 +405,7 @@ await test("a command without what it needs is invalid, and an unexpected error 
 });
 
 await test("the record shows progress, the reason of a failure and no field without a value", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring((x) => {
     x.report({ note: "half" });
     throw new Error("the tool is gone");
@@ -431,20 +431,21 @@ await test("the record shows progress, the reason of a failure and no field with
 });
 
 await test("without --home and OFS_HOME the home is .ofs in the home directory of the user", async (t) => {
-  const user = await scratch(t);
-  const { HOME, OFS_HOME } = process.env;
+  const user = await scratch();
+  const name = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const { [name]: before, OFS_HOME } = process.env;
   t.after(() => {
-    Object.assign(process.env, { HOME, OFS_HOME });
+    Object.assign(process.env, { [name]: before, OFS_HOME });
     if (OFS_HOME === undefined) delete process.env.OFS_HOME;
   });
-  process.env.HOME = user;
+  process.env[name] = user;
   delete process.env.OFS_HOME;
   await client(wiring(), ["feed"]);
   assert.deepEqual(await readdir(user), [".ofs"]);
 });
 
 await test("pause prints the paused task and how to resume it; resume follows it on", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const ofsHere = terminal(t, join(root, "home"), wiring());
   const id = idOf((await ofsHere(["start", await factory(root, FACTORIES.gated), "write"])).out);
   const pause = ["pause", id, "--key", "k1", "--by", "user:ana"];
@@ -477,7 +478,7 @@ await test("pause prints the paused task and how to resume it; resume follows it
 });
 
 await test("a client that follows a task stops when another client of its host pauses it", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   let visits = 0;
   const wired = wiring(({ kind, signal }) => {
     if (kind !== "work" || ++visits === 1) return undefined;

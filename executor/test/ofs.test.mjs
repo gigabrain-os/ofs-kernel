@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, rm, rmdir, symlink, writeFile } from "node:fs/pr
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { compile } from "../src/ofs/index.mjs";
-import { FACTORIES, factory, refusal, scratch } from "./support.mjs";
+import { FACTORIES, factory, refusal, scratch, UNIX } from "./support.mjs";
 
 const BASE = FACTORIES.checked;
 const SECOND_FOREMAN = { maker: "---\nworkerRole: foreman\n---\nAlso leads.\n" };
@@ -419,8 +419,8 @@ const REFUSED = [
   ],
 ];
 
-await test("the base factory compiles to plan data and nothing else", async (t) => {
-  const { plan, workers, repositories } = await compile(await factory(await scratch(t), BASE));
+await test("the base factory compiles to plan data and nothing else", async () => {
+  const { plan, workers, repositories } = await compile(await factory(await scratch(), BASE));
   assert.deepEqual(Object.keys(plan).toSorted(), ["stages", "start", "worker", "workspace"]);
   assert.deepEqual(plan.start, [{ stage: "make", when: null }]);
   assert.equal(plan.stages.make?.check, "sound");
@@ -444,16 +444,16 @@ await test("the base factory compiles to plan data and nothing else", async (t) 
 });
 
 for (const [name, code, path, change, workers] of REFUSED) {
-  await test(`${name} is ${code}`, async (t) => {
+  await test(`${name} is ${code}`, async () => {
     const changed = change(BASE);
     if (workers === undefined) assert.notEqual(changed, BASE, "the row changes the factory");
-    const dir = await factory(await scratch(t), changed, workers);
+    const dir = await factory(await scratch(), changed, workers);
     await assert.rejects(compile(dir), refusedAt(code, path));
   });
 }
 
-await test("a refusal by the schema names the field it is about", async (t) => {
-  const root = await scratch(t);
+await test("a refusal by the schema names the field it is about", async () => {
+  const root = await scratch();
   /** @type {[string, RegExp][]} */
   const rows = [
     [`${BASE}colour: red\n`, /\bcolour\b/],
@@ -465,44 +465,44 @@ await test("a refusal by the schema names the field it is about", async (t) => {
   }
 });
 
-await test("a worker model overrides the default; null and omission inherit it", async (t) => {
+await test("a worker model overrides the default; null and omission inherit it", async () => {
   const workers = {
     maker: "---\nmodel: big\n---\nMake.\n",
     lead: "---\nworkerRole: foreman\nmodel: null\n---\nLead.\n",
   };
-  const compiled = await compile(await factory(await scratch(t), BASE, workers));
+  const compiled = await compile(await factory(await scratch(), BASE, workers));
   assert.equal(compiled.workers.maker?.model, "big");
   assert.equal(compiled.workers.lead?.model, "local");
 });
 
-await test("worker files keep their raw body, with line endings normalised and empty frontmatter allowed", async (t) => {
+await test("worker files keep their raw body, with line endings normalised and empty frontmatter allowed", async () => {
   const workers = { maker: "---\r\n---\r\n# Title\r\n\r\n- *raw*\r\n" };
-  const compiled = await compile(await factory(await scratch(t), BASE, workers));
+  const compiled = await compile(await factory(await scratch(), BASE, workers));
   assert.equal(compiled.workers.maker?.system, "# Title\n\n- *raw*\n");
   const old = { maker: "---\rmodel: big\r---\rMake.\r" };
-  const { maker } = (await compile(await factory(await scratch(t), BASE, old))).workers;
+  const { maker } = (await compile(await factory(await scratch(), BASE, old))).workers;
   assert.deepEqual([maker?.model, maker?.system], ["big", "Make.\n"]);
 });
 
-await test("a fence inside a text of the frontmatter does not close it", async (t) => {
+await test("a fence inside a text of the frontmatter does not close it", async () => {
   const maker = "---\ndescription: |\n  Before.\n  ---\n  After.\nmodel: big\n---\nMake.\n";
-  const { workers } = await compile(await factory(await scratch(t), BASE, { maker }));
+  const { workers } = await compile(await factory(await scratch(), BASE, { maker }));
   assert.deepEqual([workers.maker?.model, workers.maker?.system], ["big", "Make.\n"]);
 });
 
-await test("a root description is accepted and stays out of the plan", async (t) => {
+await test("a root description is accepted and stays out of the plan", async () => {
   const compiled = await compile(
-    await factory(await scratch(t), `${BASE}description: A factory.\n`),
+    await factory(await scratch(), `${BASE}description: A factory.\n`),
   );
   assert.doesNotMatch(JSON.stringify(compiled), /A factory/);
 });
 
-await test("gates keep their declared order", async (t) => {
+await test("gates keep their declared order", async () => {
   const yaml = BASE.replace(
     "review: {prompt: Good?, outputs: go | redo}",
     "zeta: {prompt: Z?, outputs: go | redo}\n        7th: {prompt: A?, when: Sometimes., outputs: ok}",
   );
-  const { plan } = await compile(await factory(await scratch(t), yaml));
+  const { plan } = await compile(await factory(await scratch(), yaml));
   assert.deepEqual(
     plan.stages.show?.gates.map((gate) => [gate.name, gate.when]),
     [
@@ -512,8 +512,8 @@ await test("gates keep their declared order", async (t) => {
   );
 });
 
-await test("symbolic links in the tree are unsupported", async (t) => {
-  const root = await scratch(t);
+await test("symbolic links in the tree are unsupported", async () => {
+  const root = await scratch();
   const whole = await factory(root, BASE);
   const linkedWorker = await factory(root, BASE);
   await symlink(join(whole, "workers", "maker"), join(linkedWorker, "workers", "twin"));
@@ -531,8 +531,8 @@ await test("symbolic links in the tree are unsupported", async (t) => {
   await assert.rejects(compile(`${linkedRoot}/`), refusal("unsupported"), "with a trailing slash");
 });
 
-await test("other OFS resources are neither refused nor read, whatever they hold", async (t) => {
-  const root = await scratch(t);
+await test("other OFS resources are neither refused nor read, whatever they hold", async () => {
+  const root = await scratch();
   const plain = await compile(await factory(root, BASE));
   const dir = await factory(root, BASE);
   const resources = "stages skills automations runners webhooks scorers benchmarks".split(" ");
@@ -552,8 +552,8 @@ await test("other OFS resources are neither refused nor read, whatever they hold
 
 const FILED = BASE.replace("prompt: Show it.", "prompt: {file: stages/show.md}");
 
-await test("a prompt kept in a file is pinned as inline text would be", async (t) => {
-  const root = await scratch(t);
+await test("a prompt kept in a file is pinned as inline text would be", async () => {
+  const root = await scratch();
   const text = "Show it.\n\n  Keep {{this}} and $THAT as they are. ✓\n";
   const dir = await factory(root, FILED);
   await mkdir(join(dir, "stages"));
@@ -566,8 +566,8 @@ await test("a prompt kept in a file is pinned as inline text would be", async (t
   assert.equal(filed.plan.stages.show?.prompt, text);
 });
 
-await test("a prompt file is a regular file with text, inside the factory and behind no link", async (t) => {
-  const root = await scratch(t);
+await test("a prompt file is a regular file with text, inside the factory and behind no link", async () => {
+  const root = await scratch();
   await writeFile(join(root, "outside.md"), "Outside.");
   /** @type {Record<string, (dir: string) => Promise<unknown>>} */
   const wrong = {
@@ -617,8 +617,8 @@ await test("a prompt file is a regular file with text, inside the factory and be
   await assert.rejects(compile(full), refusal("invalid"), "a path named in full");
 });
 
-await test("a directory without factory.yaml is invalid, and unrelated files are ignored", async (t) => {
-  const root = await scratch(t);
+await test("a directory without factory.yaml is invalid, and unrelated files are ignored", async () => {
+  const root = await scratch();
   await assert.rejects(compile(root), refusedAt("invalid", "factory.yaml"));
   await assert.rejects(compile(join(root, "nowhere")), refusedAt("invalid", "."));
   const dir = await factory(root, BASE);
@@ -629,8 +629,8 @@ await test("a directory without factory.yaml is invalid, and unrelated files are
   assert.ok((await readdir(dir)).includes("README.md"));
 });
 
-await test("a path that cannot be read is refused by its cause", async (t) => {
-  const root = await scratch(t);
+await test("a path that cannot be read is refused by its cause", UNIX, async () => {
+  const root = await scratch();
   // The worker spare is named by no stage, so only reading every worker finds the last one.
   const spare = { spare: "---\n---\nWait.\n" };
   for (const [locked, path] of [
@@ -651,20 +651,20 @@ await test("a path that cannot be read is refused by its cause", async (t) => {
   }
 });
 
-await test("keys that read as one name, such as true and 'true', are refused", async (t) => {
+await test("keys that read as one name, such as true and 'true', are refused", async () => {
   const yaml = FACTORIES.checked.replace(
     "review: {prompt: Good?, outputs: go | redo}",
     "true: {prompt: First?, outputs: go | redo}\n        'true': {prompt: Second?, outputs: go | redo}",
   );
   assert.notEqual(yaml, FACTORIES.checked);
-  await assert.rejects(compile(await factory(await scratch(t), yaml)), (error) => {
+  await assert.rejects(compile(await factory(await scratch(), yaml)), (error) => {
     assert.match(String(error), /the key true is given twice/);
     return refusal("invalid")(error);
   });
 });
 
-await test("a worker whose model is null runs on the factory's default", async (t) => {
+await test("a worker whose model is null runs on the factory's default", async () => {
   const maker = "---\nmodel: null\n---\nMake it well.\n";
-  const dir = await factory(await scratch(t), BASE, { maker });
+  const dir = await factory(await scratch(), BASE, { maker });
   assert.equal((await compile(dir)).workers.maker?.model, "local");
 });

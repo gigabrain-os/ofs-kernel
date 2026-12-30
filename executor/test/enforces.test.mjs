@@ -90,7 +90,7 @@ const NEEDS = [
 
 for (const [name, root, defaults, workers] of NEEDS) {
   await test(`a start that needs ${name} is refused unless turn enforces it`, async (t) => {
-    const base = await scratch(t);
+    const base = await scratch();
     const dir = await factory(base, tree(root, defaults), workers);
     await mkdir(join(dir, "runners"));
     await writeFile(join(dir, "runners", "box.yaml"), "image: small\n");
@@ -114,8 +114,8 @@ for (const [name, root, defaults, workers] of NEEDS) {
   });
 }
 
-await test("a root setting needs enforcing for every worker the blueprint names, the scope worker first", async (t) => {
-  const base = await scratch(t);
+await test("a root setting needs enforcing for every worker the blueprint names, the scope worker first", async () => {
+  const base = await scratch();
   const workers = {
     lead: "---\nworkerRole: foreman\nnetworkPolicy: {}\nsecrets: [A]\n---\nLead.\n",
     maker: "---\nharness: {type: cli, model: hm}\n---\nMake.\n",
@@ -149,7 +149,7 @@ await test("a root setting needs enforcing for every worker the blueprint names,
 });
 
 await test("a worker the blueprint does not name needs nothing, and a factory without settings starts with any turn", async (t) => {
-  const base = await scratch(t);
+  const base = await scratch();
   const workers = { ...PLAIN, spare: "---\nsecrets: [X]\nnetworkPolicy: {}\n---\nSpare.\n" };
   const dir = await factory(base, tree("", "{model: m}"), workers);
   const wired = wiring();
@@ -162,8 +162,8 @@ await test("a worker the blueprint does not name needs nothing, and a factory wi
   );
 });
 
-await test(".enforces is missing, or an array of distinct known names; anything else fails open", async (t) => {
-  const base = await scratch(t);
+await test(".enforces is missing, or an array of distinct known names; anything else fails open", async () => {
+  const base = await scratch();
   const needy = await factory(base, tree("secrets: [A]\n", "{model: m}"), PLAIN);
   let homes = 0;
   /** @param {unknown} enforces */
@@ -205,7 +205,7 @@ await test(".enforces is missing, or an array of distinct known names; anything 
 });
 
 await test(".enforces is copied once at open", async (t) => {
-  const base = await scratch(t);
+  const base = await scratch();
   const needy = await factory(base, tree("secrets: [A]\n", "{model: m}"), PLAIN);
   const list = ["secrets"];
   const wired = enforcing(wiring(), list);
@@ -223,8 +223,8 @@ await test(".enforces is copied once at open", async (t) => {
   await assert.rejects(refusing.send(start(needy)), refusal("unsupported"));
 });
 
-await test("a start whose host closed while its factory compiled is refused as closed, whatever it compiled to", async (t) => {
-  const base = await scratch(t);
+await test("a start whose host closed while its factory compiled is refused as closed, whatever it compiled to", async () => {
+  const base = await scratch();
   const needy = await factory(base, tree("secrets: [A]\n", "{model: m}"), PLAIN);
   const unbound = await factory(
     base,
@@ -247,7 +247,7 @@ await test("a start whose host closed while its factory compiled is refused as c
 });
 
 await test("a repeated key after the settings were edited returns the old task", async (t) => {
-  const base = await scratch(t);
+  const base = await scratch();
   const dir = await factory(base, tree("", "{model: m}"), PLAIN);
   const wired = wiring();
   const api = await open({ ...wired, home: join(base, "home"), human: {} });
@@ -265,7 +265,7 @@ await test("a repeated key after the settings were edited returns the old task",
 });
 
 await test("a turn that rejects a value it cannot honor fails the task, and nothing is dispatched again", async (t) => {
-  const base = await scratch(t);
+  const base = await scratch();
   const workers = { ...PLAIN, maker: "---\nharness: {type: unheard, model: hm}\n---\nMake.\n" };
   const dir = await factory(base, tree("", "{model: m}"), workers);
   /** @type {string[]} */
@@ -302,7 +302,7 @@ await test("a turn that rejects a value it cannot honor fails the task, and noth
 });
 
 await test("every turn call carries the settings of its worker: work and judge, visit after visit, after a restart and after an edit", async (t) => {
-  const base = await scratch(t);
+  const base = await scratch();
   const root = "secrets: [A]\nnetworkPolicy: {allowedHosts: [example.com]}\n";
   const workers = {
     lead: "---\nworkerRole: foreman\nmcpServers: {files: {command: serve}}\n---\nLead.\n",

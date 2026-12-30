@@ -22,7 +22,7 @@ function cells(home) {
 }
 
 await test("what a command said is in the journal once, and its key still answers after a restart", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = {};
   const api = await open({ ...wiring(), home, human: first });

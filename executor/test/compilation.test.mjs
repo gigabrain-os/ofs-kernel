@@ -67,8 +67,8 @@ async function planOf(api, id) {
   return first.value?.data.plan;
 }
 
-await test("a refused start and a repeated key store no compilation", async (t) => {
-  const root = await scratch(t);
+await test("a refused start and a repeated key store no compilation", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const api = await open({ ...wiring(), home, human: {} });
@@ -84,8 +84,8 @@ await test("a refused start and a repeated key store no compilation", async (t) 
   assert.deepEqual(rows(home), [one]);
 });
 
-await test("two tasks from one compilation under different bound versions share it and keep their versions", async (t) => {
-  const root = await scratch(t);
+await test("two tasks from one compilation under different bound versions share it and keep their versions", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const first = await open({ ...wiring(), home, human: {} });
@@ -115,7 +115,7 @@ await test("two tasks from one compilation under different bound versions share 
 });
 
 await test("plan on started is the hash of the compilation, equal exactly when the compilations are", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const human = {};
@@ -161,9 +161,8 @@ await test("plan on started is the hash of the compilation, equal exactly when t
 const stuck = (x) => (x.stage === "spin" ? new Promise(() => {}) : undefined);
 
 // A home with a task at its gate and, from another factory, a task whose call is pending.
-/** @param {import("node:test").TestContext} t */
-async function twoTasks(t) {
-  const root = await scratch(t);
+async function twoTasks() {
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const human = {};
@@ -192,7 +191,7 @@ const DAMAGE = [
 
 for (const [name, damage] of DAMAGE) {
   await test(`a compilation ${name} in the journal fails open for an unfinished task, and each use of an ended one`, async (t) => {
-    const { home, dir, human, id, events, row } = await twoTasks(t);
+    const { home, dir, human, id, events, row } = await twoTasks();
     const harm = () => journal(home, (db) => void db.prepare(damage).run(row[0]));
     harm();
     const wired = wiring();
@@ -231,7 +230,7 @@ for (const [name, damage] of DAMAGE) {
 }
 
 await test("a start that compiles to the hash of a changed row is refused, and the host goes on", async (t) => {
-  const { root, home, dir, human, id, row } = await twoTasks(t);
+  const { root, home, dir, human, id, row } = await twoTasks();
   const ended = await open({ ...wiring(stuck), home, human });
   await ended.send({ kind: "cancel", key: "stop", id }, human);
   await ended.close();
@@ -270,8 +269,8 @@ const REPOINTED = [
 ];
 
 for (const [name, change] of REPOINTED) {
-  await test(`a journal whose started ${name} fails the load`, async (t) => {
-    const { root, home, human, id } = await twoTasks(t);
+  await test(`a journal whose started ${name} fails the load`, async () => {
+    const { root, home, human, id } = await twoTasks();
     const other = await factory(root, FACTORIES.gated.replace("Draft it.", "Draft more."));
     const first = await open({ ...wiring(stuck), home, human });
     await until(first, (await first.send(start(other, "other"))).id);
@@ -300,8 +299,8 @@ const opArb = fc.oneof(
   fc.record({ op: fc.constant("restart") }),
 );
 
-await test("the stored compilations are those of the committed starts, and a restart changes no task", async (t) => {
-  const root = await scratch(t);
+await test("the stored compilations are those of the committed starts, and a restart changes no task", async () => {
+  const root = await scratch();
   // Two factory directories serve every run, each run in a home of its own.
   const dirs = [await factory(root, FACTORIES.gated), await factory(root, FACTORIES.gated)];
   let run = 0;
@@ -365,7 +364,7 @@ const FLAT = {
 await test("each flat fixture keeps the compilation hash it had before nested scopes, as plan on started", async (t) => {
   const wired = wiring();
   const checks = { parses: wired.checks.sound };
-  const api = await open({ ...wired, checks, home: join(await scratch(t), "home"), human: {} });
+  const api = await open({ ...wired, checks, home: join(await scratch(), "home"), human: {} });
   t.after(() => api.close());
   /** @type {Record<string, unknown>} */
   const plans = {};

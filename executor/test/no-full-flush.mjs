@@ -14,7 +14,7 @@ DatabaseSync.prototype.exec = function unflushed(sql) {
   exec.call(this, sql.replace("PRAGMA fullfsync = ON", "PRAGMA fullfsync = OFF"));
 };
 
-// Child processes load it too, by its full path wherever they start, beside the options given.
+// Child processes load it too, by its URL wherever they start, beside the options given.
 const given = process.env.NODE_OPTIONS ?? "";
 const others = given.replace(/\s*--import[= ](?:"[^"]*|\S*)no-full-flush\.mjs"?/g, "").trim();
-process.env.NODE_OPTIONS = `${others} --import "${import.meta.filename}"`.trim();
+process.env.NODE_OPTIONS = `${others} --import "${import.meta.url}"`.trim();

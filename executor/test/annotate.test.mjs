@@ -35,7 +35,7 @@ async function recorded(api, id, after = 0) {
 }
 
 await test("a remark is one event that says where the task was and changes nothing else", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const human = {};
   const api = await open({ ...wired, home: join(root, "home"), human });
@@ -113,7 +113,7 @@ await test("a remark is one event that says where the task was and changes nothi
 });
 
 await test("the data of a remark holds at most 65536 bytes as UTF-8", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const human = {};
   const api = await open({ ...wiring(), home: join(root, "home"), human });
   t.after(() => api.close());
@@ -130,7 +130,7 @@ await test("the data of a remark holds at most 65536 bytes as UTF-8", async (t) 
 });
 
 await test("a remark made before the first stage is in no stage and no visit", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   /** @type {((result: { dir: string }) => void)[]} */
   const prepare = [];
@@ -152,7 +152,7 @@ await test("a remark made before the first stage is in no stage and no visit", a
 });
 
 await test("a held task takes a remark and stays held", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
@@ -183,7 +183,7 @@ await test("a held task takes a remark and stays held", async (t) => {
 });
 
 await test("a live watcher closes at the terminal event; a later watch yields the remark after it", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const human = {};
   const api = await open({ ...wiring(), home: join(root, "home"), human });
   t.after(() => api.close());
@@ -224,7 +224,7 @@ await test("a live watcher closes at the terminal event; a later watch yields th
 });
 
 await test("a journal without its annotated events is the same task apart from seq", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const human = {};
   const first = await open({ ...wiring(), home, human });

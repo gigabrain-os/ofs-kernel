@@ -87,7 +87,7 @@ function at(held, index = 0) {
 // A home and the way to open it again: the host before is closed, and the human object is new.
 /** @param {import("node:test").TestContext} t @param {Wiring} wired @param {string} [yaml] */
 async function boot(t, wired, yaml = WHOLE) {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, yaml);
   /** @param {Wiring} [given] */

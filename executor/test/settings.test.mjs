@@ -724,13 +724,13 @@ const ROWS = [
 
 for (const row of ROWS) {
   const outcome = row.refused === undefined ? "compiles" : `is ${row.refused[0]}`;
-  await test(`settings: ${row.name} ${outcome}`, async (t) => {
+  await test(`settings: ${row.name} ${outcome}`, async () => {
     const { root = "", defaults = "{model: m}", lead = "", maker = "" } = row;
     const workers = {
       lead: `---\nworkerRole: foreman\n${lead}\n---\nLead.\n`,
       maker: `---\n${maker}\n---\nMake.\n`,
     };
-    const dir = await factory(await scratch(t), tree(root, defaults), workers);
+    const dir = await factory(await scratch(), tree(root, defaults), workers);
     if (row.runner !== undefined) await RUNNERS[row.runner]?.(dir);
     if (row.refused === undefined) {
       const { workers: bound } = await compile(dir);
@@ -749,13 +749,13 @@ for (const row of ROWS) {
   });
 }
 
-await test("settings: every worker is resolved, also one the blueprint does not name", async (t) => {
+await test("settings: every worker is resolved, also one the blueprint does not name", async () => {
   const workers = {
     lead: "---\nworkerRole: foreman\nsecrets: [L]\n---\nLead.\n",
     maker: "---\n---\nMake.\n",
     spare: "---\nmodel: s\nnetworkPolicy: {}\n---\nSpare.\n",
   };
-  const dir = await factory(await scratch(t), tree("secrets: [A]\n", "{model: m}"), workers);
+  const dir = await factory(await scratch(), tree("secrets: [A]\n", "{model: m}"), workers);
   const { workers: bound } = await compile(dir);
   assert.deepEqual(bound, {
     lead: { system: "Lead.\n", model: "m", settings: { ...NONE, secrets: ["L"] } },
@@ -768,13 +768,13 @@ await test("settings: every worker is resolved, also one the blueprint does not 
   });
 });
 
-await test("settings: a worker the blueprint does not name is still validated", async (t) => {
+await test("settings: a worker the blueprint does not name is still validated", async () => {
   const workers = {
     lead: "---\nworkerRole: foreman\n---\nLead.\n",
     maker: "---\n---\nMake.\n",
     spare: "---\nrunner: gone\n---\nSpare.\n",
   };
-  const dir = await factory(await scratch(t), tree("", "{model: m}"), workers);
+  const dir = await factory(await scratch(), tree("", "{model: m}"), workers);
   await assert.rejects(compile(dir), (error) => {
     assert.deepEqual(
       [Object(error).code, Object(error).path],

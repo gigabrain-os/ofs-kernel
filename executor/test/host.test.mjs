@@ -52,7 +52,7 @@ function slowTurn() {
 }
 
 await test("an exact duplicate returns the same task without another effect; other content conflicts", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring();
   const { api, human } = await boot(t, join(root, "home"), wired);
   const dir = await factory(root, FACTORIES.gated);
@@ -77,7 +77,7 @@ await test("an exact duplicate returns the same task without another effect; oth
 });
 
 await test("a kind that is no name is invalid, and a request may be empty", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { api, human } = await boot(t, join(root, "home"), wiring());
   const begin = { ...start(await factory(root, FACTORIES.gated)), request: "" };
   const { id } = await api.send(begin);
@@ -92,7 +92,7 @@ await test("a kind that is no name is invalid, and a request may be empty", asyn
 });
 
 await test("two starts sent together under one key make one task", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { api } = await boot(t, join(root, "home"), wiring());
   const dir = await factory(root, FACTORIES.gated);
   const [one, two] = await Promise.all([api.send(start(dir)), api.send(start(dir))]);
@@ -100,7 +100,7 @@ await test("two starts sent together under one key make one task", async (t) => 
 });
 
 await test("a home has one writer; the second open is refused and the first keeps working", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const { api } = await boot(t, home, wiring());
   await assert.rejects(open({ ...wiring(), home, human: {} }), refusal("conflict"));
@@ -113,7 +113,7 @@ await test("a home has one writer; the second open is refused and the first keep
 });
 
 await test("cancelling during a turn aborts the call and drops its late result", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   /** @type {AbortSignal[]} */
   const signals = [];
   /** @type {((value: unknown) => void)[]} */
@@ -145,7 +145,7 @@ await test("cancelling during a turn aborts the call and drops its late result",
 });
 
 await test("a stale gate is a conflict, an undeclared word is answer, and neither changes the task", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { api, human } = await boot(t, join(root, "home"), wiring());
   const { id } = await api.send(start(await factory(root, FACTORIES.gated)));
   const first = await until(api, id);
@@ -165,7 +165,7 @@ await test("a stale gate is a conflict, an undeclared word is answer, and neithe
 });
 
 await test("the human capability is the exact object of this open host", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const former = {};
   const first = await open({ ...wiring(), home, human: former });
@@ -262,7 +262,7 @@ await test("a watcher in the middle of its queue loses, repeats and reorders not
 });
 
 await test("no judge result can serve as an answer or as work", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { api } = await boot(
     t,
     join(root, "home"),
@@ -276,7 +276,7 @@ await test("no judge result can serve as an answer or as work", async (t) => {
 });
 
 await test("a call with no progress report for limits.stall fails with timeout and is aborted", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { wired, signals, reports } = slowTurn();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { api } = await boot(t, join(root, "home"), { ...wired, limits: { stall: 40 } });
@@ -303,7 +303,7 @@ await test("a call with no progress report for limits.stall fails with timeout a
 });
 
 await test("every progress report restarts the stall clock; the wall limit still ends the call", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { wired, reports } = slowTurn();
   const limits = { stall: 60, wall: 400 };
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -332,7 +332,7 @@ await test("every progress report restarts the stall clock; the wall limit still
 });
 
 await test("a function that rejects fails the task; uncertain keeps its code and says how to recover", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const uncertain = Object.assign(new Error("the provider may have run it"), { code: "uncertain" });
   const wired = wiring((x) => {
     throw x.request === "do it" ? uncertain : new Error("out of disk");
@@ -352,7 +352,7 @@ await test("a function that rejects fails the task; uncertain keeps its code and
 });
 
 await test("repositories without a workspace function, and a check without a binding, are unbound", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { turn, checks, calls } = wiring();
   const { api } = await boot(t, join(root, "home"), { turn, checks });
   const dir = await factory(root, FACTORIES.checked);
@@ -367,7 +367,7 @@ await test("repositories without a workspace function, and a check without a bin
 });
 
 await test("a workspace is prepared once and kept across a restart; results and answers survive it", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const before = wiring();
   const first = await open({ ...before, home, human: {} });
@@ -405,7 +405,7 @@ await test("a workspace is prepared once and kept across a restart; results and 
 });
 
 await test("a changed binding holds a task at its gate and the pinned version releases it", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.checked)));
@@ -451,8 +451,8 @@ await test("a changed binding holds a task at its gate and the pinned version re
   );
 });
 
-await test("a journal of another format version is refused with its files unchanged", async (t) => {
-  const root = await scratch(t);
+await test("a journal of another format version is refused with its files unchanged", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
@@ -470,7 +470,7 @@ await test("a journal of another format version is refused with its files unchan
 });
 
 await test("a journal of format 2, 3 or 4 is refused with its files unchanged, and this host's own journal opens again and its waiting task completes", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
@@ -507,7 +507,7 @@ await test("a journal of format 2, 3 or 4 is refused with its files unchanged, a
 });
 
 await test("replaying the journal through the reducer gives the same records, state and pending work", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const { api, human } = await boot(t, join(root, "home"), wiring());
   const dir = await factory(root, FACTORIES.checked);
   const { id } = await api.send(start(dir));
@@ -557,7 +557,7 @@ await test("replaying the journal through the reducer gives the same records, st
 });
 
 await test("the host fails a task before its 33rd visit", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const wired = wiring((x) =>
     x.kind === "judge" ? { yes: x.prompt.startsWith("Another") } : undefined,
   );
@@ -570,7 +570,7 @@ await test("the host fails a task before its 33rd visit", async (t) => {
 });
 
 await test("records carry what reproduces and measures a call, and keep prompts out", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const began = performance.now();
   const usage = { input: 0, output: 12 };
   const wired = wiring((x) => (x.stage === "make" ? { text: "made", usage } : undefined));
@@ -602,7 +602,7 @@ await test("records carry what reproduces and measures a call, and keep prompts 
 });
 
 await test("token usage of which one number is missing is unknown", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const dir = await factory(root, FACTORIES.gated);
   const partial = [{ input: 5 }, { output: 5 }, { input: "5", output: 5 }];
   const wired = wiring((x) => ({ text: "made", usage: partial[Number(x.request)] }));
@@ -618,7 +618,7 @@ await test("token usage of which one number is missing is unknown", async (t) =>
 const versioned = (version) => Object.assign(async () => ({ text: "" }), { version });
 
 await test("open refuses wiring that API 1 does not describe", async (t) => {
-  const home = join(await scratch(t), "home");
+  const home = join(await scratch(), "home");
   const wired = wiring();
   /** @type {[string, unknown][]} */
   const wrong = [

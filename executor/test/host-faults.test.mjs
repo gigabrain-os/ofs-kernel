@@ -18,12 +18,13 @@ import {
   until,
   waitFor,
   wiring,
+  UNIX,
 } from "./support.mjs";
 
 // A waiting task in a home that is then opened under another turn version, which holds the task.
 /** @param {import("node:test").TestContext} t @param {string} yaml */
 async function heldAtGate(t, yaml) {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, yaml)));
@@ -54,7 +55,7 @@ async function answerOpenGate(api, id, text, human, note) {
 }
 
 await test("a function that writes into its input changes neither the task nor a repeated call", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   /** @type {unknown[]} */
   const rework = [];
@@ -88,8 +89,8 @@ await test("a function that writes into its input changes neither the task nor a
   assert.deepEqual(/** @type {JsonObject} */ (rework[0]).answers, said);
 });
 
-await test("a client that edits a snapshot changes nothing: only a declared word satisfies the gate", async (t) => {
-  const root = await scratch(t);
+await test("a client that edits a snapshot changes nothing: only a declared word satisfies the gate", async () => {
+  const root = await scratch();
   const home = join(root, "home");
   const human = {};
   const api = await open({ ...wiring(), home, human });
@@ -108,7 +109,7 @@ await test("a client that edits a snapshot changes nothing: only a declared word
 });
 
 await test("a finished task carries no unbound error under another binding", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const human = {};
@@ -137,8 +138,8 @@ await test("a finished task carries no unbound error under another binding", asy
   );
 });
 
-await test("a rollback journal of another format is refused with its home unchanged", async (t) => {
-  const home = join(await scratch(t), "home");
+await test("a rollback journal of another format is refused with its home unchanged", async () => {
+  const home = join(await scratch(), "home");
   await mkdir(home);
   const path = join(home, "journal.db");
   const other = new DatabaseSync(path);
@@ -154,7 +155,7 @@ await test("a rollback journal of another format is refused with its home unchan
 });
 
 await test("a journal cut off in the middle of a transaction opens at its last commit", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const human = {};
   const first = await open({ ...wiring(), home, human });
@@ -179,7 +180,7 @@ await test("a journal cut off in the middle of a transaction opens at its last c
 });
 
 await test("a watcher that lags behind the end of a task still gets its progress, in order", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   /** @type {{ report: Report, finish: () => void } | undefined} */
   let running;
   /** @type {TurnScript} */
@@ -206,7 +207,7 @@ await test("a watcher that lags behind the end of a task still gets its progress
 });
 
 await test("watch closes when the task ends even if its cursor is beyond the last event", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const human = {};
   const api = await open({ ...wiring(), home: join(root, "home"), human });
   t.after(() => api.close());
@@ -223,7 +224,7 @@ await test("watch closes when the task ends even if its cursor is beyond the las
 });
 
 await test("the longest limit a timer can keep leaves a short call alone", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const limits = { stall: 2 ** 31 - 1, wall: 2 ** 31 - 1 };
   const api = await open({ ...wiring(shortWork), limits, home: join(root, "home"), human: {} });
   t.after(() => api.close());
@@ -234,7 +235,7 @@ await test("the longest limit a timer can keep leaves a short call alone", async
 });
 
 await test("a changed workspace version holds a task that has no directory yet", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   /** @param {string} version @param {boolean} answers */
   const wired = (version, answers) => {
@@ -275,7 +276,7 @@ await test("a changed workspace version holds a task that has no directory yet",
 });
 
 await test("a workspace function that changed leaves a task without repositories alone", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
@@ -288,7 +289,7 @@ await test("a workspace function that changed leaves a task without repositories
 });
 
 await test("a rejected check fails with check, a rejected workspace with worker", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const dir = await factory(root, FACTORIES.checked);
   // A code that is none of API 1 stays with the function that gave it.
   const gone = Object.assign(new Error("the tool is gone"), { code: "ENOENT" });
@@ -317,7 +318,7 @@ await test("a rejected check fails with check, a rejected workspace with worker"
 });
 
 await test("an answer sent the moment a host opens starts the next call once", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
@@ -340,7 +341,7 @@ await test("an answer sent the moment a host opens starts the next call once", a
 });
 
 await test("a stale gate is a conflict whatever the word is", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const human = {};
   const api = await open({ ...wiring(), home: join(root, "home"), human });
   t.after(() => api.close());
@@ -354,7 +355,7 @@ await test("a stale gate is a conflict whatever the word is", async (t) => {
 });
 
 await test("a progress report that is not an object throws invalid inside the function", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   /** @type {unknown[]} */
   const thrown = [];
   /** @type {Report | undefined} */
@@ -398,7 +399,7 @@ await test("a progress report that is not an object throws invalid inside the fu
 });
 
 await test("a result that cannot be recorded stops the host; the next open repeats the call", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   /** @type {JsonObject[]} */
   const calls = [];
@@ -448,7 +449,7 @@ await test("a result that cannot be recorded stops the host; the next open repea
 });
 
 await test("a command the journal does not take stops the host; the same key succeeds afterwards", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   const failed = new Error("database or disk is full");
@@ -497,7 +498,7 @@ await test("an answer that completes a held task returns it without an unbound e
 });
 
 await test("a full disk is named as the reason the host stopped", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const exec = DatabaseSync.prototype.exec;
   let full = false;
   // SQLite itself reports the full disk: a cap of one page stands in for the device.
@@ -518,7 +519,7 @@ await test("a full disk is named as the reason the host stopped", async (t) => {
 });
 
 await test("a workspace that returns a relative directory fails the task with worker", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const workspace = Object.assign(async () => ({ dir: "work/here" }), { version: "1" });
   const api = await open({ ...wiring(), workspace, home: join(root, "home"), human: {} });
   t.after(() => api.close());
@@ -529,7 +530,7 @@ await test("a workspace that returns a relative directory fails the task with wo
 });
 
 await test("two stages staffed by one worker each have their own session", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const yaml = FACTORIES.checked.replace(
     "worker: lead\n      prompt: Show it.",
     "worker: maker\n      prompt: Show it.",
@@ -555,7 +556,7 @@ await test("two stages staffed by one worker each have their own session", async
 });
 
 await test("a turn that rejects with a value that cannot be printed fails its task and leaves the host open", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const turn = Object.assign(async () => Promise.reject(Object.create(null)), { version: "1" });
   const api = await open({ ...wiring(), turn, home: join(root, "home"), human: {} });
   t.after(() => api.close());
@@ -571,7 +572,7 @@ await test("a turn that rejects with a value that cannot be printed fails its ta
 });
 
 await test("a call that returns what another kind of call returns fails the task and says what is missing", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   // Each row: the kind of call, what it returns, and the field that is missing.
   /** @type {[string, unknown, string][]} */
   const wrong = [
@@ -672,8 +673,8 @@ const CLOSED_CLEANLY = [
 ];
 
 for (const [name, prepare] of CLOSED_CLEANLY) {
-  await test(`a foreign home closed cleanly keeps its file list and bytes: ${name}`, async (t) => {
-    const home = join(await scratch(t), "home");
+  await test(`a foreign home closed cleanly keeps its file list and bytes: ${name}`, async () => {
+    const home = join(await scratch(), "home");
     await mkdir(home);
     await prepare(join(home, "journal.db"));
     const before = await contentsOf(home);
@@ -704,8 +705,8 @@ const WRITER_DIED = [
 ];
 
 for (const [name, prepare] of WRITER_DIED) {
-  await test(`a foreign home whose writer died is refused with nothing of this host in it: ${name}`, async (t) => {
-    const home = join(await scratch(t), "home");
+  await test(`a foreign home whose writer died is refused with nothing of this host in it: ${name}`, async () => {
+    const home = join(await scratch(), "home");
     await mkdir(home);
     await prepare(join(home, "journal.db"));
     assert.ok((await readdir(home)).length > 1, "the writer left its log beside the journal");
@@ -728,7 +729,7 @@ for (const [name, prepare] of WRITER_DIED) {
 }
 
 await test("a journal of this host that another tool switched to write-ahead mode returns to rollback mode", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const first = await open({ ...wiring(), home, human: {} });
   const { id } = await first.send(start(await factory(root, FACTORIES.gated)));
@@ -745,7 +746,7 @@ await test("a journal of this host that another tool switched to write-ahead mod
 });
 
 await test("the connection that writes the journal asks for the full flush before its first transaction", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.gated);
   /** @type {{ db: DatabaseSync, sql: string }[]} */
@@ -779,37 +780,41 @@ await test("the connection that writes the journal asks for the full flush befor
   }
 });
 
-await test("a home the process may not read or write is refused at open as invalid, with its cause", async (t) => {
-  const root = await scratch(t);
-  /** @param {string} name @param {number} homeMode @param {number} journalMode */
-  const homeWith = async (name, homeMode, journalMode) => {
-    const home = join(root, name);
-    const made = await open({ ...wiring(), home, human: {} });
-    await made.close();
-    await chmod(join(home, "journal.db"), journalMode);
-    await chmod(home, homeMode);
-    return home;
-  };
-  const empty = join(root, "empty");
-  await mkdir(empty, { mode: 0o555 });
-  const homes = [
-    empty,
-    await homeWith("unreadable-journal", 0o755, 0o000),
-    await homeWith("read-only-journal", 0o755, 0o444),
-    await homeWith("read-only-home", 0o555, 0o644),
-  ];
-  try {
-    for (const home of homes) {
-      await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
-        assert.match(String(error), /cannot be taken \(.*EACCES/);
-        return refusal("invalid")(error);
-      });
+await test(
+  "a home the process may not read or write is refused at open as invalid, with its cause",
+  UNIX,
+  async () => {
+    const root = await scratch();
+    /** @param {string} name @param {number} homeMode @param {number} journalMode */
+    const homeWith = async (name, homeMode, journalMode) => {
+      const home = join(root, name);
+      const made = await open({ ...wiring(), home, human: {} });
+      await made.close();
+      await chmod(join(home, "journal.db"), journalMode);
+      await chmod(home, homeMode);
+      return home;
+    };
+    const empty = join(root, "empty");
+    await mkdir(empty, { mode: 0o555 });
+    const homes = [
+      empty,
+      await homeWith("unreadable-journal", 0o755, 0o000),
+      await homeWith("read-only-journal", 0o755, 0o444),
+      await homeWith("read-only-home", 0o555, 0o644),
+    ];
+    try {
+      for (const home of homes) {
+        await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
+          assert.match(String(error), /cannot be taken \(.*EACCES/);
+          return refusal("invalid")(error);
+        });
+      }
+    } finally {
+      // The scratch directory is removed afterwards, which needs its directories writable again.
+      for (const home of homes) await chmod(home, 0o755);
     }
-  } finally {
-    // The scratch directory is removed afterwards, which needs its directories writable again.
-    for (const home of homes) await chmod(home, 0o755);
-  }
-});
+  },
+);
 
 // A host in another process that commits large results without a pause, task after task.
 const HOLDER = `
@@ -824,7 +829,7 @@ const HOLDER = `
   }`;
 
 await test("every second writer is refused with conflict while the holder commits", async (t) => {
-  const root = await scratch(t);
+  const root = await scratch();
   const home = join(root, "home");
   const dir = await factory(root, FACTORIES.looping);
   const args = ["--no-warnings", "--input-type=module", "-e", HOLDER, home, dir];
@@ -857,29 +862,33 @@ const CUT_OFF_HOST = `
   await api.send(start(dir));
   setTimeout(() => {}, 10_000);`;
 
-await test("a home whose last commit was cut off opens and finishes the pending call", async (t) => {
-  const root = await scratch(t);
-  const home = join(root, "home");
-  const dir = await factory(root, FACTORIES.gated);
-  const limited = 'ulimit -f 256; exec "$0" --no-warnings --input-type=module -e "$1" "$2" "$3"';
-  const args = ["-c", limited, process.execPath, CUT_OFF_HOST, home, dir];
-  const run = spawnSync("/bin/bash", args, { encoding: "utf8" });
-  assert.equal(run.signal, "SIGXFSZ", `the writer died in its commit: ${run.stderr}`);
-  assert.deepEqual((await readdir(home)).toSorted(), ["journal.db", "journal.db-journal"]);
-  const wired = wiring();
-  const api = await open({ ...wired, home, human: {} });
-  t.after(() => api.close());
-  const feed = api.watch(null);
-  const { value: started } = await feed.next();
-  await feed.return?.();
-  assert.ok(started, "the committed start is in the journal");
-  const events = await until(api, started.id);
-  assert.equal(events.at(-1)?.type, "gate.opened");
-  assert.equal(wired.calls[0]?.effect, `${started.id}.1`, "the pending call is made again");
-});
+await test(
+  "a home whose last commit was cut off opens and finishes the pending call",
+  UNIX,
+  async (t) => {
+    const root = await scratch();
+    const home = join(root, "home");
+    const dir = await factory(root, FACTORIES.gated);
+    const limited = 'ulimit -f 256; exec "$0" --no-warnings --input-type=module -e "$1" "$2" "$3"';
+    const args = ["-c", limited, process.execPath, CUT_OFF_HOST, home, dir];
+    const run = spawnSync("/bin/bash", args, { encoding: "utf8" });
+    assert.equal(run.signal, "SIGXFSZ", `the writer died in its commit: ${run.stderr}`);
+    assert.deepEqual((await readdir(home)).toSorted(), ["journal.db", "journal.db-journal"]);
+    const wired = wiring();
+    const api = await open({ ...wired, home, human: {} });
+    t.after(() => api.close());
+    const feed = api.watch(null);
+    const { value: started } = await feed.next();
+    await feed.return?.();
+    assert.ok(started, "the committed start is in the journal");
+    const events = await until(api, started.id);
+    assert.equal(events.at(-1)?.type, "gate.opened");
+    assert.equal(wired.calls[0]?.effect, `${started.id}.1`, "the pending call is made again");
+  },
+);
 
-await test("a home whose journal is a directory is refused at open as invalid", async (t) => {
-  const home = join(await scratch(t), "home");
+await test("a home whose journal is a directory is refused at open as invalid", async () => {
+  const home = join(await scratch(), "home");
   await mkdir(join(home, "journal.db"), { recursive: true });
   await assert.rejects(open({ ...wiring(), home, human: {} }), (error) => {
     assert.match(String(error), /cannot be taken/);
@@ -889,7 +898,7 @@ await test("a home whose journal is a directory is refused at open as invalid", 
 
 for (const name of ["relative", "percent%20sign", "back\\slash", "not/yet/there"]) {
   await test(`a ${name} home opens a second time`, async (t) => {
-    const root = await scratch(t);
+    const root = await scratch();
     const dir = await factory(root, FACTORIES.gated);
     const cwd = process.cwd();
     process.chdir(root);
