@@ -21,7 +21,7 @@ flowchart LR
   approve -- go --> build[Build]
   build --> tests[/Tests pass?/]
   tests -- yes --> review[Review]
-  tests -- no --> failed([Failed])
+  tests -- no --> build
   review -- changes needed --> build
   review -- good --> ship{{Ship it?}}
   ship -- not yet --> build
@@ -109,7 +109,7 @@ flowchart LR
 |---|---|
 | **Task** | One request on its way through the factory |
 | **Stage** | One step: a worker gets a prompt and returns text |
-| **Check** | Your code, run on the result of a stage. When it says no, the task fails |
+| **Check** | Your code, run on the result of a stage. When it says no, the task fails. To send work back instead, make the test a stage of its own, as in the first picture |
 | **Gate** | A question to a person, with the answers that are allowed |
 | **Edge** (`to`) | Where the task goes next. It can depend on a condition, which a worker judges |
 | **Home** | The folder with the record of all tasks |
