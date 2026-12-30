@@ -11,7 +11,7 @@ It runs factories written in the [Open Factory Spec](https://github.com/warpdotd
 - **Any agent.** You supply one function that calls your agent or model. The kernel contains none.
 - **People decide.** A gate stops the task until a person answers it, for a minute or a month.
 
-A factory for software can look like this. Blue is an agent, green your own code, yellow a person:
+A software factory can look like this. Blue is an agent, green your own code, yellow a person:
 
 ```mermaid
 flowchart LR
