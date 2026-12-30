@@ -6,6 +6,7 @@ import process from "node:process";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { run as client } from "../src/cli/main.mjs";
+import { open } from "../src/host/index.mjs";
 import { Runtime } from "../src/host/runtime.mjs";
 import { FACTORIES, factory, scratch, waitFor, wiring } from "./support.mjs";
 
@@ -25,7 +26,7 @@ function ofs(home, script, args) {
 
 // The client in this process, as a launcher runs it: the same words, with what it writes kept. A
 // person at the terminal types `typed` when asked; the terminal stays open after it.
-/** @param {import("node:test").TestContext} t @param {string} home @param {Wiring} wired */
+/** @param {import("node:test").TestContext} t @param {string | null} home @param {Wiring | Lent} wired */
 function terminal(t, home, wired) {
   /** @param {string[]} args @param {string} [typed] */
   return async (args, typed) => {
@@ -46,7 +47,7 @@ function terminal(t, home, wired) {
     if (typed !== undefined) stdin.write(typed);
     const terminalIn = t.mock.getter(process, "stdin", () => stdin);
     try {
-      await client(wired, ["--home", home, ...args]);
+      await client(wired, home === null ? args : ["--home", home, ...args]);
       return { ...said, code: process.exitCode ?? 0, stdin };
     } finally {
       process.exitCode = 0;
@@ -64,6 +65,35 @@ const jsonLines = (text) =>
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
+
+await test("a launcher lends the kernel it has opened, uses it beside the command and closes it itself", async (t) => {
+  const root = await scratch();
+  const dir = await factory(root, FACTORIES.checked);
+  const human = {};
+  const kernel = await open({ ...wiring(), home: join(root, "home"), human });
+  t.after(() => kernel.close());
+  /** @type {string[]} */
+  const seen = [];
+  const watching = (async () => {
+    for await (const { type } of kernel.watch(null)) seen.push(type);
+  })();
+  const say = terminal(t, null, { kernel, human });
+
+  const started = await say(["start", dir, "a thing"]);
+  assert.equal(started.code, 0, started.err);
+  const id = idOf(started.out);
+  assert.equal((await kernel.read(id)).status, "waiting", "it is still open");
+  const refused = await terminal(t, join(root, "other"), { kernel, human })(["read", id]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /^invalid: the launcher has chosen the home/);
+  assert.equal((await say(["read", "nobody"])).code, 1);
+  const answered = await say(["answer", id, "go"]);
+  assert.match(answered.out, /is completed/, answered.err);
+  assert.equal((await kernel.read(id)).status, "completed", "an error left it open too");
+  await kernel.close();
+  await watching;
+  assert.deepEqual([seen[0], seen.at(-1)], ["started", "completed"]);
+});
 
 await test("a person starts a task, stops at the gate, restarts, answers and sees the result", async () => {
   const root = await scratch();

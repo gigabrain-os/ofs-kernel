@@ -160,7 +160,10 @@ and exit 1.
   function, for a launcher that binds real functions. `wiring` is the `turn`, `checks`,
   `workspace` and `limits` that `open()` takes; `argv` is the command line, by default the
   process's own. It opens the home named by `--home`, runs the one command through `send`,
-  `read` and `watch`, prints, closes and sets the exit code.
+  `read` and `watch`, prints, closes and sets the exit code. A launcher that uses the kernel
+  beside the command opens it itself and lends it: `run({kernel, human}, argv)`, with the `human`
+  it gave to `open()`. The command then runs on that kernel and leaves it open. Its home is
+  chosen, so `--home` is `invalid`.
 - Snapshots, events and the inputs of trusted functions are copies. Writing into one changes
   neither the task nor what a repeated call receives.
 - A watcher receives progress that was reported before it caught up, in the order it happened
@@ -226,4 +229,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 373 of 600, ofs 457, host 956, cli 263, total 2,049 of 3,000.
+lines: engine 373 of 600, ofs 457, host 956, cli 276, total 2,062 of 3,000.

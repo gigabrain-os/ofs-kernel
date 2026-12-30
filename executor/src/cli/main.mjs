@@ -36,27 +36,42 @@ const FINAL = new Set(["completed", "failed", "cancelled"]);
 /** @type {Record<string, (context: CliContext) => Promise<void>>} */
 const COMMANDS = { start, read, watch, answer, cancel: mark, pause: mark, resume: mark, feed };
 
-// Run one command against a home. A launcher calls this with the operator's trusted functions.
-/** @param {Wiring} [wiring] @param {string[]} [argv] @returns {Promise<void>} */
+// Run one command against a home. A launcher calls this with the operator's trusted functions, or
+// with a kernel it has opened and closes itself.
+/** @param {Wiring | Lent} [wiring] @param {string[]} [argv] @returns {Promise<void>} */
 export async function run(wiring, argv = process.argv.slice(2)) {
   const json = argv.includes("--json");
   /** @type {Api | undefined} */
-  let api;
+  let own;
   try {
     const { flags, positionals } = parse(argv);
     const [name = "", ...args] = positionals;
     const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
     if (command === undefined) throw usage(name === "" ? "name a command" : `no command ${name}`);
-    const human = {};
-    const home = flags.home ?? process.env.OFS_HOME ?? join(homedir(), ".ofs");
-    api = await open({ ...(wiring ?? { turn: observe, checks: {} }), home, human });
+    const lent = lentBy(wiring, flags);
+    const human = lent?.human ?? {};
+    const api =
+      lent?.kernel ?? (own = await openHome(/** @type {Wiring} */ (wiring), flags, human));
     await command({ api, human, name, flags, args, wired: wiring !== undefined });
   } catch (error) {
     process.exitCode = 1;
     process.stderr.write(`${describeError(error, json)}\n`);
   } finally {
-    await api?.close();
+    await own?.close();
   }
+}
+
+/** @param {Wiring | Lent | undefined} wiring @param {CliFlags} flags @returns {Lent | undefined} */
+function lentBy(wiring, flags) {
+  if (wiring === undefined || !("kernel" in wiring)) return undefined;
+  if (flags.home !== undefined) throw usage("the launcher has chosen the home");
+  return wiring;
+}
+
+/** @param {Wiring | undefined} wiring @param {CliFlags} flags @param {object} human */
+function openHome(wiring, flags, human) {
+  const home = flags.home ?? process.env.OFS_HOME ?? join(homedir(), ".ofs");
+  return open({ ...(wiring ?? { turn: observe, checks: {} }), home, human });
 }
 
 /** @param {CliContext} context */
