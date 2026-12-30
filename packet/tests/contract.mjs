@@ -11,6 +11,7 @@ const root=await mkdtemp(join(tmpdir(),'ofs-contract-'));
 const fixtures=join(root,'fixtures');
 let api,human;
 const calls=[],checked=[],spaces=[];
+let halted=null,settled=false;
 let release;
 const held=new Promise(r=>{release=r});
 const check=async ({text,dir,results})=>{a.ok(dir && results);checked.push(text);return {ok:text.startsWith('def '),reason:'expected a function'}};
@@ -24,6 +25,10 @@ const turn=async (x,signal,report)=>{
   calls.push(x);
   a.ok(x.effect && x.session && x.model==='local' && x.system && 'dir' in x && x.results && x.answers);
   if(x.request==='slow'){await held;report({note:'half'})}
+  if(x.request==='halt' && !halted){
+    halted=x;
+    await new Promise((_,no)=>signal.addEventListener('abort',()=>setTimeout(()=>{settled=true;report({note:'late'});no(new Error('stopped'))},20)));
+  }
   if(x.kind==='judge'){
     a.equal(x.worker==='lead',x.session===calls.find(y=>y.task===x.task && y.kind==='judge' && y.worker==='lead')?.session);
     if(x.prompt.startsWith('The tally is disputed'))return {yes:x.request==='disputed'};
@@ -227,6 +232,38 @@ try{
   a.equal(why.type,'diagnosis');a.deepEqual(why.data,{});a.equal(why.by,null);
   a.ok(calls.filter(x=>x.task===n.id).every(x=>!JSON.stringify(x).includes('Shorter')));
   console.log('ok: a remark is recorded, changes no state and reaches no function');
+  const halt=await api.send(start('maintenance','halted','halt'));
+  while(!halted)await new Promise(setImmediate);
+  const pause={kind:'pause',key:'halt-1',id:halt.id,by:'user:ana'},resume={kind:'resume',key:'halt-2',id:halt.id};
+  await bad(api.send(pause),'forbidden');await bad(api.send(resume,human),'conflict');
+  const busy=await api.read(halt.id),stopped=await api.send(pause,human),before=calls.length;
+  a.deepEqual(stopped,{...busy,seq:busy.seq+1,paused:true});
+  a.deepEqual(await api.send(pause,human),stopped);
+  await bad(api.send({...pause,key:'halt-3'},human),'conflict');
+  await bad(api.send({...start('maintenance','halt-from'),from:halt.id}),'conflict');
+  const beside=await api.send(start('maintenance','beside'));
+  await until(beside.id,'completed');
+  a.equal(calls.filter(x=>x.task===halt.id).length,1);a.ok(calls.length>before);
+  const on=await api.send(resume,human);
+  a.equal('paused' in on,false);a.equal(on.seq,stopped.seq+1);
+  await until(halt.id,'completed');
+  a.equal(settled,true);
+  const twice=calls.filter(x=>x.task===halt.id);
+  a.deepEqual(twice[1],twice[0]);a.equal(new Set(twice.map(x=>x.effect)).size,twice.length-1);
+  await bad(api.send({...pause,key:'halt-4'},human),'conflict');
+  const tale=[];
+  for await(const e of api.watch(halt.id))tale.push(e);
+  a.deepEqual(tale.filter(e=>['paused','resumed'].includes(e.type)).map(e=>[e.type,e.data.by]),[['paused','user:ana'],['resumed',null]]);
+  const rest2=await api.send(start('repair','halt-gate','Make f return 2')),open2=await until(rest2.id,'waiting');
+  const quiet2=await api.send({kind:'pause',key:'gate-1',id:rest2.id},human);
+  a.deepEqual(quiet2,{...open2,seq:open2.seq+1,paused:true});
+  const said2=await api.send({kind:'answer',key:'gate-2',id:rest2.id,gate:open2.gate.id,text:'keep'},human);
+  a.equal(said2.status,'running');a.equal(said2.paused,true);a.equal('gate' in said2,false);
+  await api.close();api=null;await boot();
+  a.deepEqual(await api.read(rest2.id),said2);
+  await api.send({kind:'resume',key:'gate-3',id:rest2.id},human);
+  await until(rest2.id,'completed');
+  console.log('ok: a paused task stands still, also over a restart, and goes on with the same call');
   const prompted=join(fixtures,'prompted');
   await cp(join(fixtures,'maintenance'),prompted,{recursive:true});
   const yaml=await readFile(join(prompted,'factory.yaml'),'utf8');
