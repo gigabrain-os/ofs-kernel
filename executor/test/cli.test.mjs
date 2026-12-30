@@ -95,6 +95,32 @@ await test("a launcher lends the kernel it has opened, uses it beside the comman
   assert.deepEqual([seen[0], seen.at(-1)], ["started", "completed"]);
 });
 
+await test("a person continues an ended task at a stage, with the results it had", async (t) => {
+  const root = await scratch();
+  const dir = await factory(root, FACTORIES.checked);
+  const wired = wiring();
+  const say = terminal(t, join(root, "home"), wired);
+  const first = idOf((await say(["start", dir, "a thing"])).out);
+  const early = await say(["start", dir, "again", "--from", first]);
+  assert.match(early.err, /^conflict: /, "it has not ended");
+  await say(["cancel", first]);
+
+  const made = wired.calls.length;
+  const again = await say(["start", dir, "again", "--from", first, "--stage", "show"]);
+  assert.match(again.out, /is waiting at show/, again.err);
+  const later = wired.calls.slice(made).filter(({ stage }) => stage !== undefined);
+  assert.deepEqual(
+    [...new Set(later.map(({ stage }) => stage))],
+    ["show"],
+    "no stage before it ran",
+  );
+  const { results } = /** @type {{ results: JsonObject }} */ (later[0]);
+  assert.ok(Object.keys(results).length > 0, "the first task's results came along");
+  const nowhere = await say(["start", dir, "again", "--stage", "nowhere"]);
+  assert.equal(nowhere.code, 1);
+  assert.match((await say(["start", dir, "again", "--from", "nobody"])).err, /^missing: /);
+});
+
 await test("a person starts a task, stops at the gate, restarts, answers and sees the result", async () => {
   const root = await scratch();
   const home = join(root, "home");

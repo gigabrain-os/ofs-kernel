@@ -164,6 +164,9 @@ and exit 1.
   beside the command opens it itself and lends it: `run({kernel, human}, argv)`, with the `human`
   it gave to `open()`. The command then runs on that kernel and leaves it open. Its home is
   chosen, so `--home` is `invalid`.
+- `ofs start DIR REQUEST --from TASK --stage NAME` continues a task that has ended, with the
+  results it had, and enters at that stage. Each may be given alone; they are `from` and `stage`
+  of the start command.
 - Snapshots, events and the inputs of trusted functions are copies. Writing into one changes
   neither the task nor what a repeated call receives.
 - A watcher receives progress that was reported before it caught up, in the order it happened
@@ -229,4 +232,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 373 of 600, ofs 457, host 956, cli 276, total 2,062 of 3,000.
+lines: engine 373 of 600, ofs 457, host 956, cli 280, total 2,066 of 3,000.

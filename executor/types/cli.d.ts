@@ -12,6 +12,8 @@ type CliFlags = {
   gate?: string;
   note?: string;
   after?: string;
+  from?: string;
+  stage?: string;
   follow?: boolean;
 };
 

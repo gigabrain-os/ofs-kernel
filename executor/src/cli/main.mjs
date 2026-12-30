@@ -8,6 +8,7 @@ import { open } from "../host/index.mjs";
 
 const USAGE = `usage: ofs [--home DIR] [--json] COMMAND
   start FACTORY_DIR REQUEST [--key K] [--by WHO]   start a task and follow it to its next pause
+    [--from TASK] [--stage NAME]                   continue an ended task, enter at a stage
   read TASK                                        show the current snapshot
   watch TASK [--after SEQ]                         show the record, then follow to the next pause
   answer TASK [WORD] [--gate ID] [--note TEXT] [--key K] [--by WHO]
@@ -26,6 +27,8 @@ const OPTIONS = /** @type {const} */ ({
   gate: { type: "string" },
   note: { type: "string" },
   after: { type: "string" },
+  from: { type: "string" },
+  stage: { type: "string" },
   follow: { type: "boolean" },
 });
 // The fields of an event that a line of the record shows, in this order.
@@ -84,7 +87,8 @@ async function start({ api, flags, args, wired }) {
       "Run start through the operator's launcher, which wires turn, checks and workspace.";
     throw Object.assign(new Error(OBSERVER), { code: "unbound", next });
   }
-  const command = { kind: "start", key: keyOf(flags, "start"), dir: resolve(dir), by: flags.by };
+  const { by, from, stage } = flags;
+  const command = { kind: "start", key: keyOf(flags, "start"), dir: resolve(dir), by, from, stage };
   const { id } = await api.send({ ...command, request: words.join(" ") });
   print(flags, await follow(api, id, 0, flags));
 }
