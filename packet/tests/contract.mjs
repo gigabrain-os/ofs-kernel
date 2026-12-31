@@ -510,6 +510,7 @@ try{
   delete turn.folders;
   await boot();
   await say('folder-unheeded','folder: own');
+  await a.rejects(api.send(start('folder-unheeded')),e=>e.path==='turn.folders');
   await say('folder-unheeded-both','folder: own, contextWindow: own');
   console.log('ok: a folder of its own is refused when the turn function does not say that it heeds it');
 }finally{
