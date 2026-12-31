@@ -521,8 +521,8 @@ try{
   await api.close();api=null;
   const file10=join(root,'home','journal.db');
   const stamp=n=>{const db=new DatabaseSync(file10);try{if(n)db.exec(`PRAGMA user_version = ${n}`);return db.prepare('PRAGMA user_version').get().user_version}finally{db.close()}};
-  a.equal(stamp(),6);
-  for(const other of [4,7]){
+  a.equal(stamp(),7);
+  for(const other of [4,8]){
     stamp(other);
     const was=await readFile(file10);
     await bad(boot(),'unsupported');
@@ -546,8 +546,13 @@ try{
   await api.send({kind:'answer',key:'before-the-step-on',id:old10.id,gate:ask10.gate.id,text:'publish'},human);
   await until(old10.id,'completed');
   await api.close();api=null;
-  a.equal(stamp(),6);
-  console.log('ok: a home of format 5 is raised to 6 when it is opened, and every other format is refused');
+  a.equal(stamp(),7);
+  stamp(6);
+  await boot();
+  a.equal((await api.read(old10.id)).status,'completed');
+  await api.close();api=null;
+  a.equal(stamp(),7);
+  console.log('ok: a home of format 5 or 6 is raised to 7 when it is opened, and every other format is refused');
   // The step after the worker: its text stands beside the answer, and an edge of the stage leads back to it.
   await boot();
   const tried=join(fixtures,'tried');
@@ -637,6 +642,189 @@ try{
   await scoped('says-scope-start',begin12,'unsupported');
   await mutate('says-gate',s=>s.replace('decision: {',`decision: {when: It is ready., ${EXT}: {says: ready}, `),'unsupported','listing');
   console.log('ok: an edge that names a line is compared with the first line of the result, and no worker is asked');
+
+  // A stage that waits: its function says so, and its text or a person's word in its place decides the way.
+  await api.close();
+  const waited=[],open13=[],stopped13=[];
+  const merged=(x,signal,report)=>new Promise((yes,no)=>{
+    waited.push(x);
+    if(x.request==='at once')return yes({text:'merged\nat once'});
+    signal.addEventListener('abort',()=>{stopped13.push(x.effect);report({waiting:null});no(new Error('stopped'))});
+    open13.push({yes,report});
+    report({waiting:{for:'merged',says:'It is open.'}});
+  });
+  merged.version='1';
+  human={};
+  const bound13={home:join(root,'home'),turn,wait:{merged},workspace};
+  api=await open({...bound13,human});
+  const waiting=async(name,x,...edges)=>{
+    const yaml=await readFile(join(fixtures,'listing','factory.yaml'),'utf8');
+    await cp(join(fixtures,'listing'),join(fixtures,name),{recursive:true});
+    const entries=edges.map(([stage,when,words])=>`        - {stage: ${stage}, when: ${when}${words===undefined?'':`, ${EXT}: {says: ${words}}`}}`);
+    await writeFile(join(fixtures,name,'factory.yaml'),yaml.replace('  start: {to: compose}','  start: {to: merge}').replace('  stages:\n',`  stages:\n    merge:\n      worker: lead\n      prompt: Wait until it is merged.\n      ${EXT}: ${x}\n      to:${edges.length?`\n${entries.join('\n')}`:' compose'}\n`));
+  };
+  const said13=async(id,type)=>{const got=[];for await(const e of api.watch(id)){got.push(e);if(e.type===type)return {got,data:e.data}}};
+  const lines13=[['compose','It was merged.','merged'],['approve','It was closed.','closed']];
+  await waiting('awaits','{wait: merged, who: reviewer}',...lines13);
+  const own13=await api.send(start('awaits')),{data:began13,got:first13}=await said13(own13.id,'wait.began');
+  const {effect:effect13,since:since13,...input13}=waited[0];
+  a.deepEqual(input13,{task:own13.id,stage:'merge',visit:1,request:'test',dir:input13.dir,results:{},previous:null,answers:{}});
+  a.equal(since13,first13.find(e=>e.type==='requested' && e.data.kind==='wait').data.at);
+  const {at:at13,...rest13}=began13;
+  a.deepEqual(rest13,{effect:effect13,kind:'wait',stage:'merge',visit:1,for:'merged',who:'reviewer',says:'It is open.',gate:effect13});
+  const ways13=[{answer:'merged',to:'compose',when:'It was merged.'},{answer:'closed',to:'approve',when:'It was closed.'}];
+  const shown13=await api.read(own13.id);
+  a.equal(shown13.status,'waiting');a.ok(!('gate' in shown13));
+  a.deepEqual(shown13.waits,{for:'merged',who:'reviewer',says:'It is open.',since:at13,gate:effect13,ways:ways13});
+  open13[0].report({waiting:{for:'merged',says:'Two checks run.'}});
+  a.deepEqual((await api.read(own13.id)).waits,{...shown13.waits,says:'Two checks run.'});
+  a.equal((await api.read(own13.id)).seq,shown13.seq,'the same wait says something else and nothing is written');
+  for(const wrong of ['a place',true,7,[],{},{for:''},{for:'x',who:''},{for:'x',says:7}])a.throws(()=>open13[0].report({waiting:wrong}),e=>e.code==='invalid');
+  const say13={kind:'answer',key:'awaits-closed',id:own13.id,gate:effect13,text:'closed',note:'By hand',by:'user:ana'};
+  await bad(api.send({...say13,text:'compose'},human),'answer');
+  await bad(api.send({...say13,gate:'other'},human),'conflict');
+  await bad(api.send(say13),'forbidden');
+  const judges13=calls.length;
+  await api.send(say13,human);
+  a.deepEqual(stopped13,[effect13]);
+  const ask13=await until(own13.id,'waiting');
+  a.equal(ask13.gate.name,'decision');
+  a.deepEqual(ask13.waits,{for:'decision',who:'person',says:ask13.gate.prompt,since:ask13.waits.since});
+  const next13=calls.slice(judges13).filter(x=>x.task===own13.id);
+  a.deepEqual(next13.map(x=>[x.kind,x.stage,x.previous]),[['work','approve','closed\nBy hand']],'a person chose the way, and nobody judges it');
+  a.deepEqual(next13[0].answers,{'Wait until it is merged.':{text:'closed',note:'By hand'}});
+  a.deepEqual(next13[0].results.merge,{visit:1,text:'closed\nBy hand',answers:next13[0].answers});
+  const {data:{at:_13,...answered13}}=await said13(own13.id,'wait.answered');
+  a.deepEqual(answered13,{gate:effect13,text:'closed',note:'By hand',by:'user:ana',stage:'merge',visit:1});
+  const {got:all13}=await said13(own13.id,'gate.opened');
+  a.deepEqual(all13.filter(e=>e.type.startsWith('wait.')).map(e=>e.type),['wait.began','wait.answered']);
+  a.deepEqual(all13.filter(e=>e.type==='entered')[0].data.wait,'merged');
+  a.deepEqual(all13.filter(e=>e.type==='routed').map(e=>[e.data.from,e.data.to,e.data.says??null]),[['start','merge',null],['merge','approve','closed']]);
+  // What the function returns goes on as the answer of a worker does, and a wait of one way takes the name of its stage.
+  const quick13=await api.send(start('awaits','awaits-quick','at once'));
+  await until(quick13.id,'waiting');
+  a.equal(calls.find(x=>x.task===quick13.id && x.kind==='work').previous,'merged\nat once');
+  await waiting('awaits-one','{wait: merged}');
+  const one13=await api.send(start('awaits-one'));
+  await said13(one13.id,'wait.began');
+  const only13=(await api.read(one13.id)).waits;
+  a.deepEqual([only13.who,only13.ways],[null,[{answer:'compose',to:'compose',when:null}]]);
+  // The call is made again after a restart, with the same time of its beginning.
+  await api.close();api=null;
+  human={};
+  api=await open({...bound13,human});
+  const {waits:kept13}=await api.read(one13.id);
+  a.deepEqual([kept13.since,kept13.ways,kept13.gate],[only13.since,only13.ways,only13.gate]);
+  await api.send({kind:'answer',key:'awaits-one-on',id:one13.id,gate:kept13.gate,text:'compose'},human);
+  await until(one13.id,'waiting');
+  const after13=calls.find(x=>x.task===one13.id && x.kind==='work');
+  a.deepEqual([after13.previous,after13.answers],['',{'Wait until it is merged.':{text:'compose',note:null}}]);
+  for(const [name,words] of [['before','{wait: merged, before: merged}'],['left','{wait: merged, unattended: true}'],['folder','{wait: merged, folder: own}'],['alone','{who: reviewer}'],['blank','{wait: merged, who: " "}'],['word','{unattended: yes please}'],['null','{unattended: null}']]){
+    await waiting(`awaits-${name}`,words);
+    await bad(api.send(start(`awaits-${name}`)),'unsupported');
+  }
+  await waiting('awaits-ghost','{wait: ghost}');
+  await bad(api.send(start('awaits-ghost')),'unbound');
+  await waiting('awaits-outputs','{wait: merged}\n      outputs: a word');
+  await bad(api.send(start('awaits-outputs')),'unsupported');
+  console.log('ok: a stage waits as a state of its own, and a person can say one of its ways in its place');
+
+  // A turn that ends with a question waits for a person, and the answer goes to the same turn's session.
+  await api.close();
+  const asking=[],judging=[],usage14={input:3,output:2},question14={question:'May I?',comment:'It is off limits.',choices:['Yes, once','No'],more:{z:1,a:[2]}};
+  const asks14=async x=>{
+    if(x.kind==='judge'){judging.push(x);return {yes:!/revise|disputed/.test(x.prompt)}}
+    asking.push(x);
+    if(x.request==='empty')return {question:{question:''},text:'never read'};
+    if(x.stage==='compose' && (x.asked??[]).length<2)return {question:x.asked?{question:'Really?'}:question14,usage:usage14,text:'no'};
+    return {text:x.stage};
+  };
+  asks14.version='1';
+  human={};
+  const bound14={home:join(root,'home'),turn:asks14,before:{notes},workspace};
+  api=await open({...bound14,human});
+  const yaml14=await readFile(join(fixtures,'listing','factory.yaml'),'utf8');
+  const alone14=`${EXT}: {unattended: true}`;
+  for(const [name,x,root=''] of [['curious',`      ${EXT}: {before: notes}\n`],['quiet',`      ${alone14}\n`],['night','',`  ${alone14}\n`],['night-but',`      ${EXT}: {unattended: false}\n`,`  ${alone14}\n`]]){
+    await cp(join(fixtures,'listing'),join(fixtures,name),{recursive:true});
+    await writeFile(join(fixtures,name,'factory.yaml'),yaml14.replace('      to: approve',`${x}      to: approve`).replace('  start: {to: compose}',`${root}  start: {to: compose}`));
+  }
+  const own14=await api.send(start('curious')),{got:got14,data:{at:when14,...began14}}=await said13(own14.id,'wait.began');
+  const [turn14]=asking,noted14=briefed.length;
+  a.ok(!('asked' in turn14) && !('unattended' in turn14));
+  a.deepEqual(began14,{effect:turn14.effect,kind:'work',stage:'compose',visit:1,for:'question',who:'person',says:'May I?',gate:turn14.effect});
+  a.equal(JSON.stringify(got14.at(-2).data.question),JSON.stringify(question14),'whole, and in the order it came');
+  a.deepEqual(got14.at(-2).data.usage,usage14);
+  a.deepEqual((await api.read(own14.id)).waits,{for:'question',who:'person',says:'May I?',since:when14,gate:turn14.effect,question:question14});
+  await api.close();api=null;
+  human={};
+  api=await open({...bound14,human});
+  const say14={kind:'answer',id:own14.id};
+  await bad(api.send({...say14,key:'c-0',gate:turn14.effect,text:' \n'},human),'answer');
+  await bad(api.send({...say14,key:'c-0',gate:'other',text:'No'},human),'conflict');
+  await api.send({...say14,key:'c-1',gate:turn14.effect,text:'Ask the owner first',note:'He is in',by:'delegate:bo'},human);
+  for await(const e of api.watch(own14.id))if(e.type==='wait.began' && e.data.says==='Really?')break;
+  a.equal(asking.length,2,'the open question was asked once, also over a restart');
+  const one14={question:'May I?',text:'Ask the owner first',note:'He is in'},{effect:e1,...was14}=turn14,{effect:e2,asked:got2,...is14}=asking[1];
+  a.notEqual(e1,e2);a.deepEqual(got2,[one14]);a.deepEqual(is14,was14);
+  await api.send({...say14,key:'c-2',gate:e2,text:'Yes'},human);
+  await until(own14.id,'waiting');
+  const answers14={'May I?':{text:'Ask the owner first',note:'He is in'},'Really?':{text:'Yes',note:null}};
+  a.deepEqual(asking[2].asked,[one14,{question:'Really?',text:'Yes',note:null}]);
+  a.deepEqual([asking[3].stage,asking[3].previous,asking[3].answers],['approve','compose',answers14]);
+  a.ok(!('asked' in asking[3]));
+  a.equal(briefed.length,noted14,'the step before the worker ran once');
+  a.equal((await said13(own14.id,'gate.opened')).data.visit,2,'a question counts no visit');
+  const none14=await api.send(start('curious','curious-empty','empty'));
+  a.equal((await until(none14.id,'failed')).error.code,'worker');
+  // Where nobody is there a turn is told so and may not ask: on a stage, on the root, at the start, the start above all.
+  for(const [name,given,first,rest] of [['quiet',{},true,false],['night',{},true,true],['night-but',{},false,true],['curious',{unattended:true},true,true],['night-but',{unattended:true},true,true]]){
+    const n14=asking.length,m14=judging.length;
+    const t14=await api.send({...start(name,`left-${name}-${given.unattended}`),...given});
+    if(first)await until(t14.id,'waiting');
+    else{
+      a.equal((await said13(t14.id,'wait.began')).data.for,'question');
+      await api.send({kind:'cancel',key:`stop-${t14.id}`,id:t14.id},human);
+    }
+    const of14=asking.slice(n14);
+    a.equal(of14[0].unattended,first||undefined);a.equal('unattended' in of14[0],first);
+    if(!first)continue;
+    a.deepEqual([of14[1].stage,of14[1].previous,of14[1].unattended],['approve','no',rest||undefined],'its text counts alone, and the gate opened');
+    const {gate:{id:gate14}}=await api.read(t14.id);
+    await api.send({kind:'answer',key:`on-${t14.id}`,id:t14.id,gate:gate14,text:'publish'},human);
+    await until(t14.id,'completed');
+    a.ok(judging.length>m14 && judging.every(x=>!('unattended' in x)),'a judge never asks, and is told nothing of it');
+    a.equal((await said13(t14.id,'started')).data.unattended,given.unattended??null);
+  }
+  // The start forces it for the whole task; in the file the nearest word counts: the leaf, the scopes around it, the root.
+  const almanac14=await readFile(join(fixtures,'almanac','factory.yaml'),'utf8');
+  const word14=(v,pad)=>v===null?'':`${pad}${EXT}: {unattended: ${v}}\n`;
+  for(const [n,[root14,settle,seal,stamp,forced,leaf]] of [
+    [null,null,null,null,false,false],[null,null,null,null,true,true],[false,null,null,null,true,true],
+    [null,false,null,null,true,true],[null,null,false,null,true,true],[null,null,null,false,true,true],
+    [true,null,null,null,false,true],[true,false,null,null,false,false],[true,null,false,null,false,false],
+    [true,null,null,false,false,false],[null,true,false,null,false,false],[null,false,true,null,false,true],
+    [null,true,null,false,false,false],[null,null,false,true,false,true],[false,true,null,null,false,true],
+  ].entries()){
+    const name=`order-${n}`,put=(s,at,v,pad)=>{a.equal(s.split(at).length,2);return s.replace(at,at+word14(v,pad))};
+    await cp(join(fixtures,'almanac'),join(fixtures,name),{recursive:true});
+    let s=put(almanac14,'\n  worker: lead\n',root14,'  ');
+    s=put(s,'    settle:\n      worker: arbiter\n',settle,'      ');
+    s=put(s,'        seal:\n          worker: clerk\n',seal,'          ');
+    s=put(s,'              prompt: Write the figure out in words.\n',stamp,'              ');
+    await writeFile(join(fixtures,name,'factory.yaml'),s);
+    const n14=asking.length;
+    const {id}=await api.send({...start(name,name,'order'),stage:'settle',until:'settle',...(forced?{unattended:true}:{})});
+    await until(id,'waiting');
+    a.deepEqual(asking.slice(n14).map(x=>[x.stage,x.unattended]),[['stamp',leaf||undefined]],name);
+  }
+  for(const wrong of ['"true"','null','1'])for(const at of ['\n  worker: lead\n','\n      worker: arbiter\n      start:\n']){
+    const pad=at.match(/ +/)[0],file=join(fixtures,'order-0','factory.yaml');
+    await writeFile(file,almanac14.replace(at,`\n${pad}${EXT}: {unattended: ${wrong}}${at}`));
+    await bad(api.send(start('order-0',`wrong-${wrong}-${at.length}`)),'unsupported');
+  }
+  for(const wrong of [false,null,'true',1])await bad(api.send({...start('quiet',`left-${wrong}`),unattended:wrong}),'invalid');
+  console.log('ok: a turn ends with a question, a person answers it, and the same turn goes on');
 }finally{
   clearTimeout(timeout);
   await api?.close();
