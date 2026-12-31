@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { FINAL, fault, reduce, request } from "../engine/reduce.mjs";
 import { compile } from "../ofs/index.mjs";
+import { EXTENSION } from "../ofs/profile.mjs";
 import { call, failure, outcome } from "./calls.mjs";
 import { normalize } from "./commands.mjs";
 import { Feeds } from "./feeds.mjs";
@@ -175,7 +176,7 @@ export class Runtime {
       if (stage.check === null) continue;
       const check = Object.hasOwn(checks, stage.check) ? checks[stage.check] : undefined;
       if (check === undefined) {
-        const path = `factory.yaml.blueprint.stages.${name}.x-ref.check`;
+        const path = `factory.yaml.blueprint.stages.${name}.${EXTENSION}.check`;
         const next = `Bind checks.${stage.check} when opening the host, then start again.`;
         throw fault("unbound", `no check is bound under the name ${stage.check}`, next, path);
       }

@@ -8,6 +8,7 @@ import { Feeds } from "../src/host/feeds.mjs";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
 import {
+  EXTENSION,
   FACTORIES,
   factory,
   refusal,
@@ -360,7 +361,7 @@ await test("repositories without a workspace function, and a check without a bin
   const bare = await open({ ...wiring(), checks: {}, home: join(root, "other"), human: {} });
   t.after(() => bare.close());
   await assert.rejects(bare.send(start(dir)), (error) => {
-    assert.equal(Object(error).path, "factory.yaml.blueprint.stages.make.x-ref.check");
+    assert.equal(Object(error).path, `factory.yaml.blueprint.stages.make.${EXTENSION}.check`);
     return refusal("unbound")(error);
   });
   assert.equal(calls.length, 0);

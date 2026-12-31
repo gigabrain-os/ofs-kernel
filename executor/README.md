@@ -232,4 +232,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 373 of 600, ofs 457, host 956, cli 280, total 2,066 of 3,000.
+lines: engine 373 of 600, ofs 459, host 957, cli 280, total 2,069 of 3,000.

@@ -8,6 +8,9 @@ import process from "node:process";
 const FOREMAN = "---\nworkerRole: foreman\n---\nLead the task.\n";
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
 
+/** The key under which a leaf holds what this profile adds to OFS. */
+export const EXTENSION = "x-ref";
+
 /** For a test that needs what Windows lacks: permission bits, or a limit on the size of a file. */
 export const UNIX = { skip: process.platform === "win32" && "Unix only" };
 
@@ -47,7 +50,7 @@ blueprint:
     make:
       worker: maker
       prompt: Make it.
-      x-ref: {check: sound}
+      ${EXTENSION}: {check: sound}
       to: show
     show:
       worker: lead

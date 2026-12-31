@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 import { join } from "node:path";
 import { test } from "node:test";
 import { open } from "../src/host/index.mjs";
-import { factory, refusal, scratch, start, until, wiring } from "./support.mjs";
+import { EXTENSION, factory, refusal, scratch, start, until, wiring } from "./support.mjs";
 
 const HAND = "---\ndescription: Works in a part.\n---\nDo your part.\n";
 
@@ -34,7 +34,7 @@ blueprint:
     check:
       worker: maker
       prompt: Check it.
-      x-ref: {check: sound}
+      ${EXTENSION}: {check: sound}
       gates:
         first: {prompt: Good?, outputs: go}
         second: {prompt: Sure?, when: A second look is due., outputs: go | redo}

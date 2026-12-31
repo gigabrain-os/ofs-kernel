@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, rm, rmdir, symlink, writeFile } from "node:fs/pr
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { compile } from "../src/ofs/index.mjs";
-import { FACTORIES, factory, refusal, scratch, UNIX } from "./support.mjs";
+import { EXTENSION, FACTORIES, factory, refusal, scratch, UNIX } from "./support.mjs";
 
 const BASE = FACTORIES.checked;
 const SECOND_FOREMAN = { maker: "---\nworkerRole: foreman\n---\nAlso leads.\n" };
@@ -186,7 +186,7 @@ const REFUSED = [
   [
     "a nested scope that keeps the check of the leaf it was",
     "unsupported",
-    "factory.yaml.blueprint.stages.make.x-ref",
+    `factory.yaml.blueprint.stages.make.${EXTENSION}`,
     (y) =>
       y.replace(
         "prompt: Make it.",
@@ -199,7 +199,7 @@ const REFUSED = [
     "factory.yaml.blueprint.stages.make.stages.inner.worker",
     (y) =>
       y.replace(
-        "prompt: Make it.\n      x-ref: {check: sound}",
+        `prompt: Make it.\n      ${EXTENSION}: {check: sound}`,
         "start: {to: inner}\n      stages: {inner: {worker: lead, prompt: In., to: end}}",
       ),
   ],
@@ -228,15 +228,15 @@ const REFUSED = [
     (y) => y.replaceAll("show", "foreman"),
   ],
   [
-    "an empty x-ref",
+    "an empty extension",
     "unsupported",
-    "factory.yaml.blueprint.stages.make.x-ref",
-    (y) => y.replace("x-ref: {check: sound}", "x-ref:"),
+    `factory.yaml.blueprint.stages.make.${EXTENSION}`,
+    (y) => y.replace(`${EXTENSION}: {check: sound}`, `${EXTENSION}:`),
   ],
   [
-    "x-ref as a bare name",
+    "the extension as a bare name",
     "unsupported",
-    "factory.yaml.blueprint.stages.make.x-ref",
+    `factory.yaml.blueprint.stages.make.${EXTENSION}`,
     (y) => y.replace("{check: sound}", "sound"),
   ],
   [
@@ -246,21 +246,21 @@ const REFUSED = [
     (y) => y.replace("name: sample", "name: *nope"),
   ],
   [
-    "x-ref with an argument",
+    "the extension with an argument",
     "unsupported",
-    "factory.yaml.blueprint.stages.make.x-ref",
+    `factory.yaml.blueprint.stages.make.${EXTENSION}`,
     (y) => y.replace("{check: sound}", "{check: sound, args: [1]}"),
   ],
   [
-    "x-ref with a blank name",
+    "the extension with a blank name",
     "unsupported",
-    "factory.yaml.blueprint.stages.make.x-ref",
+    `factory.yaml.blueprint.stages.make.${EXTENSION}`,
     (y) => y.replace("{check: sound}", '{check: " "}'),
   ],
   [
-    "x-ref with code instead of a name",
+    "the extension with code instead of a name",
     "unsupported",
-    "factory.yaml.blueprint.stages.make.x-ref",
+    `factory.yaml.blueprint.stages.make.${EXTENSION}`,
     (y) => y.replace("{check: sound}", "{run: rm}"),
   ],
   [

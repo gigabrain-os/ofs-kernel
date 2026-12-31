@@ -1,10 +1,12 @@
 import { refuse } from "./fault.mjs";
 
+// The one extension of the profile: what a leaf may add to OFS stands under this key.
+export const EXTENSION = "x-ref";
 const FACTORY = "factory.yaml";
 const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"];
 const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", "blueprint"];
 const ROOT_SETTINGS = ["secrets", "mcpServers", "hooks", "networkPolicy", "workerDefaults"];
-const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", "x-ref"];
+const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", EXTENSION];
 const SCOPE_FIELDS = ["worker", "start", "stages", "gates", "to", "displayName", "description"];
 const WORKER_FIELDS = ["description", "workerRole", ...SETTINGS, "requiredRepos", "networkPolicy"];
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
@@ -127,20 +129,20 @@ function supportedStage(stage, path) {
     supportedName(name, `${path}.gates.${name}`);
     return supportedGate(name, gate, `${path}.gates.${name}`, typeof stage.to !== "string");
   });
-  const check = supportedCheck(stage["x-ref"], `${path}.x-ref`);
+  const check = supportedCheck(stage[EXTENSION], `${path}.${EXTENSION}`);
   const worker = localWorker(stage.worker, `${path}.worker`);
   const held = { inputs, outputs, check, gates, to };
   if (scope === null) return { worker, prompt, ...held };
   return { worker, ...held, ...supportedScope(scope, path) };
 }
 
-// The one extension of the profile: x-ref names a host check and carries nothing else.
+// The extension names a host check and carries nothing else.
 /** @param {unknown} reference @param {string} path @returns {string | null} */
 function supportedCheck(reference, path) {
   if (reference === undefined) return null;
   const { check, ...rest } = /** @type {Mapping} */ (Object(reference));
   if (typeof check !== "string" || check.trim() === "" || Object.keys(rest).length > 0) {
-    throw refuse("unsupported", "x-ref names one host check as {check: NAME}", path);
+    throw refuse("unsupported", `${EXTENSION} names one host check as {check: NAME}`, path);
   }
   return check;
 }

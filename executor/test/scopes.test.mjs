@@ -6,7 +6,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
-import { factory, refusal, scratch, start, turns, until, waitFor, wiring } from "./support.mjs";
+import {
+  EXTENSION,
+  factory,
+  refusal,
+  scratch,
+  start,
+  turns,
+  until,
+  waitFor,
+  wiring,
+} from "./support.mjs";
 
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\nrepositories: []\n`;
 const HAND = "---\ndescription: Works in a part.\n---\nDo your part.\n";
@@ -33,7 +43,7 @@ const PARTS = `${HEAD}blueprint:
         detail:
           worker: maker
           prompt: Detail it.
-          x-ref: {check: sound}
+          ${EXTENSION}: {check: sound}
           to: end
       gates:
         review: {prompt: Good?, when: A review is due., outputs: go | redo}
@@ -714,7 +724,7 @@ const REFUSED = [
   [
     "a check on a scope stage",
     "unsupported",
-    swap(SCOPE_FIELD, `          x-ref: {check: sound}\n${SCOPE_FIELD}`),
+    swap(SCOPE_FIELD, `          ${EXTENSION}: {check: sound}\n${SCOPE_FIELD}`),
   ],
   [
     "a prompt on a scope stage",

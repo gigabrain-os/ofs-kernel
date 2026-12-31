@@ -8,7 +8,7 @@ import * as fc from "fast-check";
 import { open } from "../src/host/index.mjs";
 import { durable, readLog } from "./durable.mjs";
 import { settings } from "./property.mjs";
-import { FACTORIES, factory, firstInputs, scratch } from "./support.mjs";
+import { EXTENSION, FACTORIES, factory, firstInputs, scratch } from "./support.mjs";
 
 const CHILD = join(import.meta.dirname, "crash-child.mjs");
 // Windows ends a killed process at once too, with the exit code 1 and no signal.
@@ -181,7 +181,7 @@ function chain({ space, stages, back }) {
       `    s${index}:`,
       `      worker: ${child ? "maker" : "lead"}`,
       `      prompt: Do step ${index}.`,
-      ...(check ? ["      x-ref: {check: sound}"] : []),
+      ...(check ? [`      ${EXTENSION}: {check: sound}`] : []),
       ...(last ? [] : [`      to: s${index + 1}`]),
     ];
   });
@@ -218,7 +218,7 @@ blueprint:
             core:
               worker: maker
               prompt: Do the core.
-              x-ref: {check: sound}
+              ${EXTENSION}: {check: sound}
               to: end
           to: end
       gates:

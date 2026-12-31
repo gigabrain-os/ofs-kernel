@@ -52,7 +52,7 @@ type DeclaredStage = {
   outputs?: string;
   gates?: Record<string, DeclaredGate>;
   to: EdgesFile;
-  "x-ref"?: unknown;
+  [extension: `x-${string}`]: unknown;
 };
 
 /** A stage as the plan holds it, before a prompt kept in a file is read and its scope is named. */

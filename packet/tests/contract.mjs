@@ -7,6 +7,8 @@ import {pathToFileURL} from 'node:url';
 const mod=await import(pathToFileURL(resolve(process.argv[2]||'.','src/host/index.mjs')));
 a.deepEqual(Object.keys(mod),['open']);
 const {open}=mod;
+// The key of the one extension, as the fixtures write it.
+const EXT='x-ref';
 const root=await mkdtemp(join(tmpdir(),'ofs-contract-'));
 const fixtures=join(root,'fixtures');
 let api,human;
@@ -386,7 +388,7 @@ try{
   await scoped('scope-no-end',s=>s.replace('to: proof','to: compose'),'invalid');
   await scoped('scope-inputs',s=>s.replace('      start: {to: compose}','      inputs: The figure.\n      start: {to: compose}'),'unsupported');
   await scoped('scope-outputs',s=>s.replace('      start: {to: compose}','      outputs: The page.\n      start: {to: compose}'),'unsupported');
-  await scoped('scope-check',s=>s.replace('      start: {to: compose}','      x-ref: {check: parses}\n      start: {to: compose}'),'unsupported');
+  await scoped('scope-check',s=>s.replace('      start: {to: compose}',`      ${EXT}: {check: parses}\n      start: {to: compose}`),'unsupported');
   console.log('ok: scopes that break the rules of the specification or of the profile refused before dispatch');
   await mutate('wrong-version',s=>s.replace('0.2.0','0.1'),'unsupported');
   await mutate('missing-target',s=>s.replace('stage: priority','stage: absent'),'invalid');
@@ -395,7 +397,7 @@ try{
   await mutate('foreign',s=>s+'\nx-other: true\n','unsupported');
   await mutate('hooks',s=>s+'\nhooks: [{format: cursor, path: /hooks, strict: false}]\n','unsupported');
   await mutate('deferred',s=>s.replace('repositories: []','repositories: [{owner: example, name: tools, deferred: true}]'),'unsupported');
-  await mutate('unbound',s=>s.replace('prompt: Classify','x-ref: {check: ghost}\n      prompt: Classify'),'unbound');
+  await mutate('unbound',s=>s.replace('prompt: Classify',`${EXT}: {check: ghost}\n      prompt: Classify`),'unbound');
   const gate=(stage,words)=>s=>s.replace(stage,`gates: {go: {prompt: Go on?, outputs: ${words}}}\n      ${stage}`);
   await mutate('prose-gate',gate('prompt: Classify','go or explain'),'unsupported');
   await mutate('tight-words',gate('prompt: Classify','go|stop'),'unsupported');

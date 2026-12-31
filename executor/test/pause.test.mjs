@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { open } from "../src/host/index.mjs";
 import {
+  EXTENSION,
   FACTORIES,
   factory,
   refusal,
@@ -25,7 +26,7 @@ blueprint:
   worker: lead
   start: {to: [{stage: make, when: It is new.}]}
   stages:
-    make: {worker: maker, prompt: Make it., x-ref: {check: sound}, to: [{stage: end, when: It is done.}]}
+    make: {worker: maker, prompt: Make it., ${EXTENSION}: {check: sound}, to: [{stage: end, when: It is done.}]}
 `;
 const PLACES = [
   "a workspace",

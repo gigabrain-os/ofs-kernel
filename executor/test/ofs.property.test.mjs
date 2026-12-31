@@ -12,7 +12,7 @@ import { stringify } from "yaml";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
 import { settings } from "./property.mjs";
-import { refusal, scratch, turns, wiring } from "./support.mjs";
+import { EXTENSION, refusal, scratch, turns, wiring } from "./support.mjs";
 
 const NAMES = ["alpha", "beta", "gamma", "delta"];
 const GATES = ["first", "second", "third"];
@@ -154,7 +154,7 @@ function filesOf(drawn) {
     stages[name] = defined({
       ...rest,
       prompt: filed ? { file } : prompt,
-      "x-ref": check === undefined ? undefined : { check },
+      [EXTENSION]: check === undefined ? undefined : { check },
       gates: named.length === 0 ? undefined : Object.fromEntries(named),
     });
   }
@@ -343,18 +343,26 @@ const CHANGES = [
     "invalid",
     (f, n) => {
       const stage = stageAt(f, n);
-      for (const field of ["prompt", "inputs", "outputs", "x-ref"]) delete stage[field];
+      for (const field of ["prompt", "inputs", "outputs", EXTENSION]) delete stage[field];
       stage.start = { to: "inner" };
       stage.stages = { inner: { worker: "lead", prompt: "In.", to: "end" } };
     },
   ],
-  ["a check nobody bound", "unbound", (f, n) => void (stageAt(f, n)["x-ref"] = { check: "ghost" })],
   [
-    "x-ref with an argument",
-    "unsupported",
-    (f, n) => void (stageAt(f, n)["x-ref"] = { check: "sound", args: [1] }),
+    "a check nobody bound",
+    "unbound",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "ghost" }),
   ],
-  ["x-ref as code", "unsupported", (f, n) => void (stageAt(f, n)["x-ref"] = { run: "rm" })],
+  [
+    "the extension with an argument",
+    "unsupported",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "sound", args: [1] }),
+  ],
+  [
+    "the extension as code",
+    "unsupported",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { run: "rm" }),
+  ],
   ["a gate answer in prose", "unsupported", (f, n) => addGate(f, n, "go or explain")],
   ["gate words without spaces", "unsupported", (f, n) => addGate(f, n, "go|stop")],
   ["a repeated gate word", "unsupported", (f, n) => addGate(f, n, "go | go")],
