@@ -448,16 +448,19 @@ try{
   await mutate('idle-answer',gate('prompt: Return urgent','go | stop'),'unsupported');
   console.log('ok: invalid and unsupported inputs refused before dispatch');
   // Without repositories, a function that does not say .bare is never called: every task above ran like this.
-  a.ok(spaces.every(x=>x.repositories.length>0));
+  a.ok(spaces.length>0 && spaces.every(x=>x.repositories.length>0));
   const plain=await api.send(start('listing','plain')),ask7=await until(plain.id,'waiting');
-  a.ok(calls.filter(x=>x.task===plain.id).every(x=>x.dir===null && !('folder' in x)));
+  const of7=()=>calls.filter(x=>x.task===plain.id);
+  a.deepEqual(of7().map(x=>[x.kind,x.stage]),[['work','compose'],['work','approve']]);
+  a.ok(of7().every(x=>x.dir===null && !('folder' in x)));
   await api.close();api=null;
   workspace.bare=true;
   await boot();
   const before8=spaces.length;
   await api.send({kind:'answer',key:'plain-1',id:plain.id,gate:ask7.gate.id,text:'publish'},human);
   a.ok(!('dir' in await until(plain.id,'completed')));
-  a.ok(calls.filter(x=>x.task===plain.id).every(x=>x.dir===null));
+  a.deepEqual(of7().slice(2).map(x=>x.kind),['judge','judge','work']);
+  a.ok(of7().every(x=>x.dir===null));
   a.equal(spaces.length,before8,'a task that started without a directory stays without');
   const next8=await api.send({...start('listing','plain-next'),from:plain.id});
   a.ok((await until(next8.id,'waiting')).dir);
@@ -486,7 +489,7 @@ try{
   await api.send({kind:'answer',key:'placed-on',id:own9.id,gate:again9.gate.id,text:'publish'},human);
   const {dir:dir9}=await until(own9.id,'completed');
   const of9=calls.filter(x=>x.task===own9.id),there=x=>x.kind==='work' && x.stage==='approve';
-  a.equal(of9.filter(there).length,2);
+  a.deepEqual([of9.filter(there).length,of9.filter(x=>x.kind==='judge').length,of9.length],[2,3,8]);
   a.ok(of9.every(x=>there(x)?x.folder==='own':!('folder' in x)),'the turns of that leaf alone, no judge call');
   a.ok(of9.filter(there).every(x=>x.session===`${own9.id}/approve`));
   a.ok(of9.filter(x=>x.kind==='judge').every(x=>x.session===`${own9.id}/worker/lead`));
