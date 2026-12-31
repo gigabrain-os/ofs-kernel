@@ -225,6 +225,15 @@ These add no operation, callback, command, field or event.
 - **Compatibility** The plan of an entry has says only when its author wrote it. The format is the 6 of decision 23: an older host would ask a model instead. A home of format 5 has no such entry.
 - **Tests** Those of the contract. In addition: lists of both kinds in every order against a model, with a judge that says yes to everything, by the count of its calls; a restart and a pause while the step after the worker is open; a scope stage; a stage that leads to itself; an empty result; a line of 100,000 characters, which stands once in returned and once in routed and nowhere else until the task completes; an answer at a gate between the result and the comparison.
 
+## 26 · The client runs on a kernel its launcher has opened, and continues a task
+
+- **Use cases** A launcher that cleans up after tasks follows the home feed while a person's command runs, and a home has one host. A person continues an ended task from the terminal.
+- **Decided** run({kernel, human}, argv) takes an open kernel and its human object and leaves it open, also when the command fails; whatever the command watched is ended. run(wiring, argv) opens one and closes it, as before. --home beside a lent kernel is invalid, since the home is chosen. --from TASK and --stage NAME are the fields from and stage of start and nothing more.
+- **Commands without --key** get a key nobody else has, also when several run in one process in the same moment.
+- **Rejected** A second client for launchers: the same commands twice. Two hosts on one home: a home has one writer (BUILD.md).
+- **Compatibility** Nothing in the kernel's own surface changes. Whoever gave run a wiring still does.
+- **Tests** Both ways of run; a command that fails on a lent kernel, which goes on and has no watcher left; two starts at once on one.
+
 ## Held back
 
 Imported scopes, settings for a stage in the factory file and a version for each worker. Imports (imports/ALIAS.yaml), every use of extends and every reference of the form ALIAS/NAME. A factory directory for each flow, and configuration beside the operator's functions cover these today. Reopen one when two consumers show that this is not enough.

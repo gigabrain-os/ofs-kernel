@@ -43,7 +43,7 @@ The compiler judges, and each breach is invalid:
 
 A scope stage may carry gates, to, displayName and description. The rule that a gate with several words needs ordered conditions holds for it as for a leaf. inputs, outputs and x-ofs on a scope stage are unsupported: a scope has no call of its own to hand them to.
 
-The plan stays one map from stage name to stage, for every depth. A stage directly inside a scope stage S carries scope: S. A scope stage carries its start edges and has no prompt. A stage directly inside the root carries no scope field and a leaf carries no start field, so a factory without nested scopes compiles to the text it compiled to before and keeps its hash. API.md says how a scope runs.
+The plan stays one map from stage name to stage, for every depth. A stage directly inside a scope stage S carries scope: S. A scope stage carries its start edges and has no prompt. A stage directly inside the root carries no scope field and a leaf carries no start field, so nested scopes add nothing to the plan of a factory without them. API.md says how a scope runs.
 
 Several gate words are separated by one space, one vertical bar and one space, as in `outputs: publish | revise`. Any other spacing or separator is unsupported.
 
