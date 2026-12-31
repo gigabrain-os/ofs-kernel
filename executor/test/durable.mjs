@@ -31,7 +31,7 @@ export function durable(store, observe) {
   });
   return {
     turn: Object.assign(turn, { folders: true }),
-    checks: { sound: once(() => ({ ok: true })) },
+    after: { sound: once((x) => ({ text: `sound ${x.visit}` })) },
     before: { notes: once((x) => ({ text: `notes ${x.visit}` })) },
     workspace: once(() => ({ dir: join(store, "space") })),
   };

@@ -1,6 +1,6 @@
 # OFS kernel
 
-A small engine that runs a software factory: work that passes through stages, done by AI agents, tested by checks and
+A small engine that runs a software factory: work that passes through stages, done by AI agents, tested by your code and
 approved by people. You describe the factory in files. The kernel runs it one stage at a time, waits for people where you
 said it should, and keeps a record of everything that happened. Stop it at any moment, and it goes on where it was.
 
@@ -19,9 +19,9 @@ flowchart LR
   plan --> approve{{Approve the plan?}}
   approve -- revise --> plan
   approve -- go --> build[Build]
-  build --> tests[/Tests pass?/]
-  tests -- yes --> review[Review]
-  tests -- no --> build
+  build --> tests[/Run the tests/]
+  tests -- passed --> review[Review]
+  tests -- failed --> build
   review -- changes needed --> build
   review -- good --> ship{{Ship it?}}
   ship -- not yet --> build
@@ -49,7 +49,7 @@ export OFS_HOME="$PWD/.home"
 examples/launch.mjs start examples/snippet 'const double = (n) => n * 2'
 ```
 
-The task passes its check, then stops and asks you:
+The source parses, so the task goes on, stops and asks you:
 
 ```text
 gate decision: Keep this source?
@@ -62,7 +62,8 @@ Answer with the task's ID, which is printed above the question:
 examples/launch.mjs answer TASK keep
 ```
 
-The task completes. [A full transcript](executor/docs/DEMO.md) also shows a failed check, a revision and a refused answer.
+The task completes. [A full transcript](executor/docs/DEMO.md) also shows a mistake sent back and corrected, a revision
+and a refused answer.
 
 ## How it works
 
@@ -80,7 +81,13 @@ blueprint:
     write:
       worker: author
       prompt: Write one sentence on the subject of the request.
-      x-ofs: {check: short}
+      x-ofs: {after: short}
+      to:
+        - {stage: write, when: It is too long., x-ofs: {says: failed}}
+        - {stage: name, when: It is short enough., x-ofs: {says: passed}}
+    name:
+      worker: lead
+      prompt: Give the sentence a title. Return the title and the sentence.
       gates:
         approve: {prompt: Publish this?, outputs: publish}
       to: end
@@ -91,15 +98,16 @@ This is what it does:
 ```mermaid
 flowchart LR
   request([Request]) --> write["write<br/>worker: author"]
-  write --> short[/"check: short"/]
-  short -- no --> failed([Failed])
-  short -- ok --> approve{{"gate: approve<br/>Publish this?"}}
+  write --> short[/"after: short"/]
+  short -- failed --> write
+  short -- passed --> name["name<br/>worker: lead"]
+  name --> approve{{"gate: approve<br/>Publish this?"}}
   approve -- publish --> done([Completed])
 
   classDef agent fill:#dbeafe,stroke:#2563eb,color:#111
   classDef code fill:#dcfce7,stroke:#16a34a,color:#111
   classDef person fill:#fef3c7,stroke:#d97706,color:#111
-  class write agent
+  class write,name agent
   class short code
   class approve person
 ```
@@ -107,10 +115,10 @@ flowchart LR
 | Word | Meaning |
 |---|---|
 | **Task** | One request on its way through the factory |
-| **Stage** | One step: a worker gets a prompt and returns text |
-| **Check** | Your code, run on the result of a stage. When it says no, the task fails. To send work back instead, make the test a stage of its own, as in the first picture |
+| **Stage** | One piece of work: a worker gets a prompt and returns text |
+| **Step** (`before`, `after`) | Your code, run before or after the worker of a stage. It returns text, which goes on beside the worker's. A script that runs tests ends with 0 and prints `failed` or `passed` as its first line |
 | **Gate** | A question to a person, with the answers that are allowed |
-| **Edge** (`to`) | Where the task goes next. It can depend on a condition, which a worker judges |
+| **Edge** (`to`) | Where the task goes next. It can depend on a condition, which a worker judges, or on the first line of the result (`says`), which is compared |
 | **Home** | The folder with the record of all tasks |
 
 ## Use it in your program
@@ -134,9 +142,10 @@ import { promisify } from "node:util";
 import { open } from "./ofs-kernel/executor/src/host/index.mjs";
 
 // Your agent: gets the stage, returns text.
-async function turn({ kind, prompt, system, request, previous, model }, signal) {
+async function turn({ kind, prompt, system, request, previous, added, model }, signal) {
   const ask = kind === "judge" ? `Answer yes or no: ${prompt}` : prompt;
-  const text = [ask, `Request: ${request}`, `Previous result: ${previous ?? "none"}`].join("\n\n");
+  const last = `Previous result: ${previous ?? "none"}\n${added ?? ""}`;
+  const text = [ask, `Request: ${request}`, last].join("\n\n");
   const args = ["-p", text, "--model", model, "--system-prompt", system];
   const call = promisify(execFile)("claude", args, { signal });
   call.child.stdin.end();
@@ -145,14 +154,14 @@ async function turn({ kind, prompt, system, request, previous, model }, signal) 
 }
 turn.version = "1";
 
-// Your check: gets the result, says whether it is good.
-const short = async ({ text }) => ({ ok: text.length < 300, reason: "longer than 300 characters" });
+// Your step after the worker: gets its text, returns what it found.
+const short = async ({ text }) => ({ text: text.length < 300 ? "passed" : "failed\nIt has 300 characters or more." });
 short.version = "1";
 
 const home = resolve("home");
 mkdirSync(home, { recursive: true });
 const human = {}; // Whoever holds this object can answer for a person.
-const kernel = await open({ home, turn, checks: { short }, human });
+const kernel = await open({ home, turn, after: { short }, human });
 
 const dir = resolve("notes");
 const { id } = await kernel.send({ kind: "start", key: randomUUID(), dir, request: "the sea" });
@@ -175,12 +184,13 @@ await kernel.close();
 | `read(id)` | The task now: its status, stage, open gate, output or error |
 | `watch(id, after?)` | Every event of the task from the beginning, then live. `watch(null)` follows all tasks |
 
-### Three functions you supply
+### Four functions you supply
 
 | Function | When it is called |
 |---|---|
 | `turn` | A worker has work to do, or a condition to judge |
-| `checks` | A stage that names a check has finished |
+| `before` | A stage that names a step before its worker is entered |
+| `after` | The worker of a stage that names a step after it has returned |
 | `workspace` | Once per task, to prepare a folder, when the factory names repositories |
 
 Each has a `version`. A task that began with one version is held, not continued, when you open the home with another.

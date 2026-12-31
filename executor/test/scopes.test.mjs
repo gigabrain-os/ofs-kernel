@@ -22,7 +22,7 @@ const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: loca
 const HAND = "---\ndescription: Works in a part.\n---\nDo your part.\n";
 const STAFF = { planner: HAND, checker: HAND };
 
-// A part with two ways in, a check inside and a gate of its own that opens on a condition.
+// A part with two ways in, a step after a worker inside and a gate of its own that opens on a condition.
 const PARTS = `${HEAD}blueprint:
   worker: lead
   start: {to: plan}
@@ -43,7 +43,7 @@ const PARTS = `${HEAD}blueprint:
         detail:
           worker: maker
           prompt: Detail it.
-          ${EXTENSION}: {check: sound}
+          ${EXTENSION}: {after: sound}
           to: end
       gates:
         review: {prompt: Good?, when: A review is due., outputs: go | redo}
@@ -134,7 +134,7 @@ function dataOf(events, type) {
 
 await test("a factory with nested scopes compiles to one flat map in which a stage names the scope around it", async () => {
   const { plan } = await compile(await factory(await scratch(), DEEP, STAFF));
-  const none = { inputs: null, outputs: null, check: null, gates: [] };
+  const none = { inputs: null, outputs: null, gates: [] };
   assert.deepEqual(plan, {
     worker: "lead",
     start: to("outer"),
@@ -157,7 +157,7 @@ await test("a factory with nested scopes compiles to one flat map in which a sta
   const parts = await compile(await factory(await scratch(), PARTS, STAFF));
   assert.deepEqual(
     Object.keys(parts.plan.stages.plan ?? {}),
-    ["worker", "inputs", "outputs", "check", "gates", "to", "start"],
+    ["worker", "inputs", "outputs", "gates", "to", "start"],
     "a display name and a description of a scope stage are accepted and stay out of the plan",
   );
 });
@@ -196,8 +196,8 @@ await test("a scope is judged by its own worker in the session of that worker, a
   const review = { review: { text: "go", note: null } };
   assert.deepEqual(wired.calls.at(-1)?.results, {
     sketch: { visit: 1, text: "sketch 1", answers: {} },
-    detail: { visit: 2, text: "detail 2", answers: {} },
-    plan: { visit: 3, text: "detail 2", answers: review },
+    detail: { visit: 2, text: "detail 2", added: "sound 2", answers: {} },
+    plan: { visit: 3, text: "detail 2", added: "sound 2", answers: review },
   });
   assert.deepEqual(
     events.map(({ type, data }) => [type, data.stage ?? data.from ?? null, data.scope ?? null]),
@@ -348,23 +348,6 @@ await test("the innermost end of three scopes leaves all three in a row, one vis
     ],
   );
   assert.equal((await api.read(id)).output, "last 5");
-});
-
-await test("a check that fails inside a scope fails the task there", async (t) => {
-  const root = await scratch();
-  const wired = wiring(agree);
-  const sound = Object.assign(async () => ({ ok: false, reason: "too thin" }), { version: "1" });
-  const { api } = await boot(t, join(root, "home"), { ...wired, checks: { sound } });
-  const { id } = await api.send(start(await factory(root, PARTS, STAFF)));
-  const events = await until(api, id);
-  const { status, stage, error } = await api.read(id);
-  assert.deepEqual(
-    [status, stage, error?.code, error?.message],
-    ["failed", "detail", "check", "too thin"],
-  );
-  const { error: _error, ...failed } = dataOf(events, "failed")[0] ?? {};
-  assert.deepEqual(failed, { stage: "detail", visit: 2, scope: "plan" });
-  assert.deepEqual(dataOf(events, "exited"), [], "the scope was not left");
 });
 
 await test("cancel inside a scope, and while the start of a scope is being judged", async () => {
@@ -547,8 +530,8 @@ await test("a task that continues another at a scope stage has the start of that
   );
   assert.deepEqual(turnsOf(wired, next.id)[0]?.results, {
     sketch: { visit: 0, text: "sketch 1", answers: {} },
-    detail: { visit: 0, text: "detail 2", answers: {} },
-    plan: { visit: 0, text: "detail 2", answers: review },
+    detail: { visit: 0, text: "detail 2", added: "sound 2", answers: {} },
+    plan: { visit: 0, text: "detail 2", added: "sound 2", answers: review },
     build: { visit: 0, text: "build 4", answers: {} },
   });
 });
@@ -578,7 +561,9 @@ await test("a task that continues another into a plan without the scope it ended
     ["detail", null, {}, `${earlier}/worker/maker`],
     "the earlier task ended at the gate of plan, a stage this plan lacks",
   );
-  assert.deepEqual(only?.results, { detail: { visit: 0, text: "detail 2", answers: {} } });
+  assert.deepEqual(only?.results, {
+    detail: { visit: 0, text: "detail 2", added: "sound 2", answers: {} },
+  });
 });
 
 // The names of PARTS the other way round: plan is a leaf and detail is a scope stage.
@@ -725,9 +710,9 @@ const REFUSED = [
     swap(SCOPE_FIELD, `          outputs: The parts.\n${SCOPE_FIELD}`),
   ],
   [
-    "a check on a scope stage",
+    "a step on a scope stage",
     "unsupported",
-    swap(SCOPE_FIELD, `          ${EXTENSION}: {check: sound}\n${SCOPE_FIELD}`),
+    swap(SCOPE_FIELD, `          ${EXTENSION}: {after: sound}\n${SCOPE_FIELD}`),
   ],
   [
     "a prompt on a scope stage",

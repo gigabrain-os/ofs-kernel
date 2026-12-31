@@ -33,23 +33,26 @@ function once(work) {
 
 // A local stand-in for a model, with no sign-in: work passes on the owner's note, else the text it
 // was handed, else the request; a judgment holds when the condition ends with the word last answered.
-const turn = once(({ kind, prompt, request, previous, answers }) => {
+// When that text did not parse, it mends the one mistake it knows: a parenthesis left open before {.
+const turn = once(({ kind, prompt, request, previous, added, answers }) => {
   const said = Object.values(answers);
   if (kind === "judge") return { yes: said.some(({ text }) => prompt.endsWith(` ${text}.`)) };
-  return { text: said.find(({ note }) => note !== null)?.note ?? previous ?? request };
+  const text = said.find(({ note }) => note !== null)?.note ?? previous ?? request;
+  return { text: added?.startsWith("failed") ? text.replace(/(\([^()]*?)\s*\{/, "$1) {") : text };
 });
-turn.version = "passthrough-1";
+turn.version = "passthrough-2";
 
-// A genuine syntax check: V8 compiles the text as a script and never runs it.
+// A genuine syntax check: V8 compiles the text as a script and never runs it. What it found is
+// text, with the line first that the edges of the stage name.
 const parses = once(({ text }) => {
   try {
     const compiled = new Script(text, { filename: "proposed.js" });
-    return { ok: compiled instanceof Script };
+    return { text: compiled instanceof Script ? "passed" : "failed" };
   } catch (error) {
-    return { ok: false, reason: `${error.name}: ${error.message}` };
+    return { text: `failed\n${error.name}: ${error.message}` };
   }
 });
-parses.version = "v8-script-1";
+parses.version = "v8-script-2";
 
 // The launcher owns working directories: it makes one for a task and removes it after the task ends.
 const workspace = once(({ task }) => {
@@ -59,7 +62,7 @@ const workspace = once(({ task }) => {
 });
 workspace.version = "local-dir-1";
 
-const wiring = { turn, checks: { parses }, workspace };
+const wiring = { turn, after: { parses }, workspace };
 await run(wiring);
 await sweep();
 

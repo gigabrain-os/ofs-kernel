@@ -8,7 +8,7 @@ import { EXTENSION, factory, refusal, scratch, start, until, wiring } from "./su
 
 const HAND = "---\ndescription: Works in a part.\n---\nDo your part.\n";
 
-// A leaf, a part, a checked stage with two gates whose first edge leads back to it, a stage
+// A leaf, a part, a stage with a step after its worker and two gates whose first edge leads back to it, a stage
 // whose only gate has a condition, and a stage no edge leads to.
 const FLOW = `schemaVersion: "0.2.0"
 name: sample
@@ -34,7 +34,7 @@ blueprint:
     check:
       worker: maker
       prompt: Check it.
-      ${EXTENSION}: {check: sound}
+      ${EXTENSION}: {after: sound}
       gates:
         first: {prompt: Good?, outputs: go}
         second: {prompt: Sure?, when: A second look is due., outputs: go | redo}
@@ -171,13 +171,6 @@ await test("until on a stage whose only gate is judged closed completes without 
     events.map((event) => event.type),
     ["started", "entered", "requested", "returned", "requested", "returned", "completed"],
   );
-});
-
-await test("until on a stage whose check fails fails the task", async (t) => {
-  const sound = Object.assign(async () => ({ ok: false, reason: "not sound" }), { version: "1" });
-  const { api, id } = await begin(t, { stage: "check", until: "check" }, { checks: { sound } });
-  const { status, error } = await api.read(id);
-  assert.deepEqual([status, error?.code, error?.message], ["failed", "check", "not sound"]);
 });
 
 await test("until on a stage the task never reaches lets it complete at the end of the root", async (t) => {

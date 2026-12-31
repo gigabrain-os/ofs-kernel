@@ -39,7 +39,7 @@ type DeclaredSettings = {
 
 type DeclaredScope = { start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
 
-type EdgesFile = string | { stage: string; when: string }[];
+type EdgesFile = string | { stage: string; when: string; [extension: `x-${string}`]: unknown }[];
 
 type DeclaredGate = { prompt: string; when?: string; outputs: string };
 

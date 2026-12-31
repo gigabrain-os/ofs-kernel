@@ -480,6 +480,8 @@ class Home {
       if (type === "returned" && data.kind === "work") {
         results[stage] = { visit: 0, text: String(data.text), answers: {} };
         last = stage;
+      } else if (type === "returned" && data.kind === "after") {
+        Object.assign(results[stage] ?? {}, { added: String(data.text) });
       } else if (type === "gate.answered") {
         const answer = { text: String(data.text), note: /** @type {string | null} */ (data.note) };
         Object.assign(results[stage]?.answers ?? {}, { [String(data.name)]: answer });

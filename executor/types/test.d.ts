@@ -30,9 +30,12 @@ type CrashRun = { words: string[]; stage: string | null; again: string | null };
 type PrintedLine = Partial<Snapshot & TaskEvent & FaultData>;
 
 /** One drawn decision of a generated engine run. */
-type Choice = { move: string; yes: boolean; ok: boolean; pick: number; text: string };
+type Choice = { move: string; yes: boolean; pick: number; text: string };
 
 type Script = { window: ContextWindow | undefined; judge: string; cancelAt: number | null; failAt: number | null; choices: Choice[] };
+
+/** An entry of to as it is drawn: the line stands beside its condition until it is written. */
+type DrawnEdge = { stage: string; when: string; says?: string };
 
 type StageSpec = {
   worker: string;
@@ -41,12 +44,12 @@ type StageSpec = {
   filed: boolean;
   inputs: string | undefined;
   outputs: string | undefined;
-  check: string | undefined;
   before: string | undefined;
+  after: string | undefined;
   contextWindow: "own" | undefined;
   folder: "own" | undefined;
   gates: { prompt: string; when: string | undefined; outputs: string }[];
-  to: EdgesFile;
+  to: string | DrawnEdge[];
 };
 
 type WorkerSpec = { description: string | undefined; model: string | null | undefined; body: string };

@@ -20,14 +20,14 @@ type Limits = { stall: number; wall?: number };
 type HostOptions = {
   home: string;
   turn: TrustedFunction;
-  checks: Record<string, TrustedFunction>;
   before?: Record<string, TrustedFunction>;
+  after?: Record<string, TrustedFunction>;
   workspace?: TrustedFunction;
   limits?: Partial<Limits>;
   human: object;
 };
 
-type Bound = Required<Pick<HostOptions, "home" | "turn" | "checks" | "before" | "human">> & {
+type Bound = Required<Pick<HostOptions, "home" | "turn" | "before" | "after" | "human">> & {
   workspace: TrustedFunction | undefined;
   limits: Limits;
   /** The copy of turn.enforces made at open. */
@@ -79,6 +79,7 @@ type Snapshot = {
   dir?: string;
   gate?: OpenGate;
   output?: string;
+  added?: string;
   error?: FaultData;
   paused?: true;
 };
@@ -109,9 +110,9 @@ type Subscriber = {
 type PinnedVersions = {
   turn: string;
   workspace: string | null;
-  checks: Record<string, string>;
-  /** Absent in the row of a task begun before a leaf could name one. */
+  /** Each absent in the row of a task begun before a leaf could name one. */
   before?: Record<string, string>;
+  after?: Record<string, string>;
 };
 
 type Pinned = Compiled & { hash: string; versions: PinnedVersions };

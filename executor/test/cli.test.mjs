@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { run as client } from "../src/cli/main.mjs";
 import { open } from "../src/host/index.mjs";
 import { Runtime } from "../src/host/runtime.mjs";
-import { FACTORIES, factory, scratch, waitFor, wiring } from "./support.mjs";
+import { EXTENSION, FACTORIES, factory, scratch, waitFor, wiring } from "./support.mjs";
 
 const LAUNCHER = join(import.meta.dirname, "launcher.mjs");
 const BARE = join(import.meta.dirname, "../src/cli/main.mjs");
@@ -484,6 +484,21 @@ await test("the record shows progress, the reason of a failure and no field with
   assert.equal(feed.code, 0, feed.err);
   assert.match(feed.out, new RegExp(`^ +1 ${id} started `));
   assert.match(feed.out, new RegExp(`^ +${before + 1} ${idOf(started.out)} started `, "m"));
+});
+
+await test("the record shows the line an edge was taken with, and the snapshot what was added", async (t) => {
+  const root = await scratch();
+  const says = `[{stage: end, when: It is sound., ${EXTENSION}: {says: sound 1}}]`;
+  const yaml = FACTORIES.checked.replace("to: show", `to: ${says}`);
+  assert.notEqual(yaml, FACTORIES.checked);
+  const done = await terminal(
+    t,
+    join(root, "home"),
+    wiring(),
+  )(["start", await factory(root, yaml), "make"]);
+  assert.match(done.out, /^ +\d+ routed +visit=1 to="end" says="sound 1"$/m, done.err);
+  assert.match(done.out, /^ +\d+ completed +output="make 1" added="sound 1"$/m);
+  assert.match(done.out, /\noutput: make 1\nadded: sound 1\n/);
 });
 
 await test("without --home and OFS_HOME the home is .ofs in the home directory of the user", async (t) => {

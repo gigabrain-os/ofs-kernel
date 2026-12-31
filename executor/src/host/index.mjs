@@ -21,7 +21,7 @@ export async function open(options) {
 /** @param {unknown} options @returns {Bound} */
 function bind(options) {
   if (!isObject(options)) throw unwired("open takes one options object", "options");
-  const { home, turn, checks, before = {}, workspace, limits, human } = options;
+  const { home, turn, before = {}, after = {}, workspace, limits, human } = options;
   if (typeof home !== "string" || home === "") throw unwired("home is a directory path", "home");
   if (typeof human !== "object" || human === null) {
     throw unwired("human is the object that authorises answers and cancellations", "human");
@@ -48,8 +48,8 @@ function bind(options) {
     turn: taken,
     enforces: names,
     folders: taken.folders === true,
-    checks: functions("checks", checks),
     before: functions("before", before),
+    after: functions("after", after),
     workspace: workspace === undefined ? undefined : trusted(workspace, "workspace"),
     limits: bindLimits(limits),
   };

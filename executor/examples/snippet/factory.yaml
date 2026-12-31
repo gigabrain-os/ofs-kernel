@@ -11,8 +11,10 @@ blueprint:
       worker: author
       prompt: Return the JavaScript source from the request. Apply the owner's note if there is one.
       outputs: JavaScript source text.
-      x-ofs: {check: parses}
-      to: review
+      x-ofs: {after: parses}
+      to:
+        - {stage: propose, when: The source does not parse., x-ofs: {says: failed}}
+        - {stage: review, when: The source parses., x-ofs: {says: passed}}
     review:
       worker: lead
       inputs: The proposed source.

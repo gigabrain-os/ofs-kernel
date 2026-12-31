@@ -1,8 +1,10 @@
 // The journal is format 6, and a home of format 5 is raised when it is opened (API.md,
-// DECISIONS.md 23): what becomes of its tasks, and what a host leaves that dies on the way.
+// DECISIONS.md 23): what becomes of its tasks, and what a host leaves that dies on the way. One
+// that names a check in any plan is refused (DECISIONS.md 24).
 // The other formats that are refused: host.test.mjs, host-faults.test.mjs.
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,15 +14,17 @@ import { test } from "node:test";
 import { open } from "../src/host/index.mjs";
 import { FACTORIES, factory, refusal, scratch, start, until, wiring } from "./support.mjs";
 
+/** @typedef {Record<"compilations" | "tasks" | "commands" | "events", (string | number)[][]>} Rows */
+
+/** @param {string} name @returns {{ format: number, schema: string[] } & Rows} */
+const written = (name) => JSON.parse(readFileSync(join(import.meta.dirname, name), "utf8"));
+
 // A home as the host of commit aea7f83 wrote it, before a leaf could have a folder of its own:
 // a task without repositories that completed, one at its gate and one whose first turn was open.
 // The IDs and the path of the factory were renamed.
-/** @type {{ format: number, schema: string[] } & Record<"compilations" | "tasks" | "commands" | "events", (string | number)[][]>} */
-const {
-  format: FORMAT_5,
-  schema,
-  ...TABLES
-} = JSON.parse(readFileSync(join(import.meta.dirname, "journal-before-folders.json"), "utf8"));
+const { format: FORMAT_5, schema, ...TABLES } = written("journal-before-folders.json");
+// One by the same host, in which a task ended whose leaf had a check, and one without waits.
+const { format: _format, schema: _schema, ...CHECKED } = written("journal-with-check.json");
 const CHILD = join(import.meta.dirname, "raise-child.mjs");
 // Windows ends a killed process at once too, with the exit code 1 and no signal.
 const KILLED = process.platform === "win32" ? 1 : "SIGKILL";
@@ -35,15 +39,15 @@ function journal(home, work) {
   }
 }
 
-/** @param {number} [format] */
-async function oldHome(format = FORMAT_5) {
+/** @param {number} [format] @param {Rows} [rows] */
+async function oldHome(format = FORMAT_5, rows = TABLES) {
   const root = await scratch();
   const home = join(root, "home");
   await mkdir(home);
   journal(home, (db) => {
     db.exec(`BEGIN; ${schema.join("; ")}; PRAGMA user_version = ${format}`);
-    for (const [table, rows] of Object.entries(TABLES)) {
-      for (const row of rows) {
+    for (const [table, list] of Object.entries(rows)) {
+      for (const row of list) {
         db.prepare(`INSERT INTO ${table} VALUES (${row.map(() => "?").join(", ")})`).run(...row);
       }
     }
@@ -100,6 +104,54 @@ for (const format of [4, 7]) {
     assert.ok(before.equals(await readFile(join(home, "journal.db"))));
   });
 }
+
+await test("a home of format 5 with a check in the plan of an ended task alone is refused and stays as it was to the byte", async () => {
+  const plans = CHECKED.compilations.map(([, text]) => JSON.parse(String(text)).plan.stages.make);
+  assert.deepEqual(
+    plans.map((stage) => stage.check),
+    ["sound", null],
+  );
+  const { home } = await oldHome(FORMAT_5, CHECKED);
+  const before = await readFile(join(home, "journal.db"));
+  const wired = serving();
+  for (const _ of [1, 2]) {
+    await assert.rejects(open({ ...wired, home, human: {} }), (error) => {
+      assert.match(String(error), /journal\.db .*\bcheck\b/);
+      return refusal("unsupported")(error);
+    });
+  }
+  assert.deepEqual(await readdir(home), ["journal.db"]);
+  assert.ok(before.equals(await readFile(join(home, "journal.db"))));
+  assert.deepEqual(wired.calls, []);
+});
+
+await test("a home of format 5 whose plans only speak of a check is raised", async (t) => {
+  // The prompt of the leaf reads as a check would, and so does the name of a worker's setting.
+  const [[hash, text] = []] = TABLES.compilations;
+  const compiled = JSON.parse(String(text));
+  compiled.plan.stages.draft.prompt = 'Write "check":"sound".';
+  compiled.workers.lead.settings.mcpServers = { check: { check: "sound" } };
+  const spoken = JSON.stringify(compiled);
+  const now = createHash("sha256").update(spoken).digest("hex");
+  const rows = JSON.parse(JSON.stringify(TABLES).replaceAll(String(hash), now));
+  rows.compilations = [[now, spoken]];
+  const { home } = await oldHome(FORMAT_5, rows);
+  const api = await open({ ...serving(), home, human: {} });
+  t.after(() => api.close());
+  assert.equal((await api.read("waiting")).status, "waiting");
+});
+
+await test("a plan of format 5 that nobody can read names no check: its own task is refused, and the home goes on", async (t) => {
+  const [[hash] = [], readable = []] = CHECKED.compilations;
+  const { home } = await oldHome(FORMAT_5, {
+    ...CHECKED,
+    compilations: [[String(hash), "{"], readable],
+  });
+  const api = await open({ ...serving(), home, human: {} });
+  t.after(() => api.close());
+  assert.equal((await api.read("waiting")).status, "waiting");
+  await assert.rejects(api.read("ended"), refusal("unsupported"));
+});
 
 await test("the tasks of a home of format 5 go on without a directory, and one that continues them gets one", async (t) => {
   const { root, home } = await oldHome();

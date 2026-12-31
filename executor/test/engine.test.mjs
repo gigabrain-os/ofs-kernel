@@ -14,7 +14,6 @@ const LOOP = {
       prompt: "Go round.",
       inputs: null,
       outputs: null,
-      check: null,
       gates: [{ name: "review", prompt: "Good?", when: "A review is due.", outputs: "go | redo" }],
       to: [
         { stage: "spin", when: "Another round." },

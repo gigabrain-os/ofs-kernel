@@ -15,8 +15,12 @@ import { FINAL, fault } from "../engine/reduce.mjs";
 
 // Raise FORMAT whenever a host would read an existing journal differently, pinned plans included.
 const FORMAT = 6;
-// A home of this format holds no leaf with a folder of its own; it means what it meant.
+// A home of this format holds no leaf with a folder of its own; it means what it meant, unless a
+// plan in it names a check, which this host does not run.
 const RAISED = 5;
+const CHECKS = `SELECT count(*) AS n FROM compilations,
+  json_each(iif(json_valid(text), text, '{}'), '$.plan.stages')
+  WHERE json_extract(value, '$.check') IS NOT NULL`;
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
@@ -51,8 +55,11 @@ export class Journal {
       const format = Number(this.#db.prepare("PRAGMA user_version").get()?.user_version);
       const tables = this.#db.prepare("SELECT count(*) AS n FROM sqlite_schema").get()?.n;
       if (format === 0 && tables === 0) this.#db.exec(TABLES);
-      else if (format === RAISED) this.#db.exec(`PRAGMA user_version = ${FORMAT}`);
-      else if (format !== FORMAT) throw unsupported(path, `format ${format}`);
+      else if (format === RAISED) {
+        const checks = this.#db.prepare(CHECKS).get()?.n;
+        if (checks !== 0) throw unsupported(path, `format ${format} and a plan that names a check`);
+        this.#db.exec(`PRAGMA user_version = ${FORMAT}`);
+      } else if (format !== FORMAT) throw unsupported(path, `format ${format}`);
       // The journal is kept in rollback mode, also when another tool switched the file over.
       this.#db.exec("COMMIT; PRAGMA journal_mode = DELETE");
     } catch (error) {

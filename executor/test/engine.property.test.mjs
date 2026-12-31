@@ -15,6 +15,9 @@ const FINAL = ["completed", "failed", "cancelled"];
 const LAST_VISIT = 32;
 
 const condition = fc.constantFrom("It holds.", "It is ready.", "More is needed.");
+// The lines an edge may name, and texts that have one of them as their first line or do not.
+const line = fc.constantFrom("one", "two");
+const saying = fc.constantFrom("one", "one\r\nand more", "two ", " two", "three", "");
 const guidance = fc.option(fc.constantFrom("Some text.", "A list."), { nil: null });
 
 /** @param {string[]} targets @param {boolean} conditional @returns {fc.Arbitrary<Stage>} */
@@ -25,10 +28,11 @@ function stageArb(targets, conditional) {
     when: fc.option(condition, { nil: null }),
     outputs: fc.constantFrom(...words),
   });
+  const edge = { stage: fc.constantFrom(...targets), when: condition, says: line };
   const to = conditional
-    ? fc.array(fc.record({ stage: fc.constantFrom(...targets), when: condition }), {
+    ? fc.array(fc.record(edge, { requiredKeys: ["stage", "when"] }), {
         minLength: 1,
-        maxLength: 3,
+        maxLength: 4,
       })
     : fc.constantFrom(...targets).map((stage) => [{ stage, when: null }]);
   return fc.record(
@@ -37,8 +41,8 @@ function stageArb(targets, conditional) {
       prompt: fc.constantFrom("Do it.", "Look at it."),
       inputs: guidance,
       outputs: guidance,
-      check: fc.option(fc.constant("sound"), { nil: null }),
       before: fc.constant("notes"),
+      after: fc.constant("tests"),
       contextWindow: fc.constant(/** @type {const} */ ("own")),
       folder: fc.constant(/** @type {const} */ ("own")),
       gates: fc
@@ -46,7 +50,7 @@ function stageArb(targets, conditional) {
         .map((gates) => gates.map((entry, index) => ({ name: GATES[index] ?? "", ...entry }))),
       to,
     },
-    { requiredKeys: ["worker", "prompt", "inputs", "outputs", "check", "gates", "to"] },
+    { requiredKeys: ["worker", "prompt", "inputs", "outputs", "gates", "to"] },
   );
 }
 
@@ -94,9 +98,8 @@ const move = fc.oneof(
 const choiceArb = fc.record({
   move,
   yes: fc.boolean(),
-  ok: fc.oneof({ weight: 9, arbitrary: fc.constant(true) }, { weight: 1, arbitrary: fc.boolean() }),
   pick: fc.nat(5),
-  text: fc.constantFrom("one", "two", "three"),
+  text: saying,
 });
 const scriptArb = fc.record({
   // The rule its sessions follow, none in a task begun before workers shared one.
@@ -109,7 +112,7 @@ const scriptArb = fc.record({
   choices: fc.array(choiceArb, { minLength: 300, maxLength: 300 }),
 });
 
-// A checked stage that ends or goes round again, as the judge says.
+// A stage with a step after its worker that ends or goes round again, as the judge says.
 /** @type {Plan} */
 const ROUND = {
   worker: "lead",
@@ -121,7 +124,7 @@ const ROUND = {
       prompt: "Do it.",
       inputs: null,
       outputs: null,
-      check: "sound",
+      after: "tests",
       gates: [],
       to: [
         { stage: "end", when: "It holds." },
@@ -134,7 +137,7 @@ const ROUND = {
 // A script whose judge says yes and whose every choice is this one, except where it says else.
 /** @param {Partial<Script>} given @param {(index: number) => Partial<Choice>} [at] @returns {Script} */
 function scripted(given, at = () => ({})) {
-  const choice = { move: "settle", yes: true, ok: true, pick: 0, text: "one" };
+  const choice = { move: "settle", yes: true, pick: 1, text: "one" };
   const choices = Array.from({ length: 300 }, (_, index) => ({ ...choice, ...at(index) }));
   return { window: "worker", judge: "yes", cancelAt: null, failAt: null, choices, ...given };
 }
@@ -147,7 +150,6 @@ const EVERY_END = [
   [ROUND, scripted({ failAt: 0 })],
   [ROUND, scripted({ judge: "no" })],
   [ROUND, scripted({ judge: "loop" })],
-  [ROUND, scripted({}, () => ({ ok: false }))],
 ];
 
 // ROUND ends after three calls; there is one remark before them and the rest follow the end.
@@ -178,13 +180,7 @@ function settling(plan, step, choice, judge) {
   }
   const { effect, kind } = request;
   if (kind === "workspace") return { type: "prepared", data: { effect, dir: `/w/${choice.text}` } };
-  if (kind === "work" || kind === "before") {
-    return { type: "returned", data: { effect, text: choice.text } };
-  }
-  if (kind === "check") {
-    const reason = choice.yes ? { reason: choice.text } : {};
-    return { type: "returned", data: { effect, ok: choice.ok, ...reason } };
-  }
+  if (kind !== "judge") return { type: "returned", data: { effect, text: choice.text } };
   const away = state.phase === "edge" && edgesFrom(plan, state.stage)[state.index]?.stage !== "end";
   const yes = judge === "drawn" ? choice.yes : judge === "loop" ? away : judge === "yes";
   return { type: "returned", data: { effect, yes } };
@@ -197,7 +193,7 @@ function disturbing(step, choice, last) {
     const data = choice.yes ? { text: choice.text, on: [choice.pick] } : {};
     return {
       type: "annotated",
-      data: { type: choice.text, data, by: choice.ok ? "user:ana" : null },
+      data: { type: choice.text, data, by: choice.pick > 0 ? "user:ana" : null },
     };
   }
   if (choice.move === "hold") {
@@ -205,14 +201,14 @@ function disturbing(step, choice, last) {
     if (state.paused && state.effect !== null && !choice.yes) {
       return { type: "returned", data: { effect: state.effect, text: choice.text, yes: true } };
     }
-    return { type: choice.ok === state.paused ? "resumed" : "paused", data: { by: null } };
+    return { type: choice.pick > 0 === state.paused ? "resumed" : "paused", data: { by: null } };
   }
   if (choice.move === "restart") return started(state);
   if (choice.move === "repeat") return last ?? started(state);
   if (choice.move === "stale") {
     const apart = choice.yes ? choice.pick + 1 : -choice.pick - 1;
     const effect = `${ID}.${state.effects + apart}`;
-    return { type: "returned", data: { effect, text: choice.text, yes: choice.yes, ok: true } };
+    return { type: "returned", data: { effect, text: choice.text, yes: choice.yes } };
   }
   if (choice.move === "stalegate") {
     return answered(`${ID}.v${state.visit - 1}.g${choice.pick}`, "go", null);
@@ -250,10 +246,27 @@ function edgesFrom(plan, stage) {
   return stage === null ? plan.start : (plan.stages[stage]?.to ?? []);
 }
 
+// What a list of edges comes to when its stage left this text and the judge has said these words
+// so far: the edge that is taken, the edge that is asked about next, or neither.
+/** @param {Edge[]} edges @param {string} left @param {boolean[]} judged @returns {{ take?: number, ask?: number }} */
+function wayOut(edges, left, judged) {
+  const first = left.replace(/\n[^]*$/, "").replace(/\s+$/, "");
+  const answers = [...judged];
+  for (const [index, { when, says }] of edges.entries()) {
+    if (says !== undefined) {
+      if (says === first) return { take: index };
+    } else if (when === null) return { take: index };
+    else if (answers.length === 0) return { ask: index };
+    else if (answers.shift()) return { take: index };
+  }
+  return {};
+}
+
 /** Where the walk stands inside one visit. */
 function freshVisit() {
-  const [prepared, judged] = [/** @type {unknown} */ (undefined), /** @type {boolean[]} */ ([])];
-  return { gate: 0, opened: false, worked: false, text: "", prepared, judged };
+  const [text, prepared] = [/** @type {unknown} */ (undefined), /** @type {unknown} */ (undefined)];
+  const judged = /** @type {boolean[]} */ ([]);
+  return { gate: 0, opened: false, worked: false, text, prepared, judged };
 }
 
 /** Follows the records of a task and holds each one to the plan. */
@@ -267,8 +280,8 @@ class Walk {
     /** @type {string | null} */
     this.stage = null;
     this.at = freshVisit();
-    /** @type {string | null} */
-    this.previous = null;
+    /** @type {StageResult | undefined} What the last finished visit left. */
+    this.last = undefined;
     /** @type {string | null} */
     this.heading = null;
     this.gateIds = new Set();
@@ -276,7 +289,6 @@ class Walk {
     this.end = null;
     /** @type {Record<string, unknown>} The last request issued. */
     this.asked = {};
-    this.vetoed = false;
     /** @type {Record<string, StageResult>} The latest finished result of each stage. */
     this.results = {};
   }
@@ -327,27 +339,32 @@ class Walk {
     );
     if (type === "failed") this.end = "failed";
     else if (kind === "workspace") assert.equal(type, "prepared");
-    else if (kind === "work") this.at.text = String(data.text);
+    else if (kind === "work") this.at.text = data.text;
     else if (kind === "before") this.at.prepared = data.text;
-    else if (kind === "check") assert.equal(typeof data.ok, "boolean");
+    else if (kind === "after") this.finishWork({ added: String(data.text) });
     else if (this.asked.on === "gate") {
       if (data.yes === true) this.at.opened = true;
       else this.at.gate += 1;
     } else this.at.judged.push(data.yes === true);
     // A work call that failed has finished no work: only a returned turn can.
     const returned = type === "returned" && kind === "work";
-    if (returned && this.plan.stages[stage]?.check === null) this.finishWork();
-    if (kind === "check" && data.ok === true) this.finishWork();
-    this.vetoed = kind === "check" && data.ok !== true && type !== "failed";
+    if (returned && this.plan.stages[stage]?.after === undefined) this.finishWork({});
   }
 
-  // Work is finished when the turn has returned and the check, if any, has passed. Its result
-  // starts without answers: those of an earlier visit to the stage do not carry over.
-  finishWork() {
+  // Work is finished when the turn has returned and the step after it, if any, too. Its result
+  // starts anew: neither the answers nor what was added on an earlier visit carry over.
+  /** @param {{ added?: string }} added */
+  finishWork(added) {
     this.at.worked = true;
-    this.previous = this.at.text;
-    if (this.stage === null) return;
-    this.results[this.stage] = { visit: this.visit, text: this.at.text, answers: {} };
+    assert.ok(this.stage !== null, "work is done at a stage");
+    this.last = { visit: this.visit, text: String(this.at.text), ...added, answers: {} };
+    this.results[this.stage] = this.last;
+  }
+
+  // Where the edges of this place lead by what was said of them so far.
+  way() {
+    const { text = "", added = text } = this.last ?? {};
+    return wayOut(edgesFrom(this.plan, this.stage), added, this.at.judged);
   }
 
   /** @param {EngineRecord} record @param {boolean} last */
@@ -365,7 +382,9 @@ class Walk {
     else if (type === "failed") this.failed(data);
     else if (type === "completed") {
       assert.equal(this.heading, "end", "a task completes only by an edge to end");
-      assert.equal(data.output, this.previous ?? "", "end returns the last output");
+      const { text, added } = this.last ?? {};
+      const left = { output: text, ...(added !== undefined && { added }) };
+      assert.deepEqual(data, left, "end returns what the last finished visit left");
       this.end = "completed";
     } else if (type === "cancelled") this.end = "cancelled";
     else assert.ok(["started", "paused", "resumed"].includes(type), type);
@@ -388,19 +407,20 @@ class Walk {
       const { prepared } = this.at;
       assert.deepEqual(this.at, { ...freshVisit(), prepared }, "else work opens the visit");
       assert.equal(typeof prepared, stage?.before === undefined ? "undefined" : "string");
-    } else if (data.kind === "check") {
-      assert.equal(data.check, stage?.check, "the check is the one the stage names");
-      assert.ok(stage?.check !== null && !this.at.worked);
+    } else if (data.kind === "after") {
+      assert.ok(typeof this.at.text === "string" && !this.at.worked, "the turn has returned");
+      assert.ok(stage?.after !== undefined, "the stage names it");
+      assert.equal(data.after, stage.after);
     } else if (data.on === "gate") {
       assert.ok(this.at.worked && !this.at.opened, "gates follow finished work");
       assert.equal(data.index, this.at.gate, "gates are visited in source order");
       assert.notEqual(this.gates[this.at.gate]?.when, null, "only a conditional gate is judged");
     } else {
       assert.ok(this.passedGates(), "no condition is asked past an open gate");
-      assert.equal(data.index, this.at.judged.length, "conditions are asked in order");
-      assert.ok(
-        this.at.judged.every((yes) => !yes),
-        "the first true condition wins",
+      assert.deepEqual(
+        this.way(),
+        { ask: data.index },
+        "asked in order, up to the first that holds",
       );
     }
   }
@@ -439,14 +459,12 @@ class Walk {
   /** @param {Record<string, unknown>} data */
   routed(data) {
     assert.ok(this.passedGates(), "no transition passes an open gate");
-    const edges = edgesFrom(this.plan, this.stage);
-    const index = Number(data.edge);
-    const edge = edges[index];
-    assert.ok(edge, "a transition follows a declared edge");
-    assert.deepEqual([data.from, data.to], [this.stage ?? "start", edge.stage]);
-    const judged = edge.when === null ? [] : [...edges.slice(0, index).map(() => false), true];
-    assert.deepEqual(this.at.judged, judged, "the first true condition decides, in order");
-    assert.equal(edge.when === null ? index : 0, 0, "an unconditional edge stands alone");
+    const { take = -1 } = this.way();
+    const edge = edgesFrom(this.plan, this.stage)[take];
+    assert.ok(edge, "a transition follows a declared edge that holds");
+    const { stage: to, says } = edge;
+    const way = { from: this.stage ?? "start", to, edge: take, visit: this.visit };
+    assert.deepEqual(data, says === undefined ? way : { ...way, says });
     this.heading = edge.stage;
   }
 
@@ -465,18 +483,12 @@ class Walk {
   /** @param {Record<string, unknown>} data */
   failed(data) {
     const { code } = /** @type {FaultData} */ (data.error);
-    const edges = edgesFrom(this.plan, this.stage);
-    if (code === "check") assert.ok(this.vetoed, "only a refusing check vetoes");
-    else if (code === "limit") {
+    if (code === "limit") {
       assert.ok(this.visit === LAST_VISIT && this.heading !== null && this.heading !== "end");
     } else {
       assert.equal(code, "worker");
       assert.ok(this.passedGates(), "no match is found only after the gates");
-      assert.deepEqual(
-        this.at.judged,
-        edges.map(() => false),
-        "no match means every condition was asked and none held",
-      );
+      assert.deepEqual(this.way(), {}, "no match means that no edge holds and none is left to ask");
     }
     this.end = "failed";
   }
@@ -496,16 +508,20 @@ function invariants({ state, request }, walk) {
   if (request === null) return;
   assert.equal(request.effect, `${ID}.${walk.effects}`);
   assert.ok(!("folder" in request), "which calls are told of a folder is not the reducer's to say");
-  if (request.kind === "workspace" || request.kind === "check") return;
+  if (request.kind === "workspace") return;
   const last = state.last === null ? undefined : state.results[state.last];
+  assert.deepEqual(last, walk.last);
   assert.deepEqual(
-    [request.previous, request.answers],
-    [last?.text ?? null, last?.answers ?? {}],
-    "a call sees the last finished result and the answers given on it",
+    [request.previous, request.added, request.answers],
+    [last?.text ?? null, last?.added, last?.answers ?? {}],
+    "a call sees the last finished result, what was added to it and the answers given on it",
   );
+  assert.equal("added" in request, last?.added !== undefined, "added is left out, never empty");
   const given = "prepared" in request ? request.prepared : undefined;
   assert.equal(given, request.kind === "work" ? walk.at.prepared : undefined);
-  if (request.kind === "before") return;
+  const finished = "text" in request ? request.text : undefined;
+  assert.equal(finished, request.kind === "after" ? walk.at.text : undefined);
+  if (request.kind !== "work" && request.kind !== "judge") return;
   const stage = request.kind === "work" ? walk.plan.stages[request.stage] : undefined;
   const worker = stage?.worker ?? walk.plan.worker;
   const session = walk.session(request.kind === "work" ? request.stage : undefined);
@@ -622,7 +638,7 @@ await test("the reducer keeps its properties over generated plans and input sequ
     { ...settings(600), examples: EVERY_END },
   );
   // The runs reach every way a task can end, by EVERY_END under any seed; a run may also stop while it is open.
-  const every = ["cancelled", "completed", "failed:check", "failed:limit", "failed:timeout"];
+  const every = ["cancelled", "completed", "failed:limit", "failed:timeout"];
   for (const end of [...every, "failed:worker"]) assert.ok(ends[end], JSON.stringify(ends));
 });
 
@@ -721,8 +737,8 @@ await test("a task that continues another begins from its latest results, at vis
       if (request.kind !== "work" && request.kind !== "before") return;
       const last = before.last === null ? undefined : state.results[before.last];
       assert.deepEqual(
-        [request.visit, request.previous, request.answers],
-        [1, last?.text ?? null, last?.answers ?? {}],
+        [request.visit, request.previous, request.added, request.answers],
+        [1, last?.text ?? null, last?.added, last?.answers ?? {}],
         "the first visit sees the last finished visit of the named task",
       );
       if (stage !== null) assert.equal(request.stage, stage);

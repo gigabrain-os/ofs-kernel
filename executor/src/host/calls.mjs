@@ -53,32 +53,27 @@ export function outcome(request, returned) {
     const data = { effect, text: result.text, usage: usageOf(result.usage) };
     return { type: "returned", data };
   }
-  if (kind === "before" && typeof result.text === "string") {
+  if ((kind === "before" || kind === "after") && typeof result.text === "string") {
     return { type: "returned", data: { effect, text: result.text } };
   }
   if (kind === "judge" && typeof result.yes === "boolean") {
     return { type: "returned", data: { effect, yes: result.yes } };
   }
-  if (kind === "check" && typeof result.ok === "boolean") {
-    const reason = typeof result.reason === "string" ? { reason: result.reason } : {};
-    return { type: "returned", data: { effect, ok: result.ok, ...reason } };
-  }
   const expected = {
     workspace: "{dir} with an absolute path",
     before: "{text}",
     work: "{text}",
+    after: "{text}",
     judge: "{yes}",
-    check: "{ok}",
   };
-  throw fault("worker", `a ${kind} call returns ${expected[kind]}`, FAILED);
+  throw fault("worker", `the ${kind} call returns ${expected[kind]}`, FAILED);
 }
 
 // The engine input that records a call that rejected, timed out or returned something unusable.
 /** @param {WorkRequest} request @param {unknown} error @returns {EngineInput} */
 export function failure(request, error) {
   const thrown = /** @type {{ code?: unknown, message?: unknown }} */ (error ?? {});
-  const kept = thrown.code === "timeout" || thrown.code === "uncertain" ? thrown.code : null;
-  const code = kept ?? (request.kind === "check" ? "check" : "worker");
+  const code = thrown.code === "timeout" || thrown.code === "uncertain" ? thrown.code : "worker";
   const next =
     code === "uncertain"
       ? `Find what effect ${request.effect} did outside the host, then start a new task.`

@@ -288,20 +288,17 @@ await test("a workspace function that changed leaves a task without repositories
   assert.deepEqual(await next.read(id), waiting, "it never asks for a directory");
 });
 
-await test("a rejected check fails with check, a rejected workspace with worker", async (t) => {
+await test("a step or a workspace function that rejects fails the task with worker", async (t) => {
   const root = await scratch();
   const dir = await factory(root, FACTORIES.checked);
   // A code that is none of API 1 stays with the function that gave it.
   const gone = Object.assign(new Error("the tool is gone"), { code: "ENOENT" });
   const refuse = Object.assign(async () => Promise.reject(gone), { version: "1" });
-  for (const [name, code] of [
-    ["sound", "check"],
-    ["workspace", "worker"],
-  ]) {
+  for (const name of ["sound", "workspace"]) {
     const functions = wiring();
     const wired =
       name === "sound"
-        ? { ...functions, checks: { sound: refuse } }
+        ? { ...functions, after: { sound: refuse } }
         : { ...functions, workspace: refuse };
     const api = await open({ ...wired, home: join(root, `home-${name}`), human: {} });
     t.after(() => api.close());
@@ -310,10 +307,10 @@ await test("a rejected check fails with check, a rejected workspace with worker"
     const { status, error } = await api.read(id);
     assert.deepEqual(
       [status, error?.code, error?.message],
-      ["failed", code, "the tool is gone"],
+      ["failed", "worker", "the tool is gone"],
       name,
     );
-    assert.equal(events.at(-1)?.data.kind, name === "sound" ? "check" : "workspace");
+    assert.equal(events.at(-1)?.data.kind, name === "sound" ? "after" : "workspace");
   }
 });
 
@@ -581,7 +578,7 @@ await test("a call that returns what another kind of call returns fails the task
     ["work", { ok: true }, "text"],
     ["work", { dir: root }, "text"],
     ["work", {}, "text"],
-    ["check", { ok: "yes" }, "ok"],
+    ["after", { ok: true }, "text"],
     ["workspace", {}, "dir"],
   ];
   const flow = FACTORIES.checked.replace("to: make", "to: [{stage: make, when: It is clear.}]");
@@ -589,15 +586,14 @@ await test("a call that returns what another kind of call returns fails the task
   for (const [index, [kind, returned, field]] of wrong.entries()) {
     const wired = wiring((x) => (x.kind === kind ? returned : { yes: true, text: "x" }));
     const other = Object.assign(async () => returned, { version: "1" });
-    if (kind === "check") wired.checks.sound = other;
+    if (kind === "after") wired.after = { sound: other };
     if (kind === "workspace") wired.workspace = other;
     const api = await open({ ...wired, home: join(root, `home-${index}`), human: {} });
     t.after(() => api.close());
     const { id } = await api.send(start(dir));
     const events = await until(api, id);
     const { status, error } = await api.read(id);
-    const code = kind === "check" ? "check" : "worker";
-    assert.deepEqual([status, error?.code, events.at(-1)?.data.kind], ["failed", code, kind]);
+    assert.deepEqual([status, error?.code, events.at(-1)?.data.kind], ["failed", "worker", kind]);
     assert.match(error?.message ?? "", new RegExp(`\\b${kind}\\b.*\\b${field}\\b`));
   }
 });
@@ -822,7 +818,7 @@ const HOLDER = `
   const [home, dir] = process.argv.slice(1);
   const turn = async (x) => (x.kind === "work" ? { text: "y".repeat(400_000) } : { yes: x.prompt.startsWith("Another") });
   turn.version = "1";
-  const api = await open({ home, turn, checks: {}, human: {} });
+  const api = await open({ home, turn, human: {} });
   for (let i = 0; ; i++) {
     const { id } = await api.send({ kind: "start", key: "k" + i, dir, request: "hold" });
     for await (const event of api.watch(id)) if (event.type === "returned") process.stdout.write("up");

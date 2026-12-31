@@ -19,7 +19,7 @@ const OPEN_IN_THREAD = `
   import(workerData.host).then(async ({ open }) => {
     const turn = Object.assign(async () => ({ text: "" }), { version: "1" });
     try {
-      await open({ home: workerData.home, turn, checks: {}, human: {} });
+      await open({ home: workerData.home, turn, human: {} });
       parentPort.postMessage("opened");
     } catch (error) {
       parentPort.postMessage(error.code);

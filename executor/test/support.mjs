@@ -50,7 +50,7 @@ blueprint:
     make:
       worker: maker
       prompt: Make it.
-      ${EXTENSION}: {check: sound}
+      ${EXTENSION}: {after: sound}
       to: show
     show:
       worker: lead
@@ -119,8 +119,8 @@ export function wiring(script) {
   return {
     calls,
     turn: bind((x) => script?.(x) ?? reply(x)),
-    checks: { sound: bind(() => ({ ok: true })) },
     before: { notes: bind((x) => ({ text: `notes ${x.visit}` })) },
+    after: { sound: bind((x) => ({ text: `sound ${x.visit}` })) },
     workspace: bind((x) => ({ dir: join(tmpdir(), `space-${x.task}`) })),
   };
 }
@@ -184,7 +184,7 @@ export function firstInputs(calls, events, where = "") {
 /** @param {TaskState} ended @param {Plan} plan @returns {Inherited} */
 export function inheritedFrom({ chain, dir, last, results }, plan) {
   const kept = Object.entries(results).filter(([name]) => Object.hasOwn(plan.stages, name));
-  const older = kept.map(([name, { text, answers }]) => [name, { visit: 0, text, answers }]);
+  const older = kept.map(([name, result]) => [name, { ...result, visit: 0 }]);
   return { chain, dir, last, results: Object.fromEntries(older) };
 }
 

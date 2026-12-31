@@ -184,7 +184,7 @@ const REFUSED = [
     (y) => y.replace("prompt: Show it.", "prompt: Show it.\n      displayName: Show"),
   ],
   [
-    "a nested scope that keeps the check of the leaf it was",
+    "a nested scope that keeps the step of the leaf it was",
     "unsupported",
     `factory.yaml.blueprint.stages.make.${EXTENSION}`,
     (y) =>
@@ -199,7 +199,7 @@ const REFUSED = [
     "factory.yaml.blueprint.stages.make.stages.inner.worker",
     (y) =>
       y.replace(
-        `prompt: Make it.\n      ${EXTENSION}: {check: sound}`,
+        `prompt: Make it.\n      ${EXTENSION}: {after: sound}`,
         "start: {to: inner}\n      stages: {inner: {worker: lead, prompt: In., to: end}}",
       ),
   ],
@@ -231,13 +231,13 @@ const REFUSED = [
     "an empty extension",
     "unsupported",
     `factory.yaml.blueprint.stages.make.${EXTENSION}`,
-    (y) => y.replace(`${EXTENSION}: {check: sound}`, `${EXTENSION}:`),
+    (y) => y.replace(`${EXTENSION}: {after: sound}`, `${EXTENSION}:`),
   ],
   [
     "the extension as a bare name",
     "unsupported",
     `factory.yaml.blueprint.stages.make.${EXTENSION}`,
-    (y) => y.replace("{check: sound}", "sound"),
+    (y) => y.replace("{after: sound}", "sound"),
   ],
   [
     "an alias without an anchor",
@@ -249,19 +249,19 @@ const REFUSED = [
     "the extension with an argument",
     "unsupported",
     `factory.yaml.blueprint.stages.make.${EXTENSION}`,
-    (y) => y.replace("{check: sound}", "{check: sound, args: [1]}"),
+    (y) => y.replace("{after: sound}", "{after: sound, args: [1]}"),
   ],
   [
     "the extension with a blank name",
     "unsupported",
     `factory.yaml.blueprint.stages.make.${EXTENSION}`,
-    (y) => y.replace("{check: sound}", '{check: " "}'),
+    (y) => y.replace("{after: sound}", '{after: " "}'),
   ],
   [
     "the extension with code instead of a name",
     "unsupported",
     `factory.yaml.blueprint.stages.make.${EXTENSION}`,
-    (y) => y.replace("{check: sound}", "{run: rm}"),
+    (y) => y.replace("{after: sound}", "{run: rm}"),
   ],
   [
     "a gate answer in prose",
@@ -423,7 +423,7 @@ await test("the base factory compiles to plan data and nothing else", async () =
   const { plan, workers, repositories } = await compile(await factory(await scratch(), BASE));
   assert.deepEqual(Object.keys(plan).toSorted(), ["stages", "start", "worker", "workspace"]);
   assert.deepEqual(plan.start, [{ stage: "make", when: null }]);
-  assert.equal(plan.stages.make?.check, "sound");
+  assert.equal(plan.stages.make?.after, "sound");
   assert.equal(plan.workspace, true);
   assert.deepEqual(plan.stages.show?.gates, [
     { name: "review", prompt: "Good?", when: null, outputs: "go | redo" },
@@ -674,10 +674,10 @@ await test("the key of the extension is x-ofs, and the key it had is refused wit
   const given = FACTORIES.gated.replace("prompt: Draft it.", "prompt: Draft it.\n      KEYS");
   const compiled = async (/** @type {string} */ keys) =>
     compile(await factory(await scratch(), given.replace("KEYS", keys)));
-  assert.equal((await compiled("x-ofs: {check: sound}")).plan.stages.draft?.check, "sound");
+  assert.equal((await compiled("x-ofs: {after: sound}")).plan.stages.draft?.after, "sound");
   for (const keys of [
-    "x-ref: {check: sound}",
-    "x-ofs: {check: sound}\n      x-ref: {check: sound}",
+    "x-ref: {after: sound}",
+    "x-ofs: {after: sound}\n      x-ref: {after: sound}",
   ]) {
     await assert.rejects(compiled(keys), (error) => {
       assert.equal(Object(error).path, "factory.yaml.blueprint.stages.draft.x-ref");

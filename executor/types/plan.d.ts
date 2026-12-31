@@ -1,4 +1,5 @@
-type Edge = { stage: string; when: string | null };
+/** says is the line the edge is taken with, absent when a judge decides. */
+type Edge = { stage: string; when: string | null; says?: string };
 
 type Gate = { name: string; prompt: string; when: string | null; outputs: string };
 
@@ -8,9 +9,9 @@ type Stage = {
   prompt?: string;
   inputs: string | null;
   outputs: string | null;
-  check: string | null;
-  /** The step before the worker, absent when the leaf names none. */
+  /** The steps before and after the worker, each absent when the leaf names none. */
   before?: string;
+  after?: string;
   /** Set on a leaf that keeps a session of its own. */
   contextWindow?: "own";
   /** Set on a leaf that works in a directory of its own, which gives it a session of its own too. */

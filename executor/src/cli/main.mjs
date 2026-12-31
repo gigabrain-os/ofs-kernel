@@ -33,7 +33,7 @@ const OPTIONS = /** @type {const} */ ({
 });
 // The fields of an event that a line of the record shows, in this order.
 const SHOWN =
-  "stage scope visit kind worker name to text yes ok reason prompt outputs output request note dir by";
+  "stage scope visit kind worker name to says text yes prompt outputs output added request note dir by";
 const OBSERVER = "this terminal has no trusted functions";
 const FINAL = new Set(["completed", "failed", "cancelled"]);
 /** @type {Record<string, (context: CliContext) => Promise<void>>} */
@@ -74,7 +74,7 @@ function lentBy(wiring, flags) {
 /** @param {Wiring | undefined} wiring @param {CliFlags} flags @param {object} human */
 function openHome(wiring, flags, human) {
   const home = flags.home ?? process.env.OFS_HOME ?? join(homedir(), ".ofs");
-  return open({ ...(wiring ?? { turn: observe, checks: {} }), home, human });
+  return open({ ...(wiring ?? { turn: observe }), home, human });
 }
 
 /** @param {CliContext} context */
@@ -84,7 +84,7 @@ async function start({ api, flags, args, wired }) {
     throw usage("start takes a factory directory and a request");
   if (!wired) {
     const next =
-      "Run start through the operator's launcher, which wires turn, checks and workspace.";
+      "Run start through the operator's launcher, which wires turn, workspace and the steps beside it.";
     throw Object.assign(new Error(OBSERVER), { code: "unbound", next });
   }
   const { by, from, stage } = flags;
@@ -202,7 +202,7 @@ function print(flags, snapshot) {
     process.stdout.write(`${JSON.stringify(snapshot)}\n`);
     return;
   }
-  const { id, status, stage, gate, output, error, dir, paused } = snapshot;
+  const { id, status, stage, gate, output, added, error, dir, paused } = snapshot;
   const lines = [`task ${id} is ${status}${stage === undefined ? "" : ` at ${stage}`}`];
   if (dir !== undefined) lines.push(`workspace ${dir}`);
   if (gate !== undefined) {
@@ -211,6 +211,7 @@ function print(flags, snapshot) {
   }
   if (paused) lines.push("paused, resume it with:", `  ofs resume ${id}`);
   if (output !== undefined) lines.push(`output: ${output}`);
+  if (added !== undefined) lines.push(`added: ${added}`);
   if (error !== undefined) {
     const held = FINAL.has(status) ? "" : "held, ";
     lines.push(`${held}${error.code}: ${error.message}`, `next: ${error.next}`);
@@ -233,7 +234,7 @@ function describeItem(item, flags, home) {
   );
 }
 
-// Text from factories, models and checks is data. Line breaks and tabs print as they are; every
+// Text from factories, models and steps is data. Line breaks and tabs print as they are; every
 // other control character, a lone carriage return included, prints as a visible code.
 /** @param {string} text @returns {string} */
 function plain(text) {

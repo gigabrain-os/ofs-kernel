@@ -35,7 +35,7 @@ blueprint:
         - {stage: make, when: The reviewer answered redo.}
         - {stage: end, when: The reviewer answered go.}
 `;
-const CHECKED = `${EXTENSION}: {check: sound}, `;
+const TESTED = `${EXTENSION}: {after: sound}, `;
 const OWN = `${EXTENSION}: {contextWindow: own}, `;
 const FOLDER = `${EXTENSION}: {folder: own}, `;
 
@@ -89,7 +89,7 @@ async function played(t, yaml) {
 }
 
 await test("a worker has one session in a task, for all its stages and for what it judges", async (t) => {
-  const { id, sessions } = await played(t, flow(CHECKED));
+  const { id, sessions } = await played(t, flow(TESTED));
   const [lead, maker] = [`${id}/worker/lead`, `${id}/worker/maker`];
   const round = [
     ["work", "make", maker],
@@ -135,10 +135,10 @@ await test("contextWindow takes own on a leaf and nothing else, and the plan hol
     JSON.stringify((await compile(await factory(root, yaml))).plan.stages.make);
   const head = '{"worker":"maker","prompt":"Make it.","inputs":null,"outputs":null';
   const rest = '"gates":[],"to":[{"stage":"part","when":null}]}';
-  assert.equal(await planOf(flow()), `${head},"check":null,${rest}`);
-  assert.equal(await planOf(flow(OWN)), `${head},"check":null,"contextWindow":"own",${rest}`);
-  const all = `${EXTENSION}: {contextWindow: own, before: notes, check: sound}, `;
-  const added = '"check":"sound","before":"notes","contextWindow":"own"';
+  assert.equal(await planOf(flow()), `${head},${rest}`);
+  assert.equal(await planOf(flow(OWN)), `${head},"contextWindow":"own",${rest}`);
+  const all = `${EXTENSION}: {contextWindow: own, before: notes, after: sound}, `;
+  const added = '"before":"notes","after":"sound","contextWindow":"own"';
   assert.equal(await planOf(flow(all)), `${head},${added},${rest}`);
   const path = `factory.yaml.blueprint.stages.make.${EXTENSION}`;
   for (const value of ["shared", "worker", "Own", '""', "", "true", "[own]", "{own: true}"]) {
@@ -155,8 +155,9 @@ await test("contextWindow takes own on a leaf and nothing else, and the plan hol
   await assert.rejects(planOf(scope), refusal("unsupported"));
 });
 
-// A home as the host of commit 953428b wrote it, before workers shared a window: a task that
-// completed, one at its gate and one whose first turn was open. The IDs were renamed.
+// A home as a host wrote it before workers shared a window: a task that completed, one at its gate
+// and one whose first turn was open. The source of commit aea7f83 wrote it, made to leave
+// contextWindow out of started as hosts did until 953428b. The IDs were renamed.
 async function oldHome() {
   const root = await scratch();
   const home = join(root, "home");
@@ -205,7 +206,7 @@ await test("a chain begun before workers shared a window keeps its sessions, and
   const wired = wiring(always);
   Object.assign(wired.turn, { folders: true });
   let { api, human } = await boot(t, wired, home);
-  const dir = await factory(root, flow(CHECKED));
+  const dir = await factory(root, flow(TESTED));
   let from = "ended";
   for (const key of ["second", "third"]) {
     const { id } = await api.send({ ...start(dir, key), from });

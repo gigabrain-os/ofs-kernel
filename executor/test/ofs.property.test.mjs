@@ -38,8 +38,10 @@ function stageArb(targets, conditional) {
     when: fc.option(condition, { nil: undefined }),
     outputs: fc.constantFrom(...words),
   });
+  const says = fc.constantFrom("failed", "  two words", "true", "**no**: 7");
+  const edge = { stage: fc.constantFrom(...targets), when: condition, says };
   const to = conditional
-    ? fc.array(fc.record({ stage: fc.constantFrom(...targets), when: condition }), {
+    ? fc.array(fc.record(edge, { requiredKeys: ["stage", "when"] }), {
         minLength: 1,
         maxLength: 3,
       })
@@ -50,8 +52,8 @@ function stageArb(targets, conditional) {
     filed: fc.boolean(),
     inputs: maybe("Some text.", "A list."),
     outputs: maybe("Some text.", "A list."),
-    check: maybe("sound"),
     before: maybe("notes"),
+    after: maybe("sound"),
     contextWindow: fc.constantFrom(undefined, /** @type {const} */ ("own")),
     folder: fc.constantFrom(undefined, /** @type {const} */ ("own")),
     gates: fc.array(gate, { maxLength: 3 }),
@@ -59,7 +61,7 @@ function stageArb(targets, conditional) {
   });
 }
 
-/** @param {EdgesFile} to @returns {string[]} */
+/** @param {StageSpec["to"]} to @returns {string[]} */
 function targetsOf(to) {
   return typeof to === "string" ? [to] : to.map((edge) => edge.stage);
 }
@@ -128,8 +130,8 @@ const PLAIN = {
       filed: false,
       inputs: undefined,
       outputs: undefined,
-      check: undefined,
       before: undefined,
+      after: undefined,
       contextWindow: undefined,
       folder: undefined,
       gates: [],
@@ -143,6 +145,11 @@ function defined(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 }
 
+// An edge as a factory writes it: the line it names stands under the key of the extension.
+/** @param {DrawnEdge} edge */
+const writtenEdge = ({ says, ...edge }) =>
+  says === undefined ? edge : { ...edge, [EXTENSION]: { says } };
+
 // The files of a factory as plain data: factory.yaml and the frontmatter and body of each worker.
 /** @param {FactorySpec} drawn @returns {FactoryFiles} */
 function filesOf(drawn) {
@@ -153,14 +160,15 @@ function filesOf(drawn) {
   /** @type {Record<string, string>} */
   const prompts = {};
   for (const [name, stage] of Object.entries(spec.stages)) {
-    const { check, before, contextWindow, folder, gates, filed, prompt, ...rest } = stage;
-    const extension = defined({ folder, contextWindow, before, check });
+    const { before, after, contextWindow, folder, gates, filed, prompt, to, ...rest } = stage;
+    const extension = defined({ folder, contextWindow, after, before });
     const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
     const file = `stages/${name}.md`;
     if (filed) prompts[file] = prompt;
     stages[name] = defined({
       ...rest,
       prompt: filed ? { file } : prompt,
+      to: typeof to === "string" ? to : to.map(writtenEdge),
       [EXTENSION]: Object.keys(extension).length === 0 ? undefined : extension,
       gates: named.length === 0 ? undefined : Object.fromEntries(named),
     });
@@ -204,7 +212,7 @@ async function write(root, files) {
   return dir;
 }
 
-/** @param {EdgesFile} to @returns {Edge[]} */
+/** @param {StageSpec["to"]} to @returns {Edge[]} */
 function edgesOf(to) {
   return typeof to === "string" ? [{ stage: to, when: null }] : to;
 }
@@ -220,8 +228,8 @@ function compiledOf(spec) {
       prompt: stage.prompt,
       inputs: stage.inputs ?? null,
       outputs: stage.outputs ?? null,
-      check: stage.check ?? null,
       ...(stage.before === undefined ? {} : { before: stage.before }),
+      ...(stage.after === undefined ? {} : { after: stage.after }),
       ...(stage.contextWindow === undefined ? {} : { contextWindow: stage.contextWindow }),
       ...(stage.folder === undefined ? {} : { folder: stage.folder }),
       gates: stage.gates.map((gate, index) => {
@@ -249,6 +257,14 @@ function stageAt(files, pick) {
   const stage = stages[pick % stages.length];
   assert.ok(stage);
   return stage;
+}
+
+// Put an edge with this extension before those of a stage; it adds no condition a gate needs.
+/** @param {FactoryFiles} files @param {number} pick @param {unknown} extension */
+function sayLine(files, pick, extension) {
+  const stage = stageAt(files, pick);
+  const said = { stage: "end", when: "It holds.", [EXTENSION]: extension };
+  stage.to = [said, ...(Array.isArray(stage.to) ? stage.to : [])];
 }
 
 /** @param {FactoryFiles} files @param {number} pick @param {unknown} outputs */
@@ -374,14 +390,32 @@ const CHANGES = [
     (f, n) => void (stageAt(f, n)[EXTENSION] = { before: "ghost" }),
   ],
   [
-    "a check nobody bound",
+    "a step after the worker nobody bound",
     "unbound",
-    (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "ghost" }),
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { after: "ghost" }),
   ],
   [
     "the extension with an argument",
     "unsupported",
-    (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "sound", args: [1] }),
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { after: "sound", args: [1] }),
+  ],
+  [
+    "a check in place of a step",
+    "unsupported",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "sound" }),
+  ],
+  ["a line that ends in a space", "unsupported", (f, n) => sayLine(f, n, { says: "failed " })],
+  ["a line that is no text", "unsupported", (f, n) => sayLine(f, n, { says: true })],
+  ["two lines", "unsupported", (f, n) => sayLine(f, n, { says: "failed\nagain" })],
+  ["a line with another field", "unsupported", (f, n) => sayLine(f, n, { says: "a", after: "b" })],
+  [
+    "a line on an edge of start",
+    "unsupported",
+    (f) => {
+      const [stage = ""] = Object.keys(blueprintOf(f).stages);
+      const to = [{ stage, when: "It holds.", [EXTENSION]: { says: "failed" } }];
+      blueprintOf(f).start.to = to;
+    },
   ],
   [
     "the extension as code",
@@ -451,7 +485,7 @@ await test("one change that leaves the profile is refused before any function is
   Object.assign(wired.turn, { folders: true });
   const api = await open({ ...wired, home: join(root, "home"), human: {} });
   t.after(() => api.close());
-  const bare = await open({ turn: wired.turn, checks: {}, home: join(root, "bare"), human: {} });
+  const bare = await open({ turn: wired.turn, home: join(root, "bare"), human: {} });
   t.after(() => bare.close());
   /** @type {Set<string>} */
   const applied = new Set();
@@ -471,9 +505,9 @@ await test("one change that leaves the profile is refused before any function is
         request: "r",
       };
       await assert.rejects(api.send(command), refusal(code), name);
-      const { check, before } = spec.stages.alpha ?? {};
-      if (spec.repositories.length === 0 && (check ?? before) === undefined) return;
-      // The same factory unchanged, on a host that binds no workspace, no check and no step.
+      const { before, after } = spec.stages.alpha ?? {};
+      if (spec.repositories.length === 0 && (before ?? after) === undefined) return;
+      // The same factory unchanged, on a host that binds no workspace and no step.
       const unbound = { ...command, dir: await write(root, filesOf(spec)) };
       await assert.rejects(bare.send(unbound), refusal("unbound"), "no binding");
     }),

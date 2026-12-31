@@ -179,25 +179,25 @@ export class Runtime {
   /** @param {Plan} plan @returns {PinnedVersions} */
   #pin(plan) {
     const { turn, workspace } = this.#bound;
-    /** @param {"check" | "before"} field @param {"checks" | "before"} option @returns {Record<string, string>} */
-    const versions = (field, option) => {
-      const bound = this.#bound[option];
+    /** @param {"before" | "after"} field @returns {Record<string, string>} */
+    const versions = (field) => {
+      const bound = this.#bound[field];
       /** @type {Record<string, string>} */
       const pinned = {};
       for (const [name, stage] of Object.entries(plan.stages)) {
-        const called = stage[field] ?? null;
-        if (called === null) continue;
+        const called = stage[field];
+        if (called === undefined) continue;
         const fn = Object.hasOwn(bound, called) ? bound[called] : undefined;
         if (fn === undefined) {
           const path = `factory.yaml.blueprint.stages.${name}.${EXTENSION}.${field}`;
-          const next = `Bind ${option}.${called} when opening the host, then start again.`;
+          const next = `Bind ${field}.${called} when opening the host, then start again.`;
           throw fault("unbound", `no ${field} is bound under the name ${called}`, next, path);
         }
         pinned[called] = fn.version;
       }
       return pinned;
     };
-    const [checks, before] = [versions("check", "checks"), versions("before", "before")];
+    const [before, after] = [versions("before"), versions("after")];
     if (plan.workspace && workspace === undefined) {
       const next = "Bind a workspace function when opening the host, then start again.";
       const message = "the factory declares repositories and no workspace function is bound";
@@ -205,7 +205,7 @@ export class Runtime {
     }
     const asked = plan.workspace || workspace?.bare === true;
     const space = asked && workspace !== undefined ? workspace.version : null;
-    return { turn: turn.version, workspace: space, checks, before };
+    return { turn: turn.version, workspace: space, before, after };
   }
 
   /** @param {string} id @returns {Task} */
@@ -258,11 +258,11 @@ export class Runtime {
 
   /** @param {Pinned} pinned @param {TaskState} state @returns {FaultData | null} */
   #heldBy({ versions }, state) {
-    const { turn, checks, before, workspace } = this.#bound;
+    const { turn, before, after, workspace } = this.#bound;
     const bindings = [
       { name: "turn", version: versions.turn, now: turn.version },
-      ...pinnedTo("check", versions.checks, checks),
       ...pinnedTo("before", versions.before ?? {}, before),
+      ...pinnedTo("after", versions.after ?? {}, after),
     ];
     if (versions.workspace !== null && state.dir === null) {
       bindings.push({ name: "workspace", version: versions.workspace, now: workspace?.version });
@@ -365,7 +365,7 @@ export class Runtime {
   /** @param {Task} task @param {WorkRequest} pending @returns {Dispatch} */
   #prepare(task, pending) {
     const { pinned, state } = task;
-    const { turn, checks, before, workspace } = this.#bound;
+    const { turn, workspace } = this.#bound;
     const { effect, stage, visit } = pending;
     const common = { effect, task: task.id, request: state.request };
     if (pending.kind === "workspace") {
@@ -377,14 +377,9 @@ export class Runtime {
     const folder = pending.kind === "judge" ? undefined : pinned.plan.stages[stage]?.folder;
     const place = { stage, visit, dir: state.dir, ...(folder && { folder }) };
     const shared = { ...common, ...place, results: state.results };
-    if (pending.kind === "check") {
-      const input = { ...shared, text: pending.text };
-      return dispatchTo(checks[pending.check], `check:${pending.check}`, input);
-    }
-    if (pending.kind === "before") {
-      const { previous, answers } = pending;
-      const input = { ...shared, previous, answers };
-      return dispatchTo(before[pending.before], `before:${pending.before}`, input);
+    if ("name" in pending) {
+      const { kind, name, ...given } = pending;
+      return dispatchTo(this.#bound[kind][name], `${kind}:${name}`, { ...shared, ...given });
     }
     const { worker } = pending;
     const staffed = Object.hasOwn(pinned.workers, worker) ? pinned.workers[worker] : undefined;
@@ -394,9 +389,10 @@ export class Runtime {
     }
     // A turn receives the whole request of the engine beside the pinned model and prompt of its
     // worker, with its fields in the order API 1 names them.
-    const { kind, session, prompt, previous, answers } = pending;
+    const { kind, session, prompt, previous, added, answers } = pending;
     const { model, settings, system } = staffed;
-    const named = { kind, worker, model, settings, session, system, prompt, previous, answers };
+    const left = { previous, ...(added !== undefined && { added }), answers };
+    const named = { kind, worker, model, settings, session, system, prompt, ...left };
     return dispatchTo(turn, "turn", { ...shared, ...named, ...pending });
   }
 }
@@ -410,7 +406,7 @@ function pinnedAs(pinned) {
 }
 
 // The functions of one kind a task is pinned to, each beside the version this host binds.
-/** @param {string} kind @param {Record<string, string>} pinned @param {Bound["checks"]} bound */
+/** @param {string} kind @param {Record<string, string>} pinned @param {Bound["before"]} bound */
 function pinnedTo(kind, pinned, bound) {
   return Object.entries(pinned).map(([name, version]) => {
     const now = Object.hasOwn(bound, name) ? bound[name]?.version : undefined;
@@ -433,6 +429,7 @@ function snapshot({ state, seq, held }) {
   if (state.dir !== null) view.dir = state.dir;
   if (state.gate !== null) view.gate = state.gate;
   if (state.output !== null) view.output = state.output;
+  if (state.added !== null) view.added = state.added;
   // A hold stands only while work or a gate lies ahead; a finished task shows its outcome.
   const error = state.error ?? (FINAL.includes(state.status) ? null : held);
   if (error !== null) view.error = error;

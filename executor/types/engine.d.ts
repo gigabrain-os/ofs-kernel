@@ -9,7 +9,6 @@ type FaultCode =
   | "limit"
   | "timeout"
   | "uncertain"
-  | "check"
   | "worker";
 
 type Fault = Error & { code: FaultCode; next: string; path?: string };
@@ -18,11 +17,12 @@ type FaultData = { code: FaultCode; message: string; next: string };
 
 type Status = "running" | "waiting" | "completed" | "failed" | "cancelled";
 
-type Phase = "workspace" | "before" | "work" | "check" | "gate" | "edge";
+type Phase = "workspace" | "before" | "work" | "after" | "gate" | "edge";
 
 type Answer = { text: string; note: string | null };
 
-type StageResult = { visit: number; text: string; answers: Record<string, Answer> };
+/** added is what the step after the worker returned, absent when the stage has none. */
+type StageResult = { visit: number; text: string; added?: string; answers: Record<string, Answer> };
 
 type OpenGate = { id: string; name: string; prompt: string; outputs: string };
 
@@ -59,17 +59,19 @@ type TaskState = {
   index: number;
   /** The one outstanding effect, null while waiting or finished. */
   effect: string | null;
-  /** What the last call of this visit returned for the next: the turn, or the check of its work. */
+  /** What the last call of this visit returned for the next: the turn, or the step after it. */
   text: string | null;
   /** Stage of the last finished visit. */
   last: string | null;
   results: Record<string, StageResult>;
   gate: OpenGate | null;
   output: string | null;
+  /** What stands beside the output: null while there is none. */
+  added: string | null;
   error: FaultData | null;
 };
 
-type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean; ok?: boolean; reason?: string };
+type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean };
 
 /** What a task that continues another begins with, as its started event records it. */
 type Inherited = Pick<TaskState, "chain" | "last" | "dir" | "results">;
@@ -110,12 +112,11 @@ type CallContext = { effect: string; stage: string; visit: number };
 
 type WorkspaceRequest = CallContext & { kind: "workspace" };
 
-type CheckRequest = CallContext & { kind: "check"; check: string; text: string };
-
 /** What the last finished visit left for a call. */
-type Preceding = { previous: string | null; answers: Record<string, Answer> };
+type Preceding = { previous: string | null; added?: string; answers: Record<string, Answer> };
 
-type BeforeRequest = CallContext & Preceding & { kind: "before"; before: string };
+/** A step before or after the worker, by its name. The one after gets the text of the turn. */
+type StepRequest = CallContext & Preceding & { kind: "before" | "after"; name: string; text?: string };
 
 type TurnRequest = CallContext & Preceding & {
   kind: "work" | "judge";
@@ -128,7 +129,7 @@ type TurnRequest = CallContext & Preceding & {
   prepared?: string;
 };
 
-type WorkRequest = WorkspaceRequest | CheckRequest | BeforeRequest | TurnRequest;
+type WorkRequest = WorkspaceRequest | StepRequest | TurnRequest;
 
 type Run = { plan: Plan; state: TaskState; records: EngineRecord[] };
 

@@ -110,7 +110,7 @@ const CASES = [
       dir: space(first),
       last: "show",
       results: {
-        make: { visit: 0, text: "make 1", answers: {} },
+        make: { visit: 0, text: "make 1", added: "sound 1", answers: {} },
         show: { visit: 0, text: "show 2", answers: review("redo", "again") },
       },
     }),
@@ -126,7 +126,7 @@ const CASES = [
       dir: space(first),
       last: "show",
       results: {
-        make: { visit: 0, text: "make 1", answers: {} },
+        make: { visit: 0, text: "make 1", added: "sound 1", answers: {} },
         show: { visit: 0, text: "show 2", answers: {} },
       },
     }),
@@ -149,7 +149,7 @@ const CASES = [
       chain: first,
       dir: space(first),
       last: "show",
-      results: { make: { visit: 0, text: "make 1", answers: {} } },
+      results: { make: { visit: 0, text: "make 1", added: "sound 1", answers: {} } },
     }),
     previous: null,
     answers: {},
@@ -162,7 +162,7 @@ const CASES = [
       chain: first,
       dir: space(first),
       last: "make",
-      results: { make: { visit: 0, text: "make 1", answers: {} } },
+      results: { make: { visit: 0, text: "make 1", added: "sound 1", answers: {} } },
     }),
     previous: "make 1",
     answers: {},
@@ -179,7 +179,7 @@ const CASES = [
       dir: space(second),
       last: "show",
       results: {
-        make: { visit: 0, text: "make 1", answers: {} },
+        make: { visit: 0, text: "make 1", added: "sound 1", answers: {} },
         show: { visit: 0, text: "show 2", answers: review("go", "fine") },
       },
     }),
@@ -203,7 +203,7 @@ const CASES = [
       dir: space(second),
       last: "make",
       results: {
-        make: { visit: 0, text: "make 3", answers: {} },
+        make: { visit: 0, text: "make 3", added: "sound 3", answers: {} },
         show: { visit: 0, text: "show 2", answers: review("redo", "longer") },
       },
     }),

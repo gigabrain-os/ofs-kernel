@@ -125,7 +125,7 @@ await test("a chain of three tasks keeps the session names of the first", async 
     ],
   );
   assert.deepEqual(work(wired, second.id)[0]?.results, {
-    make: { visit: 0, text: "make 1", answers: {} },
+    make: { visit: 0, text: "make 1", added: "sound 1", answers: {} },
     show: { visit: 0, text: "show 2", answers: {} },
   });
   const [shown, remade] = work(wired, third.id);
@@ -133,7 +133,7 @@ await test("a chain of three tasks keeps the session names of the first", async 
   assert.deepEqual([remade?.visit, remade?.stage, remade?.previous], [2, "make", "show 1"]);
   assert.deepEqual(remade?.answers, { review: { text: "redo", note: null } });
   assert.deepEqual(remade?.results, {
-    make: { visit: 0, text: "make 1", answers: {} },
+    make: { visit: 0, text: "make 1", added: "sound 1", answers: {} },
     show: { visit: 1, text: "show 1", answers: { review: { text: "redo", note: null } } },
   });
 
@@ -213,7 +213,9 @@ await test("a continued task takes its own factory as it was corrected", async (
     [made?.prompt, made?.stage, presented?.stage],
     ["Make it small.", "make", "present"],
   );
-  assert.deepEqual(made?.results, { make: { visit: 0, text: "make 1", answers: {} } });
+  assert.deepEqual(made?.results, {
+    make: { visit: 0, text: "make 1", added: "sound 1", answers: {} },
+  });
   assert.deepEqual(
     [made?.previous, made?.answers],
     [null, {}],

@@ -1,5 +1,6 @@
 // A step before the worker (API.md, DECISIONS.md 19): a function of the host that a leaf names,
-// called on each of its visits before the turn, whose text that turn receives as `prepared`.
+// called on each of its visits before the turn, whose text that turn receives as `prepared`. The
+// step after the worker is built alike: after.test.mjs.
 // The same step under pause, a restart while it is paused and a crash: pause.test.mjs, crash.test.mjs.
 import { strict as assert } from "node:assert";
 import { join } from "node:path";
@@ -42,7 +43,7 @@ blueprint:
         - {stage: make, when: The reviewer answered redo.}
         - {stage: end, when: The reviewer answered go.}
 `;
-const PREPARED = flow("{before: notes, check: sound}");
+const PREPARED = flow("{before: notes, after: sound}");
 const MAKE = `factory.yaml.blueprint.stages.make.${EXTENSION}`;
 
 /** @param {(input: TrustedInput) => unknown} answer @param {string} [version] @returns {TrustedFunction} */
@@ -87,7 +88,7 @@ await test("each visit calls the step before its turn, records it as a call and 
   }
   const place = { stage: "make", visit: 1 };
   const session = { worker: "maker", session: `${id}/worker/maker` };
-  const [step, work, check] = [`${id}.1`, `${id}.2`, `${id}.3`];
+  const [step, work, after] = [`${id}.1`, `${id}.2`, `${id}.3`];
   assert.deepEqual(visited(events, 1), [
     ["entered", { ...place, ...session }],
     ["requested", { effect: step, kind: "before", ...place, before: "notes" }],
@@ -100,8 +101,11 @@ await test("each visit calls the step before its turn, records it as a call and 
       "returned",
       { effect: work, text: "make 1", usage: null, binding: "turn@1", kind: "work", ...place },
     ],
-    ["requested", { effect: check, kind: "check", ...place, check: "sound" }],
-    ["returned", { effect: check, ok: true, binding: "check:sound@1", kind: "check", ...place }],
+    ["requested", { effect: after, kind: "after", ...place, after: "sound" }],
+    [
+      "returned",
+      { effect: after, text: "sound 1", binding: "after:sound@1", kind: "after", ...place },
+    ],
   ]);
   const measured = events.find(({ data }) => data.effect === step && "elapsed" in data);
   assert.equal(typeof measured?.data.elapsed, "number");
@@ -113,7 +117,7 @@ await test("each visit calls the step before its turn, records it as a call and 
   const again = wired.calls.filter((call) => call.visit === 3 && call.stage === "make");
   const said = { review: { text: "redo", note: "shorter" } };
   const results = {
-    make: { visit: 1, text: "make 1", answers: {} },
+    make: { visit: 1, text: "make 1", added: "sound 1", answers: {} },
     show: { visit: 2, text: "show 2", answers: said },
   };
   assert.deepEqual(again[0], {
@@ -134,7 +138,7 @@ await test("each visit calls the step before its turn, records it as a call and 
   );
 });
 
-await test("an empty text is a text, and a leaf may name a step without a check", async (t) => {
+await test("an empty text is a text, and a leaf may name this step alone", async (t) => {
   const wired = wiring();
   const { api, root } = await boot(t, {
     ...wired,
@@ -162,10 +166,10 @@ await test("a step that rejects or returns no text fails the task before the tur
     [reject(), "worker", /^no notes$/],
     [reject("ENOENT"), "worker", /^no notes$/],
     [reject("uncertain"), "uncertain", /^no notes$/],
-    [() => undefined, "worker", /before call returns \{text\}/],
-    [() => ({ text: 7 }), "worker", /before call returns \{text\}/],
-    [() => ({ ok: true }), "worker", /before call returns \{text\}/],
-    [() => "notes", "worker", /before call returns \{text\}/],
+    [() => undefined, "worker", /^the before call returns \{text\}/],
+    [() => ({ text: 7 }), "worker", /^the before call returns \{text\}/],
+    [() => ({ ok: true }), "worker", /^the before call returns \{text\}/],
+    [() => "notes", "worker", /^the before call returns \{text\}/],
   ];
   const wired = wiring();
   for (const [answer, code, message] of wrong) {
@@ -297,7 +301,7 @@ await test("a task that enters at a stage or continues another calls the step on
   const [step, work] = wired.calls.filter((call) => call.task === next.id);
   assert.deepEqual(
     [step?.visit, step?.previous, step?.results],
-    [1, "make 1", { make: { visit: 0, text: "make 1", answers: {} } }],
+    [1, "make 1", { make: { visit: 0, text: "make 1", added: "sound 1", answers: {} } }],
   );
   assert.deepEqual([work?.kind, work?.prepared, work?.previous], ["work", "notes 1", "make 1"]);
 });
@@ -308,11 +312,11 @@ await test("the plan holds the name of a step only where a leaf names one, in on
     JSON.stringify((await compile(await factory(root, flow(extension)))).plan.stages.make);
   const rest = '"gates":[],"to":[{"stage":"show","when":null}]}';
   const head = '{"worker":"maker","prompt":"Make it.","inputs":"A request.","outputs":null';
-  assert.equal(await text("{check: sound}"), `${head},"check":"sound",${rest}`);
-  assert.equal(await text("{before: notes}"), `${head},"check":null,"before":"notes",${rest}`);
-  const both = `${head},"check":"sound","before":"notes",${rest}`;
-  assert.equal(await text("{check: sound, before: notes}"), both);
-  assert.equal(await text("{before: notes, check: sound}"), both);
+  assert.equal(await text("{contextWindow: own}"), `${head},"contextWindow":"own",${rest}`);
+  assert.equal(await text("{before: notes}"), `${head},"before":"notes",${rest}`);
+  const both = `${head},"before":"notes","after":"sound",${rest}`;
+  assert.equal(await text("{after: sound, before: notes}"), both);
+  assert.equal(await text("{before: notes, after: sound}"), both);
   for (const extension of [
     "{}",
     "[notes]",
@@ -321,8 +325,8 @@ await test("the plan holds the name of a step only where a leaf names one, in on
     "{before: 7}",
     "{before: [notes]}",
     "{before: {run: notes}}",
-    "{before: notes, check: }",
-    "{before: notes, after: notes}",
+    "{before: notes, after: }",
+    "{before: notes, check: notes}",
   ]) {
     await assert.rejects(text(extension), (error) => {
       assert.equal(Object(error).path, MAKE, extension);

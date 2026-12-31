@@ -1,6 +1,6 @@
 import { refuse } from "./fault.mjs";
 
-// The one extension of the profile: what a leaf may add to OFS stands under this key.
+// The one extension of the profile: what a leaf or an edge may add to OFS stands under this key.
 export const EXTENSION = "x-ofs";
 const FACTORY = "factory.yaml";
 const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"];
@@ -10,6 +10,8 @@ const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", EX
 const SCOPE_FIELDS = ["worker", "start", "stages", "gates", "to", "displayName", "description"];
 const WORKER_FIELDS = ["description", "workerRole", ...SETTINGS, "requiredRepos", "networkPolicy"];
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
+// Text of one line that does not end in white space, so the line of a result can equal it.
+const LINE = /^.*\S$/;
 // As object keys, whole numbers move ahead of the others and __proto__ names the prototype, so a
 // stage or gate under such a name would lose its declared place.
 const DISPLACED_NAME = /^(?:0|[1-9]\d*|__proto__)$/;
@@ -48,7 +50,7 @@ function supportedScope(scope, path) {
     supportedName(name, `${path}.stages.${name}`);
     stages[name] = supportedStage(stage, `${path}.stages.${name}`);
   }
-  return { start: supportedEdges(scope.start.to, `${path}.start.to`), stages };
+  return { start: supportedEdges(scope.start.to, `${path}.start.to`, true), stages };
 }
 
 // The model binding and the effective settings of a worker. One rule serves every field: a
@@ -137,23 +139,22 @@ function supportedStage(stage, path) {
 }
 
 // The extension names functions of the host and may ask for a context window or a folder of the
-// leaf's own. A field newer than check stands in the plan only where a leaf has it: others keep
-// their hash.
-/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "check" | "before" | "contextWindow" | "folder">} */
+// leaf's own. A field stands in the plan only where a leaf has it.
+/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "before" | "after" | "contextWindow" | "folder">} */
 function supportedExtension(extension, path) {
-  if (extension === undefined) return { check: null };
+  if (extension === undefined) return {};
   const given = Object.entries(Object(extension));
   const fits = given.every(([field, name]) => {
     if (["contextWindow", "folder"].includes(field)) return name === "own";
-    return ["check", "before"].includes(field) && typeof name === "string" && name.trim() !== "";
+    return ["before", "after"].includes(field) && typeof name === "string" && name.trim() !== "";
   });
   if (!fits || given.length === 0) {
-    const form = `${EXTENSION} holds check: NAME, before: NAME, contextWindow: own or folder: own`;
+    const form = `${EXTENSION} holds before: NAME, after: NAME, contextWindow: own or folder: own`;
     throw refuse("unsupported", form, path);
   }
-  const { check = null, before, contextWindow, folder } = /** @type {Partial<Stage>} */ (extension);
+  const { before, after, contextWindow, folder } = /** @type {Partial<Stage>} */ (extension);
   const own = { ...(contextWindow && { contextWindow }), ...(folder && { folder }) };
-  return { check, ...(before && { before }), ...own };
+  return { ...(before && { before }), ...(after && { after }), ...own };
 }
 
 /** @param {string} name @param {DeclaredGate} gate @param {string} path @param {boolean} conditional @returns {Gate} */
@@ -172,13 +173,23 @@ function supportedGate(name, gate, path, conditional) {
   return { name, prompt, when, outputs };
 }
 
-// An edge list as the plan holds it; one unconditional target is a list of one edge.
-/** @param {EdgesFile} edges @param {string} path @returns {Edge[]} */
-function supportedEdges(edges, path) {
+// An edge list as the plan holds it; one unconditional target is a list of one edge. An edge may
+// say the line it is taken with, unless it is one of a start.
+/** @param {EdgesFile} edges @param {string} path @param {boolean} [start] @returns {Edge[]} */
+function supportedEdges(edges, path, start) {
   if (typeof edges === "string") return [{ stage: edges, when: null }];
   return edges.map((edge, index) => {
-    only(edge, ["stage", "when"], `${path}.${index}`);
-    return { stage: edge.stage, when: edge.when };
+    only(edge, ["stage", "when", EXTENSION], `${path}.${index}`);
+    const { stage, when, [EXTENSION]: extension } = edge;
+    if (extension === undefined) return { stage, when };
+    const { says, ...more } = Object(extension);
+    if (start || typeof says !== "string" || !LINE.test(says) || Object.keys(more).length > 0) {
+      const form = start
+        ? "an edge of start says no line, because a start leaves no result"
+        : `${EXTENSION} on an edge holds says: LINE, text of one line without white space at its end`;
+      throw refuse("unsupported", form, `${path}.${index}.${EXTENSION}`);
+    }
+    return { stage, when, says };
   });
 }
 
@@ -196,7 +207,7 @@ function only(object, supported, path) {
   const extra = Object.keys(object).find((key) => !supported.includes(key));
   if (extra === undefined) return;
   const what = extra.startsWith("x-")
-    ? `this extension is unknown here; a leaf stage takes ${EXTENSION}`
+    ? `this extension is unknown here; a leaf stage and an edge take ${EXTENSION}`
     : "this field is outside the profile";
   throw refuse("unsupported", what, `${path}.${extra}`);
 }

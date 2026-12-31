@@ -152,10 +152,10 @@ const LIMIT = { timeout: 120_000 };
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
 const EXTENSIONS = [
   null,
-  "{check: sound}",
+  "{after: sound}",
   "{before: notes}",
-  "{before: notes, check: sound}",
-  "{folder: own, before: notes, check: sound}",
+  "{before: notes, after: sound}",
+  "{folder: own, before: notes, after: sound}",
 ];
 const runArb = fc.record({
   space: fc.boolean(),
@@ -225,7 +225,7 @@ blueprint:
             core:
               worker: maker
               prompt: Do the core.
-              ${EXTENSION}: {folder: own, before: notes, check: sound}
+              ${EXTENSION}: {folder: own, before: notes, after: sound}
               to: end
           to: end
       gates:

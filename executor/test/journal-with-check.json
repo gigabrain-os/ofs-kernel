@@ -1,0 +1,38 @@
+{
+ "format": 5,
+ "schema": [
+  "CREATE TABLE compilations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT",
+  "CREATE TABLE tasks (id TEXT PRIMARY KEY, plan TEXT NOT NULL, versions TEXT NOT NULL) STRICT",
+  "CREATE TABLE commands (key TEXT PRIMARY KEY, id TEXT NOT NULL, hash TEXT NOT NULL) STRICT",
+  "CREATE TABLE events (pos INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE (id, seq)) STRICT"
+ ],
+ "compilations": [
+  ["d9589af651574128f41f6aa3e2f3ce8dd07bb9dd25990ddafe5f9b9cc4e9460e","{\"plan\":{\"worker\":\"lead\",\"start\":[{\"stage\":\"make\",\"when\":null}],\"stages\":{\"make\":{\"worker\":\"lead\",\"prompt\":\"Make it.\",\"inputs\":null,\"outputs\":null,\"check\":\"sound\",\"gates\":[],\"to\":[{\"stage\":\"end\",\"when\":null}]}},\"workspace\":false},\"workers\":{\"lead\":{\"system\":\"Lead the task.\\n\",\"model\":\"local\",\"settings\":{\"harness\":null,\"runner\":null,\"secrets\":[],\"mcpServers\":{},\"hooks\":[],\"networkPolicy\":null}},\"maker\":{\"system\":\"Make it well.\\n\",\"model\":\"local\",\"settings\":{\"harness\":null,\"runner\":null,\"secrets\":[],\"mcpServers\":{},\"hooks\":[],\"networkPolicy\":null}}},\"repositories\":[]}"],
+  ["11bf8241ca144fa26f63031aae6119411a42826ec5220c9053d8e02dbf17a265","{\"plan\":{\"worker\":\"lead\",\"start\":[{\"stage\":\"make\",\"when\":null}],\"stages\":{\"make\":{\"worker\":\"lead\",\"prompt\":\"Make it.\",\"inputs\":null,\"outputs\":null,\"check\":null,\"gates\":[{\"name\":\"review\",\"prompt\":\"Good?\",\"when\":null,\"outputs\":\"go\"}],\"to\":[{\"stage\":\"end\",\"when\":null}]}},\"workspace\":false},\"workers\":{\"lead\":{\"system\":\"Lead the task.\\n\",\"model\":\"local\",\"settings\":{\"harness\":null,\"runner\":null,\"secrets\":[],\"mcpServers\":{},\"hooks\":[],\"networkPolicy\":null}},\"maker\":{\"system\":\"Make it well.\\n\",\"model\":\"local\",\"settings\":{\"harness\":null,\"runner\":null,\"secrets\":[],\"mcpServers\":{},\"hooks\":[],\"networkPolicy\":null}}},\"repositories\":[]}"]
+ ],
+ "tasks": [
+  ["ended","d9589af651574128f41f6aa3e2f3ce8dd07bb9dd25990ddafe5f9b9cc4e9460e","{\"turn\":\"1\",\"workspace\":null,\"checks\":{\"sound\":\"1\"},\"before\":{}}"],
+  ["waiting","11bf8241ca144fa26f63031aae6119411a42826ec5220c9053d8e02dbf17a265","{\"turn\":\"1\",\"workspace\":null,\"checks\":{},\"before\":{}}"]
+ ],
+ "commands": [
+  ["ended","ended","3e40f55121b8b5eae57b7609112311857315d963ae8699cdc7c4733f62556d3f"],
+  ["waiting","waiting","bf0f2123803caf5155352a26abe7f9a2cd60febe02be20dcad28228e4602463d"]
+ ],
+ "events": [
+  [1,"ended",1,"started","{\"factory\":\"/factory\",\"request\":\"do it\",\"by\":null,\"stage\":null,\"from\":null,\"until\":null,\"workspace\":null,\"inherited\":null,\"contextWindow\":\"worker\",\"plan\":\"d9589af651574128f41f6aa3e2f3ce8dd07bb9dd25990ddafe5f9b9cc4e9460e\",\"at\":\"2026-12-31T08:57:32.364Z\"}"],
+  [2,"ended",2,"routed","{\"from\":\"start\",\"to\":\"make\",\"edge\":0,\"visit\":0,\"at\":\"2026-12-31T08:57:32.364Z\"}"],
+  [3,"ended",3,"entered","{\"stage\":\"make\",\"visit\":1,\"worker\":\"lead\",\"session\":\"ended/worker/lead\",\"at\":\"2026-12-31T08:57:32.364Z\"}"],
+  [4,"ended",4,"requested","{\"effect\":\"ended.1\",\"kind\":\"work\",\"stage\":\"make\",\"visit\":1,\"worker\":\"lead\",\"session\":\"ended/worker/lead\",\"on\":\"work\",\"index\":0,\"at\":\"2026-12-31T08:57:32.364Z\"}"],
+  [5,"ended",5,"returned","{\"effect\":\"ended.1\",\"text\":\"make 1\",\"usage\":null,\"binding\":\"turn@1\",\"elapsed\":0,\"bytes\":451,\"kind\":\"work\",\"stage\":\"make\",\"visit\":1,\"at\":\"2026-12-31T08:57:32.381Z\"}"],
+  [6,"ended",6,"requested","{\"effect\":\"ended.2\",\"kind\":\"check\",\"stage\":\"make\",\"visit\":1,\"check\":\"sound\",\"at\":\"2026-12-31T08:57:32.381Z\"}"],
+  [7,"ended",7,"returned","{\"effect\":\"ended.2\",\"ok\":true,\"binding\":\"check:sound@1\",\"elapsed\":0,\"kind\":\"check\",\"stage\":\"make\",\"visit\":1,\"at\":\"2026-12-31T08:57:32.396Z\"}"],
+  [8,"ended",8,"routed","{\"from\":\"make\",\"to\":\"end\",\"edge\":0,\"visit\":1,\"at\":\"2026-12-31T08:57:32.396Z\"}"],
+  [9,"ended",9,"completed","{\"output\":\"make 1\",\"at\":\"2026-12-31T08:57:32.396Z\"}"],
+  [10,"waiting",1,"started","{\"factory\":\"/factory\",\"request\":\"do it\",\"by\":null,\"stage\":null,\"from\":null,\"until\":null,\"workspace\":null,\"inherited\":null,\"contextWindow\":\"worker\",\"plan\":\"11bf8241ca144fa26f63031aae6119411a42826ec5220c9053d8e02dbf17a265\",\"at\":\"2026-12-31T08:57:32.417Z\"}"],
+  [11,"waiting",2,"routed","{\"from\":\"start\",\"to\":\"make\",\"edge\":0,\"visit\":0,\"at\":\"2026-12-31T08:57:32.417Z\"}"],
+  [12,"waiting",3,"entered","{\"stage\":\"make\",\"visit\":1,\"worker\":\"lead\",\"session\":\"waiting/worker/lead\",\"at\":\"2026-12-31T08:57:32.417Z\"}"],
+  [13,"waiting",4,"requested","{\"effect\":\"waiting.1\",\"kind\":\"work\",\"stage\":\"make\",\"visit\":1,\"worker\":\"lead\",\"session\":\"waiting/worker/lead\",\"on\":\"work\",\"index\":0,\"at\":\"2026-12-31T08:57:32.417Z\"}"],
+  [14,"waiting",5,"returned","{\"effect\":\"waiting.1\",\"text\":\"make 1\",\"usage\":null,\"binding\":\"turn@1\",\"elapsed\":0,\"bytes\":451,\"kind\":\"work\",\"stage\":\"make\",\"visit\":1,\"at\":\"2026-12-31T08:57:32.432Z\"}"],
+  [15,"waiting",6,"gate.opened","{\"gate\":\"waiting.v1.g0\",\"name\":\"review\",\"prompt\":\"Good?\",\"outputs\":\"go\",\"stage\":\"make\",\"visit\":1,\"at\":\"2026-12-31T08:57:32.432Z\"}"]
+ ]
+}

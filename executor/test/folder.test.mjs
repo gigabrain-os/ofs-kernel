@@ -22,7 +22,7 @@ import {
 
 // The maker leads the part and works in it, so its judge calls lie beside its own work.
 /** @param {string} [extension] What the leaf inside says. @returns {string} */
-const flow = (extension = "{folder: own, before: notes, check: sound}") => `schemaVersion: "0.2.0"
+const flow = (extension = "{folder: own, before: notes, after: sound}") => `schemaVersion: "0.2.0"
 name: sample
 workerDefaults: {model: local}
 repositories: []
@@ -34,7 +34,7 @@ blueprint:
       worker: maker
       start: {to: [{stage: plan, when: Always.}]}
       stages:
-        plan: {worker: maker, prompt: Plan it., ${EXTENSION}: {before: notes, check: sound}, to: inside}
+        plan: {worker: maker, prompt: Plan it., ${EXTENSION}: {before: notes, after: sound}, to: inside}
         inside:
           worker: maker
           prompt: Do it.
@@ -71,14 +71,14 @@ function wire(given) {
       ),
       { version: fn.version },
     );
-  const { calls, turn, checks, before, workspace } = wired;
-  assert.ok(checks.sound && before?.notes && workspace);
+  const { calls, turn, before, after, workspace } = wired;
+  assert.ok(after?.sound && before?.notes && workspace);
   return {
     calls,
     held,
     turn: Object.assign(holding(turn), { folders }),
-    checks: { sound: holding(checks.sound) },
     before: { notes: holding(before.notes) },
+    after: { sound: holding(after.sound) },
     workspace: Object.assign(holding(workspace), { bare }),
   };
 }
@@ -281,7 +281,7 @@ await test(".bare is read when a task starts, and a continuation is asked for a 
   }
 });
 
-await test("folder reaches the turn, the step and the check of the leaf that says it, on each visit, and no other call", async (t) => {
+await test("folder reaches the turn and both steps of the leaf that says it, on each visit, and no other call", async (t) => {
   const root = await scratch();
   const wired = wire();
   const host = await boot(t, join(root, "home"), wired);
@@ -291,17 +291,17 @@ await test("folder reaches the turn, the step and the check of the leaf that say
   assert.equal(events.at(-1)?.type, "completed");
   const { dir } = await host.api.read(id);
   const seen = wired.calls.map((call) => {
-    const { kind = "prompt" in call ? "?" : "text" in call ? "check" : "before" } = call;
+    const { kind = "prompt" in call ? "?" : "text" in call ? "after" : "before" } = call;
     return [call.stage ?? "workspace", "repositories" in call ? "" : kind, call.folder];
   });
   const [none, own] = [undefined, "own"];
   const round = [
     ["plan", "before", none],
     ["plan", "work", none],
-    ["plan", "check", none],
+    ["plan", "after", none],
     ["inside", "before", own],
     ["inside", "work", own],
-    ["inside", "check", own],
+    ["inside", "after", own],
   ];
   const judged = ["inside", "judge", none];
   const begun = [
@@ -342,9 +342,9 @@ await test("contextWindow beside folder changes no call", async (t) => {
 
 /** @type {[string, (x: JsonObject) => boolean][]} */
 const OPEN = [
-  ["step", (x) => x.stage === "inside" && !("kind" in x) && !("text" in x)],
+  ["step before", (x) => x.stage === "inside" && !("kind" in x) && !("text" in x)],
   ["turn", (x) => x.stage === "inside" && x.kind === "work"],
-  ["check", (x) => x.stage === "inside" && "text" in x],
+  ["step after", (x) => x.stage === "inside" && "text" in x],
 ];
 for (const [name, holds] of OPEN) {
   await test(`the ${name} of a leaf with a folder of its own has an equal input after a restart, also when turn no longer says .folders`, async (t) => {
@@ -395,11 +395,11 @@ await test("folder takes own on a leaf and nothing else, and the plan holds it o
   const root = await scratch();
   const planOf = async (/** @type {string} */ extension) =>
     JSON.stringify((await compile(await factory(root, flow(extension)))).plan.stages.inside);
-  const [head, rest] = (await planOf("{check: sound}")).split('"check":"sound"');
+  const [head, rest] = (await planOf("{after: sound}")).split('"after":"sound"');
   assert.doesNotMatch(`${head}${rest}`, /folder/);
-  assert.equal(await planOf("{folder: own}"), `${head}"check":null,"folder":"own"${rest}`);
-  const all = "{folder: own, contextWindow: own, before: notes, check: sound}";
-  const added = '"check":"sound","before":"notes","contextWindow":"own","folder":"own"';
+  assert.equal(await planOf("{folder: own}"), `${head}"folder":"own"${rest}`);
+  const all = "{folder: own, contextWindow: own, before: notes, after: sound}";
+  const added = '"before":"notes","after":"sound","contextWindow":"own","folder":"own"';
   assert.equal(await planOf(all), `${head}${added}${rest}`);
   for (const value of ["shared", "task", "Own", '""', "", "true", "[own]", "{own: true}"]) {
     await assert.rejects(planOf(`{folder: ${value}}`), refusedAt(INSIDE), value);

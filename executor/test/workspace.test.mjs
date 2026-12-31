@@ -86,7 +86,7 @@ for (const [name, object, none] of GIVEN) {
   });
 }
 
-await test("no turn, no check and no other event carries the workspace of the command", async (t) => {
+await test("no turn, no step and no other event carries the workspace of the command", async (t) => {
   const root = await scratch();
   const wired = wiring();
   const human = {};
@@ -100,7 +100,7 @@ await test("no turn, no check and no other event carries the workspace of the co
   const events = [...opened, ...(await until(api, id, seq))];
   assert.equal(events.at(-1)?.type, "completed");
   const kinds = events.filter(({ type }) => type === "requested").map(({ data }) => data.kind);
-  assert.deepEqual([...new Set(kinds)], ["workspace", "work", "check", "judge"]);
+  assert.deepEqual([...new Set(kinds)], ["workspace", "work", "after", "judge"]);
   const others = wired.calls.filter((call) => !("repositories" in call));
   assert.equal(others.length, wired.calls.length - 1);
   assert.ok(others.every((call) => !("workspace" in call)));

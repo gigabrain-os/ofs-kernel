@@ -26,26 +26,26 @@ export function request(plan, state) {
   if (state.effect === null || state.paused) return null;
   const context = { effect: state.effect, stage: placeOf(state), visit: state.visit };
   if (state.phase === "workspace") return { ...context, kind: "workspace" };
-  if (state.phase === "check") {
-    const { check } = stageOf(plan, state.stage);
-    if (check === null || state.text === null) throw broken(`no check to run at ${state.stage}`);
-    return { ...context, kind: "check", check, text: state.text };
-  }
   // A judgment at the root's start has no finished output before it, also in a continued task.
-  const prior = state.stage === null || state.last === null ? undefined : state.results[state.last];
-  const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
-  if (["before", "work"].includes(state.phase)) return workRequest(plan, state, turn);
+  const prior = state.stage === null ? undefined : lastOf(state);
+  const left = { previous: prior?.text ?? null, ...addedOf(prior), answers: prior?.answers ?? {} };
+  const turn = { ...context, ...left };
+  if (["before", "work", "after"].includes(state.phase)) return workRequest(plan, state, turn);
   const worker = leadOf(plan, scopeAt(plan, state));
   const session = sessionOf(plan, state);
   return { ...turn, kind: "judge", worker, session, prompt: conditionAt(plan, state) };
 }
 
-// The turn of a visit, or the step before it.
+// The turn of a visit, or a step before or after it: the one after it gets the text of the turn.
 /** @param {Plan} plan @param {TaskState} state @param {CallContext & Preceding} base @returns {WorkRequest} */
 function workRequest(plan, state, base) {
   const stage = stageOf(plan, state.stage);
-  const { before } = stage;
-  if (state.phase === "before" && before !== undefined) return { ...base, kind: "before", before };
+  const { phase: kind, text } = state;
+  if (kind === "before" || kind === "after") {
+    const name = stage[kind];
+    if (name === undefined) throw broken(`no step ${kind} the worker at ${state.stage}`);
+    return { ...base, kind, name, ...(text !== null && { text }) };
+  }
   if (stage.prompt === undefined) throw broken(`no work to do at ${state.stage}`);
   /** @type {TurnRequest} */
   const turn = {
@@ -90,6 +90,13 @@ function sessionOf(plan, state, leaf) {
 
 /** @param {Plan} plan @param {string | undefined} scope @returns {string} The worker of a scope. */
 const leadOf = (plan, scope) => (scope === undefined ? plan.worker : stageOf(plan, scope).worker);
+
+/** @param {TaskState} state @returns {StageResult | undefined} What the last finished visit left. */
+const lastOf = (state) => (state.last === null ? undefined : state.results[state.last]);
+
+// What the step after the worker added, as a field that is left out when there is none.
+/** @param {StageResult | undefined} result @returns {{ added?: string }} */
+const addedOf = (result) => (result?.added === undefined ? {} : { added: result.added });
 
 /** @param {Plan} plan @param {string | null} name @returns {Stage} */
 function stageOf(plan, name) {
@@ -168,6 +175,7 @@ function begin(plan, prior, input) {
     results,
     gate: null,
     output: null,
+    added: null,
     error: null,
   };
   const run = { plan, state, records: [{ type: "started", data: input.data }] };
@@ -275,18 +283,13 @@ function advance(run, call, outcome) {
     if (typeof outcome.dir !== "string") throw broken("a workspace result carries a directory");
     state.dir = outcome.dir;
     depart(run);
-  } else if (call.kind === "before" || call.kind === "work") {
+  } else if (call.kind !== "judge") {
     if (typeof outcome.text !== "string") throw broken(`a ${call.kind} result carries text`);
+    if (call.kind === "after") return complete(run, outcome.text);
     state.text = outcome.text;
     if (call.kind === "before") ask(run, "work", 0);
-    else if (stageOf(run.plan, state.stage).check === null) complete(run);
-    else ask(run, "check", 0);
-  } else if (call.kind === "check") {
-    if (outcome.ok === true) complete(run);
-    else {
-      const next = "Start a new task with a request the check accepts.";
-      fail(run, "check", outcome.reason ?? `check ${call.check} refused the result`, next);
-    }
+    else if (stageOf(run.plan, state.stage).after === undefined) complete(run);
+    else ask(run, "after", 0);
   } else if (state.phase === "gate") {
     // A judge said whether the condition of this gate or edge holds.
     if (outcome.yes === true) openGate(run, state.index);
@@ -295,12 +298,13 @@ function advance(run, call, outcome) {
   else leave(run, state.index + 1);
 }
 
-// The work of this visit is finished: its turn returned and its check, if any, passed.
-/** @param {Run} run */
-function complete(run) {
+// The work of this visit is finished: its turn returned and the step after it, if any, too.
+/** @param {Run} run @param {string} [added] */
+function complete(run, added) {
   const { state } = run;
   if (state.stage === null || state.text === null) throw broken("no work to complete");
-  state.results[state.stage] = { visit: state.visit, text: state.text, answers: {} };
+  const { visit, text } = state;
+  state.results[state.stage] = { visit, text, ...(added !== undefined && { added }), answers: {} };
   state.last = state.stage;
   state.text = null;
   visitGates(run, 0);
@@ -330,16 +334,24 @@ function openGate(run, index) {
   note(run, "gate.opened", { gate: state.gate.id, name, prompt, outputs, ...context });
 }
 
-// Evaluate the outgoing edges of the current position from `index`; the first true one is taken.
-/** @param {Run} run @param {number} index */
-function leave(run, index) {
+// Evaluate the outgoing edges of the current position from `from`; the first true one is taken.
+// One that says a line is true when the first line of what the stage left is that line, less the
+// white space at its end; the others are judged.
+/** @param {Run} run @param {number} from */
+function leave(run, from) {
   const { state } = run;
-  const edge = edgesOf(run.plan, state)[index];
+  const edges = edgesOf(run.plan, state);
+  const { text = "", added = text } = lastOf(state) ?? {};
+  const line = (added.split("\n", 1)[0] ?? "").trimEnd();
+  const open = edges.findIndex(({ says = line }, index) => index >= from && says === line);
+  const edge = edges[open];
   if (edge === undefined) {
     const next = "Start a new task, or add a condition that covers this result to the factory.";
-    fail(run, "worker", `no condition of ${placeOf(state)} held`, next);
-  } else if (edge.when === null) route(run, index);
-  else ask(run, "edge", index);
+    const compared = edges.some(({ says }) => says !== undefined);
+    const shown = compared ? `, and the line is ${JSON.stringify(line.slice(0, 200))}` : "";
+    fail(run, "worker", `no condition of ${placeOf(state)} held${shown}`, next);
+  } else if (edge.when === null || edge.says !== undefined) route(run, open);
+  else ask(run, "edge", open);
 }
 
 /** @param {Run} run @param {number} index */
@@ -347,7 +359,9 @@ function route(run, index) {
   const { state } = run;
   const edge = edgesOf(run.plan, state)[index];
   if (edge === undefined) throw broken(`no edge ${index} to follow`);
-  note(run, "routed", { from: placeOf(state), to: edge.stage, edge: index, visit: state.visit });
+  const { stage: to, says } = edge;
+  const way = { from: placeOf(state), to, edge: index, visit: state.visit };
+  note(run, "routed", says === undefined ? way : { ...way, says });
   // An edge to end leaves the scope around the stage, and at the root the task.
   const around = state.stage === null ? undefined : stageOf(run.plan, state.stage).scope;
   if (edge.stage !== END) enter(run, edge.stage);
@@ -355,17 +369,18 @@ function route(run, index) {
   else enter(run, around, true);
 }
 
-// The task completes with the text of its last finished visit.
+// The task completes with the text of its last finished visit and what was added to it.
 /** @param {Run} run */
 function conclude(run) {
   const { state } = run;
-  state.output = state.last === null ? "" : (state.results[state.last]?.text ?? "");
-  run.records.push({ type: "completed", data: { output: state.output } });
+  const result = lastOf(state);
+  Object.assign(state, { output: result?.text ?? "", ...addedOf(result) });
+  run.records.push({ type: "completed", data: { output: state.output, ...addedOf(result) } });
   finish(run, "completed");
 }
 
 // Come to a stage. A scope stage begins at its own start, which counts no visit. Entering a leaf
-// counts one, and so does leaving a scope, whose result is the last text finished inside it.
+// counts one, and so does leaving a scope, whose result is what the last visit inside it left.
 /** @param {Run} run @param {string} stage @param {boolean} [left] */
 function enter(run, stage, left) {
   const { state } = run;
@@ -384,8 +399,9 @@ function enter(run, stage, left) {
     return ask(run, before === undefined ? "work" : "before", 0);
   }
   note(run, "exited", { stage, visit: state.visit });
-  state.text = state.last === null ? null : (state.results[state.last]?.text ?? null);
-  complete(run);
+  const inside = lastOf(state);
+  state.text = inside?.text ?? null;
+  complete(run, inside?.added);
 }
 
 // Issue the one outstanding request of the task under the next effect ID.
@@ -402,11 +418,9 @@ function ask(run, phase, index) {
   const detail =
     call.kind === "workspace"
       ? {}
-      : call.kind === "check"
-        ? { check: call.check }
-        : call.kind === "before"
-          ? { before: call.before }
-          : { worker: call.worker, session: call.session, on: phase, index };
+      : "name" in call
+        ? { [kind]: call.name }
+        : { worker: call.worker, session: call.session, on: phase, index };
   note(run, "requested", { effect, kind, stage, visit, ...detail });
 }
 

@@ -352,19 +352,24 @@ await test("the stored compilations are those of the committed starts, and a res
   );
 });
 
-// Recorded from the build before nested scopes (DECISIONS.md 13): a factory without them
-// compiles to the text it compiled to before.
+// A factory without nested scopes compiled to one text from before them (DECISIONS.md 13) until the
+// check went out of every plan (DECISIONS.md 24). These are the hashes since then.
 const FLAT = {
-  writing: "f4da79ac75f8fdf85ac384c7d794a641c147a240a2ae5b0da18c28e25e1ad61b",
-  maintenance: "2711fb8b75140a75ef1a7c2813b8b74bb6b9f4ebb86fe3a5186b163a2e3d9c20",
-  repair: "f02ef27638a53e6fd5aaf45ef655e4ea4b3d0fe4cdd466f5ebc21574dcc7e34e",
-  listing: "ac385bd0bf006cc7b7864a382425c2f48f1310f2f0c0dc262770565e280fc6f0",
+  writing: "49ff5fd545c236c38dc5864776605bc25b8649b3ca360ae95f71d83be570d0fe",
+  maintenance: "7b357e69acdb8719f1345c8863075d93bdac907b8a493c6997e9fe3fe4289067",
+  repair: "68101ccfd8dbbc718373b4b3725934783e7222cee352075765b9c8122ee77391",
+  listing: "3b14b8f36e7b49530926c211b4dbe15c588db8996623c75f3e062e149c79bcf6",
 };
 
-await test("each flat fixture keeps the compilation hash it had before nested scopes, as plan on started", async (t) => {
+await test("each flat fixture has the compilation hash recorded here, as plan on started", async (t) => {
   const wired = wiring();
-  const checks = { parses: wired.checks.sound };
-  const api = await open({ ...wired, checks, home: join(await scratch(), "home"), human: {} });
+  const sound = /** @type {TrustedFunction} */ (wired.after?.sound);
+  const api = await open({
+    ...wired,
+    after: { parses: sound },
+    home: join(await scratch(), "home"),
+    human: {},
+  });
   t.after(() => api.close());
   /** @type {Record<string, unknown>} */
   const plans = {};

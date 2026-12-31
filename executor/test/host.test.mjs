@@ -352,16 +352,16 @@ await test("a function that rejects fails the task; uncertain keeps its code and
   assert.doesNotMatch(plain?.next ?? "", /effect/, "there is nothing to look for");
 });
 
-await test("repositories without a workspace function, and a check without a binding, are unbound", async (t) => {
+await test("repositories without a workspace function, and a step without a binding, are unbound", async (t) => {
   const root = await scratch();
-  const { turn, checks, calls } = wiring();
-  const { api } = await boot(t, join(root, "home"), { turn, checks });
+  const { turn, after, calls } = wiring();
+  const { api } = await boot(t, join(root, "home"), { turn, after });
   const dir = await factory(root, FACTORIES.checked);
   await assert.rejects(api.send(start(dir)), refusal("unbound"));
-  const bare = await open({ ...wiring(), checks: {}, home: join(root, "other"), human: {} });
+  const bare = await open({ ...wiring(), after: {}, home: join(root, "other"), human: {} });
   t.after(() => bare.close());
   await assert.rejects(bare.send(start(dir)), (error) => {
-    assert.equal(Object(error).path, `factory.yaml.blueprint.stages.make.${EXTENSION}.check`);
+    assert.equal(Object(error).path, `factory.yaml.blueprint.stages.make.${EXTENSION}.after`);
     return refusal("unbound")(error);
   });
   assert.equal(calls.length, 0);
@@ -394,13 +394,13 @@ await test("a workspace is prepared once and kept across a restart; results and 
   assert.equal(rework?.previous, "show 2");
   assert.deepEqual(rework?.answers, said);
   assert.deepEqual(rework?.results, {
-    make: { visit: 1, text: "make 1", answers: {} },
+    make: { visit: 1, text: "make 1", added: "sound 1", answers: {} },
     show: { visit: 2, text: "show 2", answers: said },
   });
   assert.equal(rework?.session, before.calls.find((call) => call.stage === "make")?.session);
-  const check = after.calls.find((call) => "text" in call && !("kind" in call));
+  const step = after.calls.find((call) => "text" in call && !("kind" in call));
   assert.deepEqual(
-    [check?.text, check?.visit, Object.keys(/** @type {object} */ (check?.results))],
+    [step?.text, step?.visit, Object.keys(/** @type {object} */ (step?.results))],
     ["make 3", 3, ["make", "show"]],
   );
 });
@@ -416,7 +416,7 @@ await test("a changed binding holds a task at its gate and the pinned version re
 
   for (const changed of ["sound", "turn"]) {
     const wired = wiring();
-    const fn = changed === "turn" ? wired.turn : wired.checks?.sound;
+    const fn = changed === "turn" ? wired.turn : wired.after?.sound;
     Object.assign(/** @type {object} */ (fn), { version: "2" });
     const human = {};
     const held = await open({ ...wired, home, human });
@@ -584,7 +584,7 @@ await test("records carry what reproduces and measures a call, and keep prompts 
     returned.map((data) => [data.kind, data.binding, data.usage, "bytes" in data]),
     [
       ["work", "turn@1", usage, true],
-      ["check", "check:sound@1", undefined, false],
+      ["after", "after:sound@1", undefined, false],
       ["work", "turn@1", null, true],
     ],
   );
@@ -633,12 +633,12 @@ await test("open refuses wiring that API 1 does not describe", async (t) => {
     ["turn", { turn: versioned("") }],
     ["turn", { turn: versioned(7) }],
     ["turn", { turn: { version: "1" } }],
-    ["checks", { checks: null }],
-    ["checks", { checks: 7 }],
-    ["checks.sound", { checks: { sound: () => ({ ok: true }) } }],
     ["before", { before: null }],
     ["before", { before: 7 }],
     ["before.notes", { before: { notes: () => ({ text: "" }) } }],
+    ["after", { after: null }],
+    ["after", { after: 7 }],
+    ["after.sound", { after: { sound: () => ({ text: "" }) } }],
     ["workspace", { workspace: null }],
     ["limits", { limits: null }],
     ["limits", { limits: 7 }],
