@@ -746,8 +746,9 @@ await test("a client stops at a question, shows it with its choices, and the ans
   const dir = await factory(root, FACTORIES.gated);
   const { out, code } = await ofsHere(["start", dir, "write"]);
   const id = idOf(out);
-  const since = /^waits for question on person since (\S+)$/m.exec(out)?.[1];
-  const gate = /--gate (\S+)$/m.exec(out)?.[1];
+  const record = (await ofsHere(["watch", id, "--json"])).out.trim().split("\n");
+  const began = record.map((line) => JSON.parse(line)).find(({ type }) => type === "wait.began");
+  const { at: since, gate } = began.data;
   const lines = [
     `task ${id} is waiting at draft`,
     `waits for question on person since ${since}`,

@@ -688,8 +688,9 @@ try{
   await api.send(say13,human);
   a.deepEqual(stopped13,[effect13]);
   const ask13=await until(own13.id,'waiting');
+  const opened13=async()=>{for await(const e of api.watch(own13.id))if(e.type==='gate.opened')return e.data.at};
   a.equal(ask13.gate.name,'decision');
-  a.deepEqual(ask13.waits,{for:'decision',who:'person',says:ask13.gate.prompt,since:ask13.waits.since});
+  a.deepEqual(ask13.waits,{for:'decision',who:'person',says:ask13.gate.prompt,since:await opened13()});
   const next13=calls.slice(judges13).filter(x=>x.task===own13.id);
   a.deepEqual(next13.map(x=>[x.kind,x.stage,x.previous]),[['work','approve','closed\nBy hand']],'a person chose the way, and nobody judges it');
   a.deepEqual(next13[0].answers,{'Wait until it is merged.':{text:'closed',note:'By hand'}});

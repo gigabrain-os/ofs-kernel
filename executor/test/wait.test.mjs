@@ -74,6 +74,7 @@ for (const [index, kind] of KINDS.entries()) {
 
       t.mock.timers.tick(1_000_000);
       report({ seen: "progress starts no clock while it waits" });
+      report({ waiting: said });
       t.mock.timers.tick(1_000_000);
       assert.deepEqual(await rest(id), now, "both clocks rest");
       report({ waiting: null, by: "user:ana" });
@@ -682,6 +683,28 @@ await test("of an answer and the text of the call the one committed first counts
     [calls[3]?.input.stage, calls[3]?.input.previous, calls[3]?.input.answers],
     ["next", "merged\nby the script", {}],
   );
+});
+
+await test("who watches sees an answer before what is sent as its call is aborted", async (t) => {
+  const { start, call, host, answer, send, story } = await stage(t, waitingFor("next"));
+  const id = await start();
+  const { report, signal } = await call(0);
+  report({ waiting: { for: "merge" } });
+  const { seq } = await host().read(id);
+  const live = host().watch(null, seq)[Symbol.asyncIterator]();
+  const first = live.next();
+  /** @type {Promise<unknown> | undefined} */
+  let paused;
+  signal.addEventListener("abort", () => {
+    paused = send("pause", id);
+  });
+  await answer(id, { text: "next" });
+  await paused;
+  const seen = [(await first).value?.type];
+  const types = (await story(id, seq)).map(([type]) => type);
+  while (seen.length < types.length) seen.push((await live.next()).value?.type);
+  assert.deepEqual(seen, types);
+  assert.equal(types.at(-1), "paused");
 });
 
 await test("until the aborted call has settled no other is made for the task", async (t) => {

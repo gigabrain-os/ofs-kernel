@@ -313,12 +313,13 @@ export class Runtime {
     for (const { type } of events) task.at[type] = at;
     if (FINAL.includes(task.state.status)) this.#unfinished.delete(task.id);
     else this.#unfinished.set(task.id, task);
+    // First, since whoever hears an abort may send a command of its own.
+    this.#feeds.publish(events);
     // A call the task no longer waits for is aborted, and is in the way until its function settles.
     if (task.running !== null && task.running.effect !== step.request?.effect) {
       task.running.effect = null;
       task.running.abort.abort();
     }
-    this.#feeds.publish(events);
     // Dispatch waits for the next turn of the event loop, after the commit is visible to watchers.
     setImmediate(() => this.#dispatch(task));
   }
@@ -357,7 +358,9 @@ export class Runtime {
       const size = turn ? { bytes: Buffer.byteLength(JSON.stringify(input)) } : {};
       /** @type {Reported} */
       const report = (data, waiting) => {
-        if (waiting !== null) this.#record(task, reduce(task.pinned.plan, task.state, waiting));
+        const step = waiting && reduce(task.pinned.plan, task.state, waiting);
+        if (step?.records.length) this.#record(task, step);
+        else if (step) task.state = step.state;
         const item = { ...data, effect, stage, visit };
         this.#feeds.publish([{ id: task.id, type: "progress", data: item }]);
       };
