@@ -50,6 +50,7 @@ const turn=async (x,signal,report)=>{
   return {text:x.stage};
 };
 turn.version=check.version=notes.version=workspace.version='1';
+turn.folders=true;
 async function boot(){
   human={};
   api=await open({home:join(root,'home'),human,turn,checks:{parses:check},before:{notes},workspace});
@@ -446,6 +447,68 @@ try{
   await mutate('repeated-word',gate('prompt: Classify','go | go'),'unsupported');
   await mutate('idle-answer',gate('prompt: Return urgent','go | stop'),'unsupported');
   console.log('ok: invalid and unsupported inputs refused before dispatch');
+  // Without repositories, a function that does not say .bare is never called: every task above ran like this.
+  a.ok(spaces.every(x=>x.repositories.length>0));
+  const plain=await api.send(start('listing','plain')),ask7=await until(plain.id,'waiting');
+  a.ok(calls.filter(x=>x.task===plain.id).every(x=>x.dir===null && !('folder' in x)));
+  await api.close();api=null;
+  workspace.bare=true;
+  await boot();
+  const before8=spaces.length;
+  await api.send({kind:'answer',key:'plain-1',id:plain.id,gate:ask7.gate.id,text:'publish'},human);
+  a.ok(!('dir' in await until(plain.id,'completed')));
+  a.ok(calls.filter(x=>x.task===plain.id).every(x=>x.dir===null));
+  a.equal(spaces.length,before8,'a task that started without a directory stays without');
+  const next8=await api.send({...start('listing','plain-next'),from:plain.id});
+  a.ok((await until(next8.id,'waiting')).dir);
+  a.deepEqual(spaces.at(-1).from,{task:plain.id,dir:null});
+  a.deepEqual(spaces.at(-1).repositories,[]);
+  a.equal(spaces.length,before8+1);
+  await bad(api.send({...start('listing','plain-wish'),workspace:{}}),'invalid');
+  await api.send({kind:'cancel',key:'plain-next-stop',id:next8.id},human);
+  await until(next8.id,'cancelled');
+  console.log('ok: a task without repositories has a directory when the workspace function says it makes one, and only then');
+
+  const placed=join(fixtures,'placed');
+  await cp(join(fixtures,'listing'),placed,{recursive:true});
+  const shared9=await readFile(join(placed,'factory.yaml'),'utf8');
+  // The leaf is of the worker that leads the scope, so its judge calls are beside its own.
+  await writeFile(join(placed,'factory.yaml'),shared9
+    .replace('      prompt: Summarize',`      ${EXT}: {folder: own, before: notes, check: tidy}\n      prompt: Summarize`));
+  const tidied=[],tidy=async x=>{tidied.push(x);return {ok:true}};
+  tidy.version='1';
+  await api.close();
+  human={};
+  api=await open({home:join(root,'home'),human,turn,checks:{parses:check,tidy},before:{notes},workspace});
+  const own9=await api.send(start('placed')),ask9=await until(own9.id,'waiting');
+  await api.send({kind:'answer',key:'placed-back',id:own9.id,gate:ask9.gate.id,text:'revise'},human);
+  const again9=await until(own9.id,'waiting',ask9.seq+1);
+  await api.send({kind:'answer',key:'placed-on',id:own9.id,gate:again9.gate.id,text:'publish'},human);
+  const {dir:dir9}=await until(own9.id,'completed');
+  const of9=calls.filter(x=>x.task===own9.id),there=x=>x.kind==='work' && x.stage==='approve';
+  a.equal(of9.filter(there).length,2);
+  a.ok(of9.every(x=>there(x)?x.folder==='own':!('folder' in x)),'the turns of that leaf alone, no judge call');
+  a.ok(of9.filter(there).every(x=>x.session===`${own9.id}/approve`));
+  a.ok(of9.filter(x=>x.kind==='judge').every(x=>x.session===`${own9.id}/worker/lead`));
+  a.ok(of9.every(x=>x.dir===dir9),'dir is the task\'s in every call');
+  const steps9=briefed.filter(x=>x.task===own9.id);
+  a.deepEqual([steps9.length,tidied.length],[2,2]);
+  a.ok([...steps9,...tidied].every(x=>x.folder==='own' && x.dir===dir9));
+  a.ok(!('folder' in spaces.at(-1)));
+  const say=(name,words,code='unsupported')=>mutate(name,s=>s.replace('prompt: Classify',`${EXT}: {${words}}\n      prompt: Classify`),code);
+  await say('folder-shared','folder: shared');
+  await say('folder-true','folder: true');
+  await say('folder-null','folder: null');
+  await scoped('scope-folder',s=>s.replace('      start: {to: compose}',`      ${EXT}: {folder: own}\n      start: {to: compose}`),'unsupported');
+  console.log('ok: a leaf with a folder of its own: its turn, step and check are told, and it has a session of its own');
+
+ 
+  await api.close();api=null;
+  delete turn.folders;
+  await boot();
+  await say('folder-unheeded','folder: own');
+  await say('folder-unheeded-both','folder: own, contextWindow: own');
+  console.log('ok: a folder of its own is refused when the turn function does not say that it heeds it');
 }finally{
   clearTimeout(timeout);
   await api?.close();
