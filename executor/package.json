@@ -10,7 +10,8 @@
   },
   "exports": {
     ".": "./src/host/index.mjs",
-    "./cli": "./src/cli/main.mjs"
+    "./cli": "./src/cli/main.mjs",
+    "./ofs": "./src/ofs/index.mjs"
   },
   "bin": {
     "ofs": "src/cli/main.mjs"

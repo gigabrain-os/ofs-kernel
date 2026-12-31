@@ -189,6 +189,9 @@ and exit 1.
   beside the command opens it itself and lends it: `run({kernel, human}, argv)`, with the `human`
   it gave to `open()`. The command then runs on that kernel and leaves it open. Its home is
   chosen, so `--home` is `invalid`.
+- The package exports `./ofs` too: `compile(dir)` gives the plan and the workers of a factory, or
+  rejects with what `start` would refuse, so whoever shows or checks a factory reads it as the
+  kernel does.
 - `ofs start DIR REQUEST --from TASK --stage NAME` continues a task that has ended, with the
   results it had, and enters at that stage. Each may be given alone; they are `from` and `stage`
   of the start command.
