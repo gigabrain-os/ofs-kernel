@@ -11,7 +11,7 @@ import { reduce } from "../src/engine/reduce.mjs";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
 import { settings } from "./property.mjs";
-import { factory, firstInputs, scratch, turns, wiring } from "./support.mjs";
+import { EXTENSION, factory, firstInputs, scratch, turns, wiring } from "./support.mjs";
 
 const WORKERS = ["hand", "aide", "mate", "peer"];
 const WORKER = "---\ndescription: Works in a part.\n---\nDo your part.\n";
@@ -20,6 +20,7 @@ const HEAD = { schemaVersion: "0.2.0", name: "sample", workerDefaults: { model: 
 const PLACELESS = ["started", "prepared", "completed", "cancelled"];
 
 const leafArb = fc.record({
+  own: fc.boolean(),
   worker: fc.nat(5),
   gate: fc.constantFrom(0, 0, 1, 2),
   back: fc.nat(2),
@@ -29,6 +30,7 @@ const leafArb = fc.record({
 /** @param {fc.Arbitrary<ScopeShape>} inner @returns {fc.Arbitrary<ScopeShape>} */
 const scopeArb = (inner) =>
   fc.record({
+    own: fc.constant(false),
     worker: fc.nat(3),
     gate: fc.constantFrom(0, 0, 1, 2),
     back: fc.nat(2),
@@ -52,7 +54,7 @@ const runArb = fc.record({
 });
 
 /** @type {ScopeShape} */
-const LEAF = { worker: 0, gate: 0, back: 0, start: 0, kids: null };
+const LEAF = { own: false, worker: 0, gate: 0, back: 0, start: 0, kids: null };
 /** @param {number} gate @param {ScopeShape[]} kids @returns {ScopeShape} */
 const part = (gate, kids) => ({ ...LEAF, gate, kids });
 const DRAWN = { bias: 0, entry: null, until: null, cut: 0 };
@@ -102,7 +104,8 @@ function build(root) {
       const inside = parent === null ? ["lead", ...WORKERS] : [lead, lead, ...WORKERS];
       const pool = kid.kids === null ? inside : free;
       const worker = pool[kid.worker % pool.length] ?? "";
-      placed[name] = { parent, worker, nested: kid.kids !== null, depth: staff.length };
+      const nested = kid.kids !== null;
+      placed[name] = { parent, worker, own: kid.own, nested, depth: staff.length };
       const when = kid.gate === 2 ? { when: "A review is due." } : {};
       const review = { review: { prompt: "Good?", ...when, outputs: "go | redo" } };
       const judged = [
@@ -112,7 +115,7 @@ function build(root) {
       ];
       const body =
         kid.kids === null
-          ? { prompt: `Do ${name}.` }
+          ? { prompt: `Do ${name}.`, ...(kid.own && { [EXTENSION]: { contextWindow: "own" } }) }
           : scopeOf({ start: kid.start, kids: kid.kids }, [...staff, worker], name);
       const gated = kid.gate === 0 ? { to: next } : { gates: review, to: judged };
       stages[name] = { worker, ...body, ...gated };
@@ -218,15 +221,14 @@ function replay(plan, { id, events, calls, snapshot }) {
 }
 
 // Who works or judges at a place and in which session, read from the generated blueprint: the
-// worker of the scope around the place judges in that scope's session, and a leaf it staffs
-// itself works there too; any other leaf has a session of its own.
+// worker of the scope around the place judges, every worker does all it does in one session, and
+// a leaf that asks for a context window of its own has a session of its own.
 /** @param {Record<string, Placed>} placed @param {string} id @param {{ stage: string, around: string | null, kind: unknown }} at */
 function staffOf(placed, id, { stage, around, kind }) {
   const lead = around === null ? "lead" : placed[around]?.worker;
-  const session = `${id}/${around ?? "foreman"}`;
-  if (kind === "judge") return [lead, session];
-  const own = placed[stage]?.worker;
-  return [own, own === lead ? session : `${id}/${stage}`];
+  if (kind === "judge") return [lead, `${id}/worker/${lead}`];
+  const { worker, own } = placed[stage] ?? {};
+  return [worker, own ? `${id}/${stage}` : `${id}/worker/${worker}`];
 }
 
 // The input of a call has what its requested record names, and no call input names a scope.

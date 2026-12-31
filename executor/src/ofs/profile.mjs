@@ -136,21 +136,22 @@ function supportedStage(stage, path) {
   return { worker, ...held, ...supportedScope(scope, path) };
 }
 
-// The extension names functions of the host and carries nothing else. The plan has a field that
-// came after check only where a leaf has it, so every other factory keeps its hash.
-/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "check" | "before">} */
+// The extension names functions of the host and may ask for a context window of the leaf's own.
+// A field newer than check stands in the plan only where a leaf has it: others keep their hash.
+/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "check" | "before" | "contextWindow">} */
 function supportedExtension(extension, path) {
   if (extension === undefined) return { check: null };
   const given = Object.entries(Object(extension));
   const fits = given.every(([field, name]) => {
+    if (field === "contextWindow") return name === "own";
     return ["check", "before"].includes(field) && typeof name === "string" && name.trim() !== "";
   });
   if (!fits || given.length === 0) {
-    const form = `${EXTENSION} names functions of the host as {check: NAME, before: NAME}`;
+    const form = `${EXTENSION} holds check: NAME, before: NAME or contextWindow: own`;
     throw refuse("unsupported", form, path);
   }
-  const { check = null, before } = /** @type {Partial<Stage>} */ (extension);
-  return before === undefined ? { check } : { check, before };
+  const { check = null, before, contextWindow } = /** @type {Partial<Stage>} */ (extension);
+  return { check, ...(before && { before }), ...(contextWindow && { contextWindow }) };
 }
 
 /** @param {string} name @param {DeclaredGate} gate @param {string} path @param {boolean} conditional @returns {Gate} */

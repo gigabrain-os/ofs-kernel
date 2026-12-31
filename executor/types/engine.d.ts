@@ -26,10 +26,14 @@ type StageResult = { visit: number; text: string; answers: Record<string, Answer
 
 type OpenGate = { id: string; name: string; prompt: string; outputs: string };
 
+type ContextWindow = "worker" | "stage";
+
 type TaskState = {
   id: string;
   /** The first task of the chain this one continues, itself when it continues none. */
   chain: string;
+  /** What the sessions of the chain stand for: a worker, or a stage in one begun before workers shared them. */
+  contextWindow: ContextWindow;
   /** The task this one continues and the directory recorded for it. */
   from: { task: string; dir: string | null } | null;
   /** The stage the start command named to enter at. */
@@ -82,6 +86,7 @@ type Started = {
     until?: string | null;
     workspace?: JsonObject | null;
     inherited?: Inherited | null;
+    contextWindow?: ContextWindow;
     plan?: string;
   };
 };

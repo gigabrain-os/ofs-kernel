@@ -39,6 +39,7 @@ function stageArb(targets, conditional) {
       outputs: guidance,
       check: fc.option(fc.constant("sound"), { nil: null }),
       before: fc.constant("notes"),
+      contextWindow: fc.constant(/** @type {const} */ ("own")),
       gates: fc
         .array(gate, { maxLength: 3 })
         .map((gates) => gates.map((entry, index) => ({ name: GATES[index] ?? "", ...entry }))),
@@ -97,6 +98,8 @@ const choiceArb = fc.record({
   text: fc.constantFrom("one", "two", "three"),
 });
 const scriptArb = fc.record({
+  // The rule its sessions follow, none in a task begun before workers shared one.
+  window: fc.constantFrom(undefined, /** @type {ContextWindow} */ ("worker"), "stage"),
   // What a judge says: as drawn, always the same, or whatever keeps the task away from end.
   judge: fc.constantFrom("drawn", "drawn", "yes", "no", "loop"),
   cancelAt: fc.oneof(fc.constant(null), fc.constant(null), fc.nat(60)),
@@ -132,7 +135,7 @@ const ROUND = {
 function scripted(given, at = () => ({})) {
   const choice = { move: "settle", yes: true, ok: true, pick: 0, text: "one" };
   const choices = Array.from({ length: 300 }, (_, index) => ({ ...choice, ...at(index) }));
-  return { judge: "yes", cancelAt: null, failAt: null, choices, ...given };
+  return { window: "worker", judge: "yes", cancelAt: null, failAt: null, choices, ...given };
 }
 
 // One script for each way ROUND can end.
@@ -149,10 +152,10 @@ const EVERY_END = [
 // ROUND ends after three calls; there is one remark before them and the rest follow the end.
 const REMARKED = scripted({}, (index) => ({ move: index > 0 && index < 4 ? "settle" : "remark" }));
 
-/** @param {TaskState | null} state @returns {EngineInput} */
-function started(state) {
+/** @param {TaskState | null} state @param {ContextWindow} [contextWindow] @returns {EngineInput} */
+function started(state, contextWindow) {
   const data = { factory: "/f", request: "r", by: state === null ? null : "user:again" };
-  return { type: "started", id: ID, data };
+  return { type: "started", id: ID, data: contextWindow ? { ...data, contextWindow } : data };
 }
 
 /** @param {string} gate @param {unknown} text @param {string | null} note @returns {EngineInput} */
@@ -254,9 +257,10 @@ function freshVisit() {
 
 /** Follows the records of a task and holds each one to the plan. */
 class Walk {
-  /** @param {Plan} plan */
-  constructor(plan) {
+  /** @param {Plan} plan @param {ContextWindow} [window] */
+  constructor(plan, window) {
     this.plan = plan;
+    this.window = window;
     this.effects = 0;
     this.visit = 0;
     /** @type {string | null} */
@@ -274,6 +278,15 @@ class Walk {
     this.vetoed = false;
     /** @type {Record<string, StageResult>} The latest finished result of each stage. */
     this.results = {};
+  }
+
+  // Where a worker works at a leaf of this plan, or judges when none is named.
+  /** @param {string} [stage] @returns {string} */
+  session(stage) {
+    const { worker = this.plan.worker, contextWindow } = this.plan.stages[stage ?? ""] ?? {};
+    if (contextWindow === "own") return `${ID}/${stage}`;
+    if (this.window === "worker") return `${ID}/worker/${worker}`;
+    return `${ID}/${worker === this.plan.worker ? "foreman" : stage}`;
   }
 
   get gates() {
@@ -441,8 +454,7 @@ class Walk {
     assert.ok(this.visit <= LAST_VISIT, "no task reaches visit 33");
     const stage = this.heading ?? "";
     const worker = this.plan.stages[stage]?.worker;
-    const session = `${ID}/${worker === this.plan.worker ? "foreman" : stage}`;
-    assert.deepEqual(data, { stage, visit: this.visit, worker, session });
+    assert.deepEqual(data, { stage, visit: this.visit, worker, session: this.session(stage) });
     this.stage = stage;
     this.heading = null;
     this.at = freshVisit();
@@ -493,7 +505,7 @@ function invariants({ state, request }, walk) {
   if (request.kind === "before") return;
   const stage = request.kind === "work" ? walk.plan.stages[request.stage] : undefined;
   const worker = stage?.worker ?? walk.plan.worker;
-  const session = `${ID}/${worker === walk.plan.worker ? "foreman" : request.stage}`;
+  const session = walk.session(request.kind === "work" ? request.stage : undefined);
   assert.deepEqual([request.worker, request.session], [worker, session]);
 }
 
@@ -540,7 +552,7 @@ function drawn(plan, step, script, index, last) {
 // The same run without the checker: the inputs the packet takes, and the records they left.
 /** @param {Plan} plan @param {Script} script @returns {{ step: Step, records: EngineRecord[] }} */
 function play(plan, script) {
-  let step = reduce(plan, null, started(null));
+  let step = reduce(plan, null, started(null, script.window));
   const records = [...step.records];
   for (const index of script.choices.keys()) {
     const input = drawn(plan, step, script, index, null);
@@ -553,8 +565,8 @@ function play(plan, script) {
 
 /** @param {Plan} plan @param {Script} script @returns {Step} */
 function run(plan, script) {
-  const walk = new Walk(plan);
-  const first = started(null);
+  const walk = new Walk(plan, script.window);
+  const first = started(null, script.window);
   /** @type {EngineInput[]} */
   const taken = [first];
   let step = reduce(plan, null, first);

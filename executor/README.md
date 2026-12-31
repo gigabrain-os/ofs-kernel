@@ -40,6 +40,12 @@ is called before the turn with `effect`, `task`, `stage`, `visit`, `request`, `d
 as a call of kind `before` and, once recorded, never made again for the visit. One that rejects or
 returns anything else fails the task before the turn is asked for.
 
+A worker has one session for a task and those that continue it, `CHAIN/worker/NAME`: all its stages
+and all it judges share that context window. A leaf with `x-ref: {contextWindow: own}` has one of
+its own, `CHAIN/LEAF`, kept over its visits. A task begun before workers shared a session, and every
+task that continues it, keeps the names it had; `started` says which with `contextWindow`, `worker`
+or `stage`.
+
 `start` takes four optional fields. `stage` begins the task at that stage, past the root's
 `start.to`: a leaf is entered on visit 1, a scope stage begins at its own start. `from` names an
 ended task of the home: the new task has its own ID, pins the factory as it is now, begins from
@@ -74,8 +80,7 @@ scope a task is in follows from the stage it is at.
   by the scope's worker, calls and records there say stage `start` with `scope` naming the
   scope stage, and the snapshot's `stage` is the scope stage.
 - The worker of a scope judges its start edges and the gates and edges of the stages directly
-  inside it, in one session named after the scope stage. A leaf staffed by that worker works in
-  the same session; any other leaf has a session named after itself.
+  inside it, in the session that worker has for the whole task.
 - An edge to `end` inside a scope leaves it. That is one visit of the scope stage and one
   `exited {stage, visit}` record. The scope's result is the text of the last visit finished
   inside it; its own gates and edges follow, judged by the worker of the scope around it.
@@ -150,7 +155,7 @@ and exit 1.
 | Worker settings | For every worker the compiler resolves `{harness, runner, secrets, mcpServers, hooks, networkPolicy}` by one rule: a declared value replaces the level above whole, an omitted or null one takes it. The level above is `workerDefaults`, then the root for `secrets` and `mcpServers`; the root for `networkPolicy`; the root's hooks are appended. They are stored in the compilation and handed to `turn` as `settings`. The executor acts on none of them and loads nothing they name; `x-` keys inside a harness, an MCP server, a hook source or a network policy are handed on as written | A start whose blueprint names a worker with a harness, a runner, a network policy, or nonempty secrets, MCP servers or hooks, when `turn.enforces` lacks that name → `unsupported`, before anything is recorded. `turn.enforces` that is not an array of distinct names of the six → `open` fails with `invalid` |
 | Blueprint | A root scope and inline nested scopes to any depth; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; scope stages with `worker`, `start`, `stages`, `gates`, `to`, `displayName`, `description`; `to` as one target or an ordered `{stage, when}` list; disconnected stages at every depth | `extends`, an `x-` key beside `file`, `displayName` or `description` on a leaf, `inputs`, `outputs` or `x-ref` on a scope stage → `unsupported`; a stage name used twice at any depth, a target outside the scope of its edge, `start` to `end`, an `end` its scope's start cannot reach, unknown workers, the foreman inside a nested scope, a scope stage staffed by the worker of a scope around it, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
-| Extension | `x-ref: {check: NAME, before: NAME}` on a leaf, either or both, bound in `checks` and `before` ahead of start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
+| Extension | `x-ref: {check: NAME, before: NAME, contextWindow: own}` on a leaf, any of the three; the names bound in `checks` and `before` ahead of start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
 
 ## Readings of points the packet left open
 
@@ -238,4 +243,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 380 of 600, ofs 465, host 987, cli 280, total 2,112 of 3,000.
+lines: engine 391 of 600, ofs 466, host 990, cli 280, total 2,127 of 3,000.

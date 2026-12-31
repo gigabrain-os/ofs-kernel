@@ -344,6 +344,6 @@ await test("the last of 5,000 tasks in a chain is read after a reopen and contin
   });
   assert.deepEqual(
     after.calls.map((call) => [call.task, call.kind, call.session, call.previous]),
-    [[id, "work", `${one.id}/foreman`, "draft 1"]],
+    [[id, "work", `${one.id}/worker/lead`, "draft 1"]],
   );
 });

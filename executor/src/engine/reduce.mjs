@@ -1,9 +1,11 @@
 const LAST_VISIT = 32;
 const START = "start";
 const END = "end";
-// OFS reserves this stage name, so the scope session can never collide with a child session.
+// Where the root's worker judges in a chain begun before workers shared a session. OFS reserves
+// this stage name, so no stage has a session under it.
 const SCOPE = "foreman";
 const WORD_SEPARATOR = " | ";
+const LEFT_OUT = { stage: null, until: null, from: null, inherited: null, workspace: null };
 
 export const FINAL = ["completed", "failed", "cancelled"];
 
@@ -33,9 +35,8 @@ export function request(plan, state) {
   const prior = state.stage === null || state.last === null ? undefined : state.results[state.last];
   const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
   if (["before", "work"].includes(state.phase)) return workRequest(plan, state, turn);
-  const scope = scopeAt(plan, state);
-  const worker = leadOf(plan, scope);
-  const session = `${state.chain}/${scope ?? SCOPE}`;
+  const worker = leadOf(plan, scopeAt(plan, state));
+  const session = sessionOf(plan, state);
   return { ...turn, kind: "judge", worker, session, prompt: conditionAt(plan, state) };
 }
 
@@ -51,7 +52,7 @@ function workRequest(plan, state, base) {
     ...base,
     kind: "work",
     worker: stage.worker,
-    session: sessionOf(plan, state.chain, base.stage),
+    session: sessionOf(plan, state, stage),
     prompt: stage.prompt,
   };
   if (stage.inputs !== null) turn.inputs = stage.inputs;
@@ -70,12 +71,19 @@ function conditionAt(plan, state) {
   return condition;
 }
 
-// A session is named after the first task of the chain, so a task that continues another goes on
-// in it. The worker of a scope judges in the scope's session, and its own leaves there work in it.
-/** @param {Plan} plan @param {string} chain @param {string} stage @returns {string} */
-function sessionOf(plan, chain, stage) {
-  const { worker, scope } = stageOf(plan, stage);
-  return `${chain}/${worker === leadOf(plan, scope) ? (scope ?? SCOPE) : stage}`;
+// The session of a leaf at work, or of a judgment when none is given. It is named after the first
+// task of the chain, so a task that continues another goes on in it. A worker has one, for all it
+// does; no stage name holds a slash, so a leaf with a window of its own never meets it. A chain
+// begun before workers shared one has a session for each scope and for each leaf of another worker.
+/** @param {Plan} plan @param {TaskState} state @param {Stage} [leaf] @returns {string} */
+function sessionOf(plan, state, leaf) {
+  const scope = scopeAt(plan, state);
+  const lead = leadOf(plan, scope);
+  const worker = leaf?.worker ?? lead;
+  const shared = state.contextWindow === "worker";
+  const own = leaf?.contextWindow === "own" || (!shared && worker !== lead);
+  const name = shared ? `worker/${worker}` : (scope ?? SCOPE);
+  return `${state.chain}/${own ? state.stage : name}`;
 }
 
 /** @param {Plan} plan @param {string | undefined} scope @returns {string} The worker of a scope. */
@@ -121,8 +129,9 @@ function begin(plan, prior, input) {
   if (prior !== null) {
     throw fault("conflict", `task ${prior.id} has already started`, "Read the task instead.");
   }
-  const { request: asked, stage: entry = null, until = null, from = null } = input.data;
-  const { inherited = null, workspace = null } = input.data;
+  // A task begun before workers shared a session has no contextWindow in its record.
+  const given = { ...LEFT_OUT, ...input.data };
+  const { request: asked, stage: entry, until, from, inherited, workspace } = given;
   if (typeof asked !== "string") throw broken("a task starts with a request as text");
   if ((from === null) !== (inherited === null)) throw broken("from and inherited come together");
   for (const [field, name] of Object.entries({ stage: entry, until })) {
@@ -136,6 +145,7 @@ function begin(plan, prior, input) {
   const state = {
     id: input.id,
     chain,
+    contextWindow: given.contextWindow ?? "stage",
     from: from === null ? null : { task: from, dir },
     entry,
     until,
@@ -357,7 +367,8 @@ function conclude(run) {
 /** @param {Run} run @param {string} stage @param {boolean} [left] */
 function enter(run, stage, left) {
   const { state } = run;
-  const { worker, start, before } = stageOf(run.plan, stage);
+  const entered = stageOf(run.plan, stage);
+  const { worker, start, before } = entered;
   const opening = start !== undefined && !left;
   if (!opening && state.visit >= LAST_VISIT) {
     const next = "Start a new task; a task ends before its next visit beyond the limit.";
@@ -366,7 +377,7 @@ function enter(run, stage, left) {
   Object.assign(state, { stage, opening, visit: state.visit + (opening ? 0 : 1) });
   if (opening) return leave(run, 0);
   if (start === undefined) {
-    const session = sessionOf(run.plan, state.chain, stage);
+    const session = sessionOf(run.plan, state, entered);
     note(run, "entered", { stage, visit: state.visit, worker, session });
     return ask(run, before === undefined ? "work" : "before", 0);
   }

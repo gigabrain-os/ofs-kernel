@@ -86,7 +86,7 @@ await test("each visit calls the step before its turn, records it as a call and 
     if (event.type === "gate.opened" && event.data.visit === 4) break;
   }
   const place = { stage: "make", visit: 1 };
-  const session = { worker: "maker", session: `${id}/make` };
+  const session = { worker: "maker", session: `${id}/worker/maker` };
   const [step, work, check] = [`${id}.1`, `${id}.2`, `${id}.3`];
   assert.deepEqual(visited(events, 1), [
     ["entered", { ...place, ...session }],

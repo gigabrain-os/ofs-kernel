@@ -162,7 +162,7 @@ await test("a factory with nested scopes compiles to one flat map in which a sta
   );
 });
 
-await test("a scope is judged by its own worker in its own session, and its own gate and edges by its parent's", async (t) => {
+await test("a scope is judged by its own worker in the session of that worker, and its own gate and edges by its parent's", async (t) => {
   const root = await scratch();
   const wired = wiring(sketchFirst);
   const { api, human } = await boot(t, join(root, "home"), wired);
@@ -179,13 +179,13 @@ await test("a scope is judged by its own worker in its own session, and its own 
   assert.deepEqual(
     turnsOf(wired, id).map((x) => [x.kind, x.stage, x.visit, x.worker, x.session, x.previous]),
     [
-      ["judge", "start", 0, "planner", `${id}/plan`, null],
-      ["work", "sketch", 1, "planner", `${id}/plan`, null],
-      ["work", "detail", 2, "maker", `${id}/detail`, "sketch 1"],
-      ["judge", "plan", 3, "lead", `${id}/foreman`, "detail 2"],
-      ["judge", "plan", 3, "lead", `${id}/foreman`, "detail 2"],
-      ["judge", "plan", 3, "lead", `${id}/foreman`, "detail 2"],
-      ["work", "build", 4, "maker", `${id}/build`, "detail 2"],
+      ["judge", "start", 0, "planner", `${id}/worker/planner`, null],
+      ["work", "sketch", 1, "planner", `${id}/worker/planner`, null],
+      ["work", "detail", 2, "maker", `${id}/worker/maker`, "sketch 1"],
+      ["judge", "plan", 3, "lead", `${id}/worker/lead`, "detail 2"],
+      ["judge", "plan", 3, "lead", `${id}/worker/lead`, "detail 2"],
+      ["judge", "plan", 3, "lead", `${id}/worker/lead`, "detail 2"],
+      ["work", "build", 4, "maker", `${id}/worker/maker`, "detail 2"],
     ],
     "the start of the part by its worker, the gate and the edges of the part by the foreman",
   );
@@ -275,7 +275,7 @@ const SIBLINGS = `${HEAD}blueprint:
       to: end
 `;
 
-await test("two sibling scopes each hold a scope staffed by the other's worker, each judged in a session of its own", async (t) => {
+await test("two sibling scopes each hold a scope staffed by the other's worker, each judged in the session of its worker", async (t) => {
   const root = await scratch();
   const wired = wiring(agree);
   const { api } = await boot(t, join(root, "home"), wired);
@@ -284,10 +284,10 @@ await test("two sibling scopes each hold a scope staffed by the other's worker, 
   assert.deepEqual(
     turnsOf(wired, id).map((x) => [x.kind, x.stage, x.visit, x.worker, x.session]),
     [
-      ["judge", "start", 0, "maker", `${id}/lin`],
-      ["work", "lwork", 1, "maker", `${id}/lin`],
-      ["judge", "start", 3, "planner", `${id}/rin`],
-      ["work", "rwork", 4, "planner", `${id}/rin`],
+      ["judge", "start", 0, "maker", `${id}/worker/maker`],
+      ["work", "lwork", 1, "maker", `${id}/worker/maker`],
+      ["judge", "start", 3, "planner", `${id}/worker/planner`],
+      ["work", "rwork", 4, "planner", `${id}/worker/planner`],
     ],
   );
   assert.deepEqual(
@@ -343,8 +343,8 @@ await test("the innermost end of three scopes leaves all three in a row, one vis
   assert.deepEqual(
     turnsOf(wired, id).map((x) => [x.stage, x.visit, x.session]),
     [
-      ["core", 1, `${id}/inner`],
-      ["last", 5, `${id}/foreman`],
+      ["core", 1, `${id}/worker/checker`],
+      ["last", 5, `${id}/worker/lead`],
     ],
   );
   assert.equal((await api.read(id)).output, "last 5");
@@ -476,7 +476,10 @@ await test("the snapshot at the start of a scope is the same after a restart, an
   await waitFor(() => wired.calls.length === 2);
   assert.deepEqual(wired.calls[1], wired.calls[0], "the same effect ID and input");
   const { stage, visit, worker, session } = wired.calls[1] ?? {};
-  assert.deepEqual([stage, visit, worker, session], ["start", 0, "planner", `${id}/plan`]);
+  assert.deepEqual(
+    [stage, visit, worker, session],
+    ["start", 0, "planner", `${id}/worker/planner`],
+  );
 });
 
 await test("a binding changed while a task waits at the gate of a scope stage holds it, and the pinned version releases it", async (t) => {
@@ -537,10 +540,10 @@ await test("a task that continues another at a scope stage has the start of that
       .slice(0, 2)
       .map((x) => [x.kind, x.stage, x.visit, x.session, x.previous, x.answers]),
     [
-      ["judge", "start", 0, `${earlier}/plan`, "build 4", {}],
-      ["work", "sketch", 1, `${earlier}/plan`, "build 4", {}],
+      ["judge", "start", 0, `${earlier}/worker/planner`, "build 4", {}],
+      ["work", "sketch", 1, `${earlier}/worker/planner`, "build 4", {}],
     ],
-    "the part goes on in its session of the first task, on the output that arrived",
+    "the worker goes on in its session of the first task, on the output that arrived",
   );
   assert.deepEqual(turnsOf(wired, next.id)[0]?.results, {
     sketch: { visit: 0, text: "sketch 1", answers: {} },
@@ -572,7 +575,7 @@ await test("a task that continues another into a plan without the scope it ended
   assert.deepEqual(rest, []);
   assert.deepEqual(
     [only?.stage, only?.previous, only?.answers, only?.session],
-    ["detail", null, {}, `${earlier}/detail`],
+    ["detail", null, {}, `${earlier}/worker/maker`],
     "the earlier task ended at the gate of plan, a stage this plan lacks",
   );
   assert.deepEqual(only?.results, { detail: { visit: 0, text: "detail 2", answers: {} } });
@@ -598,16 +601,16 @@ const SWAPPED = `${HEAD}blueprint:
       to: end
 `;
 
-await test("a name that was a scope and is now a leaf, and the reverse, continue the session of that name", async (t) => {
+await test("each worker goes on in its session when a scope becomes a leaf and a leaf a scope", async (t) => {
   const root = await scratch();
   const wired = wiring((x) => (x.prompt === "Begin." ? { yes: true } : sketchFirst(x)));
   const { api, human } = await boot(t, join(root, "home"), wired);
   const earlier = await ended(api, human, await factory(root, PARTS, STAFF), "go");
   const before = turnsOf(wired, earlier).map((x) => [x.kind, x.stage, x.session]);
   assert.deepEqual(before.slice(0, 3), [
-    ["judge", "start", `${earlier}/plan`],
-    ["work", "sketch", `${earlier}/plan`],
-    ["work", "detail", `${earlier}/detail`],
+    ["judge", "start", `${earlier}/worker/planner`],
+    ["work", "sketch", `${earlier}/worker/planner`],
+    ["work", "detail", `${earlier}/worker/maker`],
   ]);
   const next = await api.send({
     ...start(await factory(root, SWAPPED, STAFF), "swap"),
@@ -617,9 +620,9 @@ await test("a name that was a scope and is now a leaf, and the reverse, continue
   assert.deepEqual(
     turnsOf(wired, next.id).map((x) => [x.kind, x.stage, x.session]),
     [
-      ["work", "plan", `${earlier}/plan`],
-      ["judge", "start", `${earlier}/detail`],
-      ["work", "fine", `${earlier}/detail`],
+      ["work", "plan", `${earlier}/worker/planner`],
+      ["judge", "start", `${earlier}/worker/maker`],
+      ["work", "fine", `${earlier}/worker/maker`],
     ],
   );
   assert.equal((await api.read(next.id)).status, "completed");

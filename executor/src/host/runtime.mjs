@@ -139,7 +139,10 @@ export class Runtime {
     const results = Object.fromEntries(kept);
     const inherited = named && { chain: named.chain, dir: named.dir, last: named.last, results };
     const id = randomUUID();
-    const data = { factory, request: asked, by, stage, from, until, workspace, inherited, plan };
+    // A chain keeps the sessions it has, also one begun before workers shared them.
+    const contextWindow = named?.contextWindow ?? "worker";
+    const begun = { factory, request: asked, by, stage, from, until, workspace, inherited };
+    const data = { ...begun, contextWindow, plan };
     const step = reduce(pinned.plan, null, { type: "started", id, data });
     /** @type {Task} */
     const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };

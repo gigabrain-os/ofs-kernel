@@ -529,7 +529,7 @@ await test("a workspace that returns a relative directory fails the task with wo
   assert.deepEqual([status, dir, error?.code], ["failed", undefined, "worker"]);
 });
 
-await test("two stages staffed by one worker each have their own session", async (t) => {
+await test("two stages staffed by one worker share its session, over every visit", async (t) => {
   const root = await scratch();
   const yaml = FACTORIES.checked.replace(
     "worker: lead\n      prompt: Show it.",
@@ -547,10 +547,10 @@ await test("two stages staffed by one worker each have their own session", async
   assert.deepEqual(
     work.map((call) => [call.stage, call.visit, call.worker, call.session]),
     [
-      ["make", 1, "maker", `${id}/make`],
-      ["show", 2, "maker", `${id}/show`],
-      ["make", 3, "maker", `${id}/make`],
-      ["show", 4, "maker", `${id}/show`],
+      ["make", 1, "maker", `${id}/worker/maker`],
+      ["show", 2, "maker", `${id}/worker/maker`],
+      ["make", 3, "maker", `${id}/worker/maker`],
+      ["show", 4, "maker", `${id}/worker/maker`],
     ],
   );
 });

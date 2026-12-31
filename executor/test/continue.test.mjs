@@ -100,8 +100,8 @@ await test("a chain of three tasks keeps the session names of the first", async 
   const opened = await until(api, third.id);
   assert.equal(new Set([first.id, second.id, third.id]).size, 3, "each task has its own ID");
 
-  // Every conversation goes on: the child session of make and the scope session of the foreman.
-  const sessions = { make: `${first.id}/make`, show: `${first.id}/foreman` };
+  // Every conversation goes on: that of the maker and that of the foreman.
+  const sessions = { make: `${first.id}/worker/maker`, show: `${first.id}/worker/lead` };
   for (const call of [...work(wired, second.id), ...work(wired, third.id)]) {
     assert.equal(call.session, sessions[/** @type {"make" | "show"} */ (call.stage)]);
   }
@@ -191,7 +191,7 @@ await test("from names an ended task of this home; anything else is refused and 
   const failed = await ended(api, human, start(await factory(root, FACTORIES.looping), "fails"));
   assert.equal(failed.status, "failed");
   const retried = await ended(api, human, { ...start(dir, "retry"), from: failed.id });
-  assert.equal(work(wired, retried.id)[0]?.session, `${failed.id}/foreman`);
+  assert.equal(work(wired, retried.id)[0]?.session, `${failed.id}/worker/lead`);
   assert.deepEqual(await api.read(failed.id), failed, "failed stays final");
 });
 
@@ -283,5 +283,5 @@ await test("the 33rd visit is counted for the new task alone", async (t) => {
     [mine[0]?.previous, mine[0]?.results],
     ["spin 32", { spin: { visit: 0, text: "spin 32", answers: {} } }],
   );
-  assert.ok(mine.every((call) => call.session === `${spent.id}/foreman`));
+  assert.ok(mine.every((call) => call.session === `${spent.id}/worker/lead`));
 });

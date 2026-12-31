@@ -11,6 +11,8 @@ type Stage = {
   check: string | null;
   /** The step before the worker, absent when the leaf names none. */
   before?: string;
+  /** Set on a leaf that keeps a session of its own. */
+  contextWindow?: "own";
   gates: Gate[];
   to: Edge[];
   start?: Edge[];

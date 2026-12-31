@@ -32,7 +32,7 @@ type PrintedLine = Partial<Snapshot & TaskEvent & FaultData>;
 /** One drawn decision of a generated engine run. */
 type Choice = { move: string; yes: boolean; ok: boolean; pick: number; text: string };
 
-type Script = { judge: string; cancelAt: number | null; failAt: number | null; choices: Choice[] };
+type Script = { window: ContextWindow | undefined; judge: string; cancelAt: number | null; failAt: number | null; choices: Choice[] };
 
 type StageSpec = {
   worker: string;
@@ -43,6 +43,7 @@ type StageSpec = {
   outputs: string | undefined;
   check: string | undefined;
   before: string | undefined;
+  contextWindow: "own" | undefined;
   gates: { prompt: string; when: string | undefined; outputs: string }[];
   to: EdgesFile;
 };
@@ -128,6 +129,8 @@ type BlueprintData = {
 
 /** One drawn stage of a generated blueprint with scopes: a leaf when kids is null, else a scope stage. */
 type ScopeShape = {
+  /** Whether a leaf keeps a context window of its own. */
+  own: boolean;
   worker: number;
   /** 0 no gate, 1 a gate, 2 a gate with a condition. */
   gate: number;
@@ -139,7 +142,7 @@ type ScopeShape = {
 };
 
 /** What a generated blueprint says of one stage, kept apart from the compiled plan. */
-type Placed = { parent: string | null; worker: string; nested: boolean; depth: number };
+type Placed = { parent: string | null; worker: string; own: boolean; nested: boolean; depth: number };
 
 /** One drawn run over a generated blueprint: the gate answers, the judge's bias, where to enter and stop, where to reopen. */
 type ScopeRun = {

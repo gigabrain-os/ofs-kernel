@@ -52,6 +52,7 @@ function stageArb(targets, conditional) {
     outputs: maybe("Some text.", "A list."),
     check: maybe("sound"),
     before: maybe("notes"),
+    contextWindow: fc.constantFrom(undefined, /** @type {const} */ ("own")),
     gates: fc.array(gate, { maxLength: 3 }),
     to,
   });
@@ -128,6 +129,7 @@ const PLAIN = {
       outputs: undefined,
       check: undefined,
       before: undefined,
+      contextWindow: undefined,
       gates: [],
       to: "end",
     },
@@ -149,8 +151,8 @@ function filesOf(drawn) {
   /** @type {Record<string, string>} */
   const prompts = {};
   for (const [name, stage] of Object.entries(spec.stages)) {
-    const { check, before, gates, filed, prompt, ...rest } = stage;
-    const extension = defined({ before, check });
+    const { check, before, contextWindow, gates, filed, prompt, ...rest } = stage;
+    const extension = defined({ contextWindow, before, check });
     const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
     const file = `stages/${name}.md`;
     if (filed) prompts[file] = prompt;
@@ -218,6 +220,7 @@ function compiledOf(spec) {
       outputs: stage.outputs ?? null,
       check: stage.check ?? null,
       ...(stage.before === undefined ? {} : { before: stage.before }),
+      ...(stage.contextWindow === undefined ? {} : { contextWindow: stage.contextWindow }),
       gates: stage.gates.map((gate, index) => {
         return { name: GATES[index] ?? "", ...gate, when: gate.when ?? null };
       }),
@@ -351,6 +354,11 @@ const CHANGES = [
       stage.start = { to: "inner" };
       stage.stages = { inner: { worker: "lead", prompt: "In.", to: "end" } };
     },
+  ],
+  [
+    "a context window that is not own",
+    "unsupported",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { contextWindow: "shared" }),
   ],
   [
     "a step nobody bound",
