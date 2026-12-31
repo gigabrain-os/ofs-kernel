@@ -5,6 +5,7 @@ import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 const mod=await import(pathToFileURL(resolve(process.argv[2]||'.','src/host/index.mjs')));
 a.deepEqual(Object.keys(mod),['open']);
 const {open}=mod;
@@ -17,7 +18,7 @@ const calls=[],checked=[],spaces=[];
 let halted=null,settle;
 let release;
 const held=new Promise(r=>{release=r});
-const check=async ({text,dir,results})=>{a.ok(dir && results);checked.push(text);return {ok:text.startsWith('def '),reason:'expected a function'}};
+const parses=async ({text,dir,results})=>{a.ok(dir && results);checked.push(text);if(!text.startsWith('def '))throw new Error('expected a function');return {text:'parsed'}};
 const workspace=async x=>{
   a.ok(x.effect && x.task && x.request);
   const dir=await mkdtemp(join(root,'space-'));
@@ -36,6 +37,7 @@ const turn=async (x,signal,report)=>{
   }
   if(x.kind==='judge'){
     a.equal(x.worker==='lead',x.session===calls.find(y=>y.task===x.task && y.kind==='judge' && y.worker==='lead')?.session);
+    if(x.prompt.startsWith('The tests failed'))return {yes:x.added.startsWith('failed')};
     if(x.prompt.startsWith('The tally is disputed'))return {yes:x.request==='disputed'};
     if(x.prompt.startsWith('The keeper answered'))return {yes:x.prompt===`The keeper answered ${x.answers.keeper.text}.`};
     if(x.prompt.startsWith('The reader requested'))return {yes:x.previous==='revise'};
@@ -50,11 +52,11 @@ const turn=async (x,signal,report)=>{
   if(x.worker==='publisher')return {text:x.results.approve.answers.decision.text+' '+x.results.compose.text};
   return {text:x.stage};
 };
-turn.version=check.version=notes.version=workspace.version='1';
+turn.version=parses.version=notes.version=workspace.version='1';
 turn.folders=true;
 async function boot(){
   human={};
-  api=await open({home:join(root,'home'),human,turn,checks:{parses:check},before:{notes},workspace});
+  api=await open({home:join(root,'home'),human,turn,before:{notes},after:{parses},workspace});
   a.deepEqual(Object.keys(api).sort(),['close','read','send','watch']);
 }
 function start(dir,key=dir,request='test'){
@@ -143,11 +145,11 @@ try{
   await api.send({kind:'answer',key:'keep',id:r.id,gate:hold.gate.id,text:'keep'},human);
   await until(r.id,'completed');
   const b=await api.send(start('repair','invalid-code','bad'));
-  a.equal((await until(b.id,'failed')).error.code,'check');
+  a.equal((await until(b.id,'failed')).error.code,'worker');
   a.equal(calls.filter(x=>x.task===b.id).length,1);
   a.equal(new Set(calls.map(x=>x.effect)).size,calls.length);
   a.equal(spaces.length,2);a.notEqual(spaces[0].dir,spaces[1].dir);
-  console.log('ok: independent review, rework in one session, workspace, veto and human decision');
+  console.log('ok: independent review, rework in one session, workspace, a step that breaks and human decision');
   const l=await api.send(start('listing')),ask=await until(l.id,'waiting');
   a.equal(ask.gate.outputs,'publish | revise');
   const back={kind:'answer',key:'back',id:l.id,gate:ask.gate.id,text:'revise',note:'Shorter title'};
@@ -342,7 +344,7 @@ try{
   a.deepEqual(once.map(x=>[x.visit,x.stage,x.worker]),[[1,'hold','lead']]);
   const consent={consent:{text:'keep',note:null}};
   a.equal(once[0].previous,'hold');a.deepEqual(once[0].answers,consent);
-  a.deepEqual(once[0].results,{change:{visit:0,text:'def f(): return 2',answers:{}},inspect:{visit:0,text:'accept',answers:{}},hold:{visit:0,text:'hold',answers:consent}});
+  a.deepEqual(once[0].results,{change:{visit:0,text:'def f(): return 2',added:'parsed',answers:{}},inspect:{visit:0,text:'accept',answers:{}},hold:{visit:0,text:'hold',answers:consent}});
   a.equal(once[0].session,ended.session);
   await api.send({kind:'cancel',key:'hold-again-stop',id:h.id},human);
   await until(h.id,'cancelled');
@@ -431,7 +433,7 @@ try{
   await scoped('scope-no-end',s=>s.replace('to: proof','to: compose'),'invalid');
   await scoped('scope-inputs',s=>s.replace('      start: {to: compose}','      inputs: The figure.\n      start: {to: compose}'),'unsupported');
   await scoped('scope-outputs',s=>s.replace('      start: {to: compose}','      outputs: The page.\n      start: {to: compose}'),'unsupported');
-  await scoped('scope-check',s=>s.replace('      start: {to: compose}',`      ${EXT}: {check: parses}\n      start: {to: compose}`),'unsupported');
+  await scoped('scope-after',s=>s.replace('      start: {to: compose}',`      ${EXT}: {after: parses}\n      start: {to: compose}`),'unsupported');
   console.log('ok: scopes that break the rules of the specification or of the profile refused before dispatch');
   await mutate('wrong-version',s=>s.replace('0.2.0','0.1'),'unsupported');
   await mutate('missing-target',s=>s.replace('stage: priority','stage: absent'),'invalid');
@@ -440,8 +442,8 @@ try{
   await mutate('foreign',s=>s+'\nx-other: true\n','unsupported');
   await mutate('hooks',s=>s+'\nhooks: [{format: cursor, path: /hooks, strict: false}]\n','unsupported');
   await mutate('deferred',s=>s.replace('repositories: []','repositories: [{owner: example, name: tools, deferred: true}]'),'unsupported');
-  await mutate('former-key',s=>s.replace('prompt: Classify','x-ref: {check: parses}\n      prompt: Classify'),'unsupported');
-  await mutate('unbound',s=>s.replace('prompt: Classify',`${EXT}: {check: ghost}\n      prompt: Classify`),'unbound');
+  await mutate('former-key',s=>s.replace('prompt: Classify','x-ref: {after: parses}\n      prompt: Classify'),'unsupported');
+  await mutate('unbound',s=>s.replace('prompt: Classify',`${EXT}: {after: ghost}\n      prompt: Classify`),'unbound');
   const gate=(stage,words)=>s=>s.replace(stage,`gates: {go: {prompt: Go on?, outputs: ${words}}}\n      ${stage}`);
   await mutate('prose-gate',gate('prompt: Classify','go or explain'),'unsupported');
   await mutate('tight-words',gate('prompt: Classify','go|stop'),'unsupported');
@@ -478,12 +480,12 @@ try{
   const shared9=await readFile(join(placed,'factory.yaml'),'utf8');
   // The leaf is of the worker that leads the scope, so its judge calls are beside its own.
   await writeFile(join(placed,'factory.yaml'),shared9
-    .replace('      prompt: Summarize',`      ${EXT}: {folder: own, before: notes, check: tidy}\n      prompt: Summarize`));
-  const tidied=[],tidy=async x=>{tidied.push(x);return {ok:true}};
+    .replace('      prompt: Summarize',`      ${EXT}: {folder: own, before: notes, after: tidy}\n      prompt: Summarize`));
+  const tidied=[],tidy=async x=>{tidied.push(x);return {text:'tidy'}};
   tidy.version='1';
   await api.close();
   human={};
-  api=await open({home:join(root,'home'),human,turn,checks:{parses:check,tidy},before:{notes},workspace});
+  api=await open({home:join(root,'home'),human,turn,before:{notes},after:{parses,tidy},workspace});
   const own9=await api.send(start('placed')),ask9=await until(own9.id,'waiting');
   await api.send({kind:'answer',key:'placed-back',id:own9.id,gate:ask9.gate.id,text:'revise'},human);
   const again9=await until(own9.id,'waiting',ask9.seq+1);
@@ -504,7 +506,7 @@ try{
   await say('folder-true','folder: true');
   await say('folder-null','folder: null');
   await scoped('scope-folder',s=>s.replace('      start: {to: compose}',`      ${EXT}: {folder: own}\n      start: {to: compose}`),'unsupported');
-  console.log('ok: a leaf with a folder of its own: its turn, step and check are told, and it has a session of its own');
+  console.log('ok: a leaf with a folder of its own: its turn and both steps are told, and it has a session of its own');
 
   await api.close();api=null;
   delete turn.folders;
@@ -527,6 +529,18 @@ try{
     a.ok(was.equals(await readFile(file10)),'a home of another format is refused and left as it was');
   }
   stamp(5);
+  // Nor is one of format 5 in which a plan has a check, which this host does not run.
+  const sound10=await readFile(file10),db10=new DatabaseSync(file10);
+  const plan10=db10.prepare("SELECT hash, json_set(text,'$.plan.stages.compose.check','parses') AS text FROM compilations WHERE hash = (SELECT plan FROM tasks WHERE id = ?)").get(old10.id);
+  const hash10=createHash('sha256').update(plan10.text).digest('hex');
+  db10.prepare('UPDATE compilations SET text = ?, hash = ? WHERE hash = ?').run(plan10.text,hash10,plan10.hash);
+  db10.prepare('UPDATE tasks SET plan = ? WHERE plan = ?').run(hash10,plan10.hash);
+  db10.prepare("UPDATE events SET data = json_set(data,'$.plan',?) WHERE type = 'started' AND json_extract(data,'$.plan') = ?").run(hash10,plan10.hash);
+  db10.close();
+  const checked10=await readFile(file10);
+  await a.rejects(boot(),e=>e.code==='unsupported' && e.message.includes('check'));
+  a.ok(checked10.equals(await readFile(file10)),'a home with a check is refused and left as it was');
+  await writeFile(file10,sound10);
   await boot();
   a.deepEqual(await api.read(old10.id),ask10);
   await api.send({kind:'answer',key:'before-the-step-on',id:old10.id,gate:ask10.gate.id,text:'publish'},human);
@@ -534,6 +548,95 @@ try{
   await api.close();api=null;
   a.equal(stamp(),6);
   console.log('ok: a home of format 5 is raised to 6 when it is opened, and every other format is refused');
+  // The step after the worker: its text stands beside the answer, and an edge of the stage leads back to it.
+  await boot();
+  const tried=join(fixtures,'tried');
+  await cp(join(fixtures,'listing'),tried,{recursive:true});
+  await writeFile(join(tried,'factory.yaml'),(await readFile(join(tried,'factory.yaml'),'utf8'))
+    .replace('      to: approve',`      ${EXT}: {before: notes, after: tests}\n      to:\n        - {stage: compose, when: The tests failed.}\n        - {stage: approve, when: The tests passed.}`));
+  await api.close();
+  const ran=[],tests=async x=>{ran.push(x);return x.request==='yes or no'?{ok:true}:{text:`${x.visit===1?'failed':'passed'} ${x.visit}`}};
+  tests.version='1';
+  human={};
+  api=await open({home:join(root,'home'),human,turn,before:{notes},after:{tests},workspace});
+  const own11=await api.send(start('tried')),ask11=await until(own11.id,'waiting'),{dir:dir11}=ask11;
+  a.equal(ran.length,2);
+  const common11={task:own11.id,request:'test',dir:dir11,stage:'compose'},[{effect:effect1,...first11},{effect:effect2,...second11}]=ran;
+  a.deepEqual(first11,{...common11,visit:1,results:{},previous:null,answers:{},text:'entry 1'});
+  const entry1={visit:1,text:'entry 1',added:'failed 1',answers:{}};
+  a.deepEqual(second11,{...common11,visit:2,results:{compose:entry1},previous:'entry 1',added:'failed 1',answers:{},text:'entry 2'});
+  a.notEqual(effect1,effect2);
+  const of11=calls.filter(x=>x.task===own11.id);
+  a.deepEqual(of11.map(x=>[x.kind,x.stage,x.previous,x.added??null]),[
+    ['work','compose',null,null],['judge','compose','entry 1','failed 1'],
+    ['work','compose','entry 1','failed 1'],['judge','compose','entry 2','passed 2'],['judge','compose','entry 2','passed 2'],
+    ['work','approve','entry 2','passed 2']]);
+  a.equal(of11[0].session,of11[2].session);
+  a.ok(!('added' in of11[0]));
+  a.deepEqual([briefed.at(-1).added,briefed.at(-1).previous],['failed 1','entry 1'],'the step before the worker has it too');
+  a.deepEqual(of11.at(-1).results.compose,{visit:2,text:'entry 2',added:'passed 2',answers:{}});
+  const seen11=[];
+  for await(const e of api.watch(own11.id)){if(e.data.kind==='after')seen11.push([e.type,e.data]);if(e.type==='gate.opened')break}
+  const at11=(d,visit)=>({...d,kind:'after',stage:'compose',visit});
+  a.deepEqual(seen11.map(([type,{at,binding,elapsed,...data}])=>[type,data]),[
+    ['requested',{...at11({effect:effect1},1),after:'tests'}],['returned',at11({effect:effect1,text:'failed 1'},1)],
+    ['requested',{...at11({effect:effect2},2),after:'tests'}],['returned',at11({effect:effect2,text:'passed 2'},2)]]);
+  await api.send({kind:'cancel',key:'tried-stop',id:own11.id},human);
+  const only11=await api.send({...start('tried','tried-until'),until:'compose'}),done11=await until(only11.id,'completed');
+  a.deepEqual([done11.output,done11.added],['entry 1','failed 1'],'the output is the answer of the worker, and until asks no edge');
+  let last11;
+  for await(const e of api.watch(only11.id))last11=e;
+  a.deepEqual([last11.data.output,last11.data.added],['entry 1','failed 1']);
+  const wrong11=await api.send(start('tried','tried-answer','yes or no'));
+  a.equal((await until(wrong11.id,'failed')).error.code,'worker');
+  await mutate('former-check',s=>s.replace('prompt: Classify',`${EXT}: {check: parses}\n      prompt: Classify`),'unsupported');
+  await a.rejects(api.send(start('former-check')),e=>e.message.includes('after'));
+  a.ok(calls.filter(x=>[id,m.id,plain.id].includes(x.task)).every(x=>!('added' in x)),'no call of a factory without such a step has the field');
+  console.log('ok: the step after the worker adds its text beside the answer, and an edge leads back to the same stage');
+
+  // An edge that names a line: the engine compares it with the first line of what the stage left.
+  await api.close();
+  const told=[],report=async()=>({text:told.shift()});
+  report.version='1';
+  human={};
+  api=await open({home:join(root,'home'),human,turn,after:{report},workspace});
+  const line=(name,after,...edges)=>{
+    const entries=edges.map(([stage,when,words])=>`        - {stage: ${stage}, when: ${when}${words===undefined?'':`, ${EXT}: {says: ${words}}`}}`);
+    return readFile(join(fixtures,'listing','factory.yaml'),'utf8').then(async yaml=>{
+      await cp(join(fixtures,'listing'),join(fixtures,name),{recursive:true});
+      await writeFile(join(fixtures,name,'factory.yaml'),yaml.replace('      to: approve',`${after?`      ${EXT}: {after: report}\n`:''}      to:\n${entries.join('\n')}`));
+    });
+  };
+  const judged=t=>calls.filter(x=>x.task===t.id && x.kind==='judge').length;
+  await line('read',true,['compose','The tests failed.','failed'],['compose','The tally is disputed.'],['approve','The tests passed.','passed']);
+  told.push('failed\r\n3 of 4','passed \t\nall of them');
+  const read12=await api.send(start('read'));
+  await until(read12.id,'waiting');
+  a.equal(judged(read12),1,'only the entry without a line, and only where one before it did not hold');
+  const ways12=[];
+  for await(const e of api.watch(read12.id)){if(e.type==='routed'){const {from,to,edge,says}=e.data;ways12.push([from,to,edge,says??null])}if(e.type==='gate.opened')break}
+  a.deepEqual(ways12,[['start','compose',0,null],['compose','compose',0,'failed'],['compose','approve',2,'passed']]);
+  // Without a step after the worker it is the first line of the answer itself.
+  await line('read-own',false,['compose','It is another.','other'],['approve','It is the first.','entry 1']);
+  const own12=await api.send(start('read-own'));
+  await until(own12.id,'waiting');
+  a.equal(judged(own12),0);
+  // With one its line alone counts, whole and as written. No judge is asked, and the message shows the line.
+  await line('read-none',true,['approve','It is the first.','entry 1'],['approve','It is ready.','ready']);
+  for(const words of ['Ready','ready now',' ready','','other\nready']){
+    told.push(words);
+    const none12=await api.send(start('read-none',`none ${words}`)),{error}=await until(none12.id,'failed');
+    a.equal(error.code,'worker');a.ok(error.message.includes(JSON.stringify(words.split('\n')[0])),error.message);
+    a.equal(judged(none12),0);
+  }
+  const wrong12=(name,words)=>mutate(`says-${name}`,s=>s.replace('when: The owner answered revise.}',`when: The owner answered revise., ${EXT}: ${words}}`),'unsupported','listing');
+  for(const [name,words] of [['empty','{says: ""}'],['space','{says: "ready "}'],['lines','{says: "a\\nb"}'],['number','{says: 7}'],['true','{says: true}'],['null','{says: null}'],['bare','ready'],['nothing','{}'],['more','{says: ready, after: report}'],['answered','{answered: {decision: revise}}']])await wrong12(name,words);
+  const begin12=s=>s.replace('start: {to: compose}',`start: {to: [{stage: compose, when: Go on., ${EXT}: {says: go}}]}`);
+  await mutate('says-start',begin12,'unsupported','listing');
+  await a.rejects(api.send(start('says-start')),e=>e.message.includes('start'));
+  await scoped('says-scope-start',begin12,'unsupported');
+  await mutate('says-gate',s=>s.replace('decision: {',`decision: {when: It is ready., ${EXT}: {says: ready}, `),'unsupported','listing');
+  console.log('ok: an edge that names a line is compared with the first line of the result, and no worker is asked');
 }finally{
   clearTimeout(timeout);
   await api?.close();

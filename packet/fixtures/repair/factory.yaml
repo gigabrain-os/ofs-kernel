@@ -10,7 +10,7 @@ blueprint:
       worker: author
       prompt: Repair the Python function in the request. Use previous feedback if present.
       outputs: Source text.
-      x-ofs: {check: parses}
+      x-ofs: {after: parses}
       to: inspect
     inspect:
       worker: reader
