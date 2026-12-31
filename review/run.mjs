@@ -121,7 +121,7 @@ function fixtureNouns() {
     add(factory.name);
     for (const repository of factory.repositories ?? []) add(`${repository.owner} ${repository.name}`);
     for (const [name, stage] of Object.entries(factory.blueprint.stages)) {
-      add(`${name} ${stage.worker} ${stage["x-ref"]?.check ?? ""}`);
+      add(`${name} ${stage.worker} ${stage["x-ofs"]?.check ?? ""}`);
       for (const [gate, body] of Object.entries(stage.gates ?? {})) add(`${gate} ${body.outputs}`);
     }
   }

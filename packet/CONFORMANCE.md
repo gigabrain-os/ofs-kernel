@@ -4,7 +4,7 @@ Open Factory Spec 0.2.0 at commit 131a6e04ef01c287967a0470a55a9cf48b05b907 (upst
 
 | Section | What | Where |
 |---|---|---|
-| 1 | Version, x- extensions | Executor. Unknown x- keys are refused where the executor itself reads; x-ref is the one it defines, for a check, a step before the worker and a context window of a leaf's own. Inside a worker setting it hands on, they reach turn as written. |
+| 1 | Version, x- extensions | Executor. Unknown x- keys are refused where the executor itself reads; x-ofs is the one it defines, for a check, a step before the worker and a context window of a leaf's own. Inside a worker setting it hands on, they reach turn as written. |
 | 2, 3 | Layout, identity by path, file formats | Executor, for the files it inspects. |
 | 4 | Inheritance of worker settings | Executor resolves and pins, as PROFILE.md narrows it. |
 | 4 | Enforcing a setting | Outside: the turn function, which declares the kinds it enforces. A function that declares hooks takes on every obligation of "Hook sources and enforcement", denial when nobody can answer included. Not declared means refused. |

@@ -575,7 +575,7 @@ const ROWS = [
   {
     name: "extension keys on a hook source and on its repository are handed on",
     maker:
-      "hooks: [{format: cursor, path: /a, x-note: hi, repository: {owner: acme, name: tools, x-ref: main}}]",
+      "hooks: [{format: cursor, path: /a, x-note: hi, repository: {owner: acme, name: tools, x-branch: main}}]",
     model: "m",
     settings: {
       ...NONE,
@@ -584,7 +584,7 @@ const ROWS = [
           format: "cursor",
           path: "/a",
           "x-note": "hi",
-          repository: { owner: "acme", name: "tools", "x-ref": "main" },
+          repository: { owner: "acme", name: "tools", "x-branch": "main" },
         },
       ],
     },
@@ -651,8 +651,9 @@ const ROWS = [
   },
   {
     name: "an extension key on a requiredRepos entry",
-    maker: "requiredRepos: [{owner: acme, name: tools}, {owner: acme, name: tools, x-ref: main}]",
-    refused: ["unsupported", `${MAKER}.requiredRepos.1.x-ref`],
+    maker:
+      "requiredRepos: [{owner: acme, name: tools}, {owner: acme, name: tools, x-branch: main}]",
+    refused: ["unsupported", `${MAKER}.requiredRepos.1.x-branch`],
   },
   {
     name: "requiredRepos with a code forge",

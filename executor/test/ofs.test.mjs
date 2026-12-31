@@ -668,3 +668,21 @@ await test("a worker whose model is null runs on the factory's default", async (
   const dir = await factory(await scratch(), BASE, { maker });
   assert.equal((await compile(dir)).workers.maker?.model, "local");
 });
+
+await test("the key of the extension is x-ofs, and the key it had is refused with a message that names it", async () => {
+  assert.equal(EXTENSION, "x-ofs");
+  const given = FACTORIES.gated.replace("prompt: Draft it.", "prompt: Draft it.\n      KEYS");
+  const compiled = async (/** @type {string} */ keys) =>
+    compile(await factory(await scratch(), given.replace("KEYS", keys)));
+  assert.equal((await compiled("x-ofs: {check: sound}")).plan.stages.draft?.check, "sound");
+  for (const keys of [
+    "x-ref: {check: sound}",
+    "x-ofs: {check: sound}\n      x-ref: {check: sound}",
+  ]) {
+    await assert.rejects(compiled(keys), (error) => {
+      assert.equal(Object(error).path, "factory.yaml.blueprint.stages.draft.x-ref");
+      assert.match(Object(error).message, /x-ofs/);
+      return refusal("unsupported")(error);
+    });
+  }
+});

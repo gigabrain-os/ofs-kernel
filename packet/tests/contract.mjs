@@ -8,7 +8,7 @@ const mod=await import(pathToFileURL(resolve(process.argv[2]||'.','src/host/inde
 a.deepEqual(Object.keys(mod),['open']);
 const {open}=mod;
 // The key of the one extension, as the fixtures write it.
-const EXT='x-ref';
+const EXT='x-ofs';
 const root=await mkdtemp(join(tmpdir(),'ofs-contract-'));
 const fixtures=join(root,'fixtures');
 let api,human;
@@ -438,6 +438,7 @@ try{
   await mutate('foreign',s=>s+'\nx-other: true\n','unsupported');
   await mutate('hooks',s=>s+'\nhooks: [{format: cursor, path: /hooks, strict: false}]\n','unsupported');
   await mutate('deferred',s=>s.replace('repositories: []','repositories: [{owner: example, name: tools, deferred: true}]'),'unsupported');
+  await mutate('former-key',s=>s.replace('prompt: Classify','x-ref: {check: parses}\n      prompt: Classify'),'unsupported');
   await mutate('unbound',s=>s.replace('prompt: Classify',`${EXT}: {check: ghost}\n      prompt: Classify`),'unbound');
   const gate=(stage,words)=>s=>s.replace(stage,`gates: {go: {prompt: Go on?, outputs: ${words}}}\n      ${stage}`);
   await mutate('prose-gate',gate('prompt: Classify','go or explain'),'unsupported');

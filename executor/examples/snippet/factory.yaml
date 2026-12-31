@@ -11,7 +11,7 @@ blueprint:
       worker: author
       prompt: Return the JavaScript source from the request. Apply the owner's note if there is one.
       outputs: JavaScript source text.
-      x-ref: {check: parses}
+      x-ofs: {check: parses}
       to: review
     review:
       worker: lead

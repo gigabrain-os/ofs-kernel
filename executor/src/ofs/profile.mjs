@@ -1,7 +1,7 @@
 import { refuse } from "./fault.mjs";
 
 // The one extension of the profile: what a leaf may add to OFS stands under this key.
-export const EXTENSION = "x-ref";
+export const EXTENSION = "x-ofs";
 const FACTORY = "factory.yaml";
 const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"];
 const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", "blueprint"];
@@ -194,7 +194,7 @@ function only(object, supported, path) {
   const extra = Object.keys(object).find((key) => !supported.includes(key));
   if (extra === undefined) return;
   const what = extra.startsWith("x-")
-    ? "this extension is unknown here"
+    ? `this extension is unknown here; a leaf stage takes ${EXTENSION}`
     : "this field is outside the profile";
   throw refuse("unsupported", what, `${path}.${extra}`);
 }

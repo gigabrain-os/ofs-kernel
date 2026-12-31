@@ -80,7 +80,7 @@ blueprint:
     write:
       worker: author
       prompt: Write one sentence on the subject of the request.
-      x-ref: {check: short}
+      x-ofs: {check: short}
       gates:
         approve: {prompt: Publish this?, outputs: publish}
       to: end
