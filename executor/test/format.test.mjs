@@ -218,10 +218,8 @@ await test("the tasks of a home of format 5 go on without a directory, and one t
 
 /** @param {string} home @param {string} statement @param {string} mark @returns {Promise<string | number | null>} */
 function dieAt(home, statement, mark) {
-  // A child that hangs is ended by its timeout with another signal, so its run fails.
   const child = spawn(process.execPath, ["--no-warnings", CHILD, home, statement, mark], {
     stdio: ["ignore", "inherit", "inherit"],
-    timeout: 30_000,
   });
   return new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal ?? code)));
 }

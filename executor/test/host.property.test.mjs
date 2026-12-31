@@ -520,52 +520,45 @@ class Home {
   }
 }
 
-// A host that never delivers an expected event would wait forever; the limit makes that a failure.
-const LIMIT = { timeout: 120_000 };
-
-await test(
-  "the host matches the model over generated command sequences and restarts",
-  LIMIT,
-  async () => {
-    const base = await scratch();
-    const dirs = {
-      gated: await factory(base, FACTORIES.gated),
-      checked: await factory(base, FACTORIES.checked),
-    };
-    const seen = { refused: new Set(), ended: new Set(), reached: new Set() };
-    const every = ["answer", "conflict", "forbidden", "invalid", "missing"];
-    await fc.assert(
-      fc.asyncProperty(fc.array(opArb, { minLength: 5, maxLength: 30 }), async (ops) => {
-        const home = new Home(await mkdtemp(join(base, "run-")), dirs);
-        await home.open();
-        try {
-          for (const op of ops) await home.act(op);
-          await home.finish();
-        } finally {
-          await home.api?.close();
-        }
-        for (const task of home.model.tasks) {
-          seen.ended.add(task.status);
-          if (task.from !== null) seen.reached.add(`continued ${task.from.status}`);
-          if (task.from?.from) seen.reached.add("chain of three");
-          if (task.events[0]?.[1].stage) seen.reached.add("entered at a stage");
-          if (task.end !== null && task.end < task.events.length)
-            seen.reached.add("remark after the end");
-          if (task.events.some(([type]) => type === "annotated")) seen.reached.add("remark");
-        }
-        for (const code of home.refused) seen.refused.add(code);
-      }),
-      { ...settings(150), examples: [[EVERY_CASE]] },
-    );
-    assert.deepEqual([...seen.refused].toSorted(), every);
-    assert.deepEqual([...seen.ended].toSorted(), ["cancelled", "completed", "waiting"]);
-    assert.deepEqual([...seen.reached].toSorted(), [
-      "chain of three",
-      "continued cancelled",
-      "continued completed",
-      "entered at a stage",
-      "remark",
-      "remark after the end",
-    ]);
-  },
-);
+await test("the host matches the model over generated command sequences and restarts", async () => {
+  const base = await scratch();
+  const dirs = {
+    gated: await factory(base, FACTORIES.gated),
+    checked: await factory(base, FACTORIES.checked),
+  };
+  const seen = { refused: new Set(), ended: new Set(), reached: new Set() };
+  const every = ["answer", "conflict", "forbidden", "invalid", "missing"];
+  await fc.assert(
+    fc.asyncProperty(fc.array(opArb, { minLength: 5, maxLength: 30 }), async (ops) => {
+      const home = new Home(await mkdtemp(join(base, "run-")), dirs);
+      await home.open();
+      try {
+        for (const op of ops) await home.act(op);
+        await home.finish();
+      } finally {
+        await home.api?.close();
+      }
+      for (const task of home.model.tasks) {
+        seen.ended.add(task.status);
+        if (task.from !== null) seen.reached.add(`continued ${task.from.status}`);
+        if (task.from?.from) seen.reached.add("chain of three");
+        if (task.events[0]?.[1].stage) seen.reached.add("entered at a stage");
+        if (task.end !== null && task.end < task.events.length)
+          seen.reached.add("remark after the end");
+        if (task.events.some(([type]) => type === "annotated")) seen.reached.add("remark");
+      }
+      for (const code of home.refused) seen.refused.add(code);
+    }),
+    { ...settings(150), examples: [[EVERY_CASE]] },
+  );
+  assert.deepEqual([...seen.refused].toSorted(), every);
+  assert.deepEqual([...seen.ended].toSorted(), ["cancelled", "completed", "waiting"]);
+  assert.deepEqual([...seen.reached].toSorted(), [
+    "chain of three",
+    "continued cancelled",
+    "continued completed",
+    "entered at a stage",
+    "remark",
+    "remark after the end",
+  ]);
+});

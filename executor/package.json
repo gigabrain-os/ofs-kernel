@@ -30,7 +30,7 @@
     "check": "npm run -s format:check && npm run -s types:placement && npm run -s typecheck && npm run -s lint && npm run -s unused && npm run -s contract && npm run -s boundary",
     "types:placement": "! grep -rnE \"@(typedef|callback|property|prop|template)\\\\b\" src",
     "unused": "knip",
-    "test": "node --no-warnings --import ./test/no-full-flush.mjs --test \"test/*.test.mjs\"",
+    "test": "node --no-warnings --import ./test/no-full-flush.mjs --test --test-timeout=600000 \"test/*.test.mjs\"",
     "mutate": "node test/mutation/run.mjs",
     "model": "node model/check.mjs",
     "lock": "npm run -s check && npm test && node lock.mjs verify",

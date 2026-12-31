@@ -855,8 +855,9 @@ const CUT_OFF_HOST = `
   const [home, dir] = process.argv.slice(1);
   const big = wiring(() => ({ text: "x".repeat(1_000_000) }));
   const api = await open({ ...big, home, human: {} });
-  await api.send(start(dir));
-  setTimeout(() => {}, 10_000);`;
+  const { id } = await api.send(start(dir));
+  // Not cut off, it ends by itself at the gate.
+  for await (const { type } of api.watch(id)) if (type === "gate.opened") process.exit();`;
 
 await test(
   "a home whose last commit was cut off opens and finishes the pending call",

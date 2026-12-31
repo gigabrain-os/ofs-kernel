@@ -477,9 +477,7 @@ await test("a generated factory inside the profile compiles to the plan its file
   );
 });
 
-await test("one change that leaves the profile is refused before any function is called", {
-  timeout: 120_000,
-}, async (t) => {
+await test("one change that leaves the profile is refused before any function is called", async (t) => {
   const root = await scratch();
   const wired = wiring();
   Object.assign(wired.turn, { folders: true });

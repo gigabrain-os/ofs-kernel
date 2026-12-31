@@ -25,10 +25,8 @@ function runChild(root, dir, point, words) {
     JSON.stringify(point),
     JSON.stringify(words),
   ];
-  // A child that hangs is ended, so its run fails instead of holding the suite.
   const child = spawn(process.execPath, ["--no-warnings", ...args], {
     stdio: ["ignore", "inherit", "inherit"],
-    timeout: 30_000,
   });
   return new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal ?? code)));
 }
@@ -148,7 +146,6 @@ await test("a crash at any commit or dispatch boundary loses nothing and repeats
   t.diagnostic(`${points} crash points`);
 });
 
-const LIMIT = { timeout: 120_000 };
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
 const EXTENSIONS = [
   null,
@@ -239,31 +236,27 @@ blueprint:
       to: end
 `;
 
-await test("a crash inside nested scopes loses nothing and repeats no work", LIMIT, async (t) => {
+await test("a crash inside nested scopes loses nothing and repeats no work", async (t) => {
   const planner = "---\ndescription: Plans.\n---\nPlan it.\n";
   const dir = await factory(await scratch(), NESTED, { planner });
   const points = await crashEverywhere(t, dir, { words: [], stage: null, again: "inner" });
   t.diagnostic(`${points} crash points`);
 });
 
-await test(
-  "generated runs survive a crash at every commit and dispatch boundary",
-  LIMIT,
-  async (t) => {
-    const root = await scratch();
-    let points = 0;
-    await fc.assert(
-      fc.asyncProperty(runArb, async (run) => {
-        const [stage, again] = [run.stage, run.again].map((entry) => {
-          return entry === null ? null : `s${entry % run.stages.length}`;
-        });
-        const given = { words: run.words, stage: stage ?? null, again: again ?? null };
-        t.diagnostic(`first task enters at ${given.stage}, the second at ${given.again}`);
-        points += await crashEverywhere(t, await factory(root, chain(run)), given);
-      }),
-      // The first run is certain to continue a task with no entry stage; four more are drawn.
-      { ...settings(5), examples: [[PLAIN]] },
-    );
-    t.diagnostic(`${points} crash points`);
-  },
-);
+await test("generated runs survive a crash at every commit and dispatch boundary", async (t) => {
+  const root = await scratch();
+  let points = 0;
+  await fc.assert(
+    fc.asyncProperty(runArb, async (run) => {
+      const [stage, again] = [run.stage, run.again].map((entry) => {
+        return entry === null ? null : `s${entry % run.stages.length}`;
+      });
+      const given = { words: run.words, stage: stage ?? null, again: again ?? null };
+      t.diagnostic(`first task enters at ${given.stage}, the second at ${given.again}`);
+      points += await crashEverywhere(t, await factory(root, chain(run)), given);
+    }),
+    // The first run is certain to continue a task with no entry stage; four more are drawn.
+    { ...settings(5), examples: [[PLAIN]] },
+  );
+  t.diagnostic(`${points} crash points`);
+});

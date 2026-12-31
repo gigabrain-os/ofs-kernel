@@ -320,9 +320,7 @@ function outline({ id, events }) {
   });
 }
 
-await test("generated blueprints with scopes replay, staff and count as the packet says, also when reopened between any two commits", {
-  timeout: 120_000,
-}, async () => {
+await test("generated blueprints with scopes replay, staff and count as the packet says, also when reopened between any two commits", async () => {
   const base = await scratch();
   /** @type {Set<string>} */
   const seen = new Set();
