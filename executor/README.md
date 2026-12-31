@@ -19,7 +19,7 @@ API 1 and local blueprint profile 1 of the build packet. Requires Node 24.
 import { open } from "ofs-executor";
 
 const human = {}; // the capability: every command but start needs this exact object
-const api = await open({ home, turn, checks: { parses }, workspace, limits: { stall: 600_000 }, human });
+const api = await open({ home, turn, checks: { parses }, before: { notes }, workspace, limits: { stall: 600_000 }, human });
 const { id } = await api.send({ kind: "start", key: "order-17", dir: "/factories/repair", request: "…" });
 for await (const event of api.watch(id)) if (event.type === "gate.opened") break;
 const { gate } = await api.read(id);
@@ -27,12 +27,18 @@ await api.send({ kind: "answer", key: "order-17-ok", id, gate: gate.id, text: "k
 await api.close();
 ```
 
-`turn`, each check and `workspace` are async functions `(input, signal, report)` with a
+`turn`, each check, each step in `before` and `workspace` are async functions `(input, signal, report)` with a
 `.version` string. A task pins the versions it started with. A host that binds another version
 holds the task: its snapshot carries `error.code === "unbound"`, reading, answering and
 cancelling still work, and it continues when a host opens with the pinned version. A function
 called again with an effect ID it has seen returns its stored result or rejects with code
 `uncertain`.
+
+`before` holds steps a leaf may name with `x-ref: {before: NAME}`. On each visit of the leaf the step
+is called before the turn with `effect`, `task`, `stage`, `visit`, `request`, `dir`, `results`,
+`previous` and `answers`. It returns `{text}`, which that turn receives as `prepared`. It is recorded
+as a call of kind `before` and, once recorded, never made again for the visit. One that rejects or
+returns anything else fails the task before the turn is asked for.
 
 `start` takes four optional fields. `stage` begins the task at that stage, past the root's
 `start.to`: a leaf is entered on visit 1, a scope stage begins at its own start. `from` names an
@@ -144,11 +150,11 @@ and exit 1.
 | Worker settings | For every worker the compiler resolves `{harness, runner, secrets, mcpServers, hooks, networkPolicy}` by one rule: a declared value replaces the level above whole, an omitted or null one takes it. The level above is `workerDefaults`, then the root for `secrets` and `mcpServers`; the root for `networkPolicy`; the root's hooks are appended. They are stored in the compilation and handed to `turn` as `settings`. The executor acts on none of them and loads nothing they name; `x-` keys inside a harness, an MCP server, a hook source or a network policy are handed on as written | A start whose blueprint names a worker with a harness, a runner, a network policy, or nonempty secrets, MCP servers or hooks, when `turn.enforces` lacks that name → `unsupported`, before anything is recorded. `turn.enforces` that is not an array of distinct names of the six → `open` fails with `invalid` |
 | Blueprint | A root scope and inline nested scopes to any depth; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; scope stages with `worker`, `start`, `stages`, `gates`, `to`, `displayName`, `description`; `to` as one target or an ordered `{stage, when}` list; disconnected stages at every depth | `extends`, an `x-` key beside `file`, `displayName` or `description` on a leaf, `inputs`, `outputs` or `x-ref` on a scope stage → `unsupported`; a stage name used twice at any depth, a target outside the scope of its edge, `start` to `end`, an `end` its scope's start cannot reach, unknown workers, the foreman inside a nested scope, a scope stage staffed by the worker of a scope around it, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
-| Extension | `x-ref: {check: NAME}` on a leaf, bound in `checks` before start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
+| Extension | `x-ref: {check: NAME, before: NAME}` on a leaf, either or both, bound in `checks` and `before` ahead of start | every other value, including an empty `x-ref:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
 
 ## Readings of points the packet left open
 
-- A rejected `turn` or `workspace` call, or one that returns the wrong shape, fails the task
+- A rejected `turn`, `workspace` or `before` call, or one that returns the wrong shape, fails the task
   with `worker`; a rejected check call fails it with `check`. A judge that returns text, or
   work that returns `yes`, is such a wrong shape, so a judgment can stand in for neither work
   nor an answer.
@@ -232,4 +238,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 373 of 600, ofs 459, host 957, cli 280, total 2,069 of 3,000.
+lines: engine 380 of 600, ofs 465, host 987, cli 280, total 2,112 of 3,000.

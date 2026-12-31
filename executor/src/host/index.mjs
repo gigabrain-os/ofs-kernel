@@ -21,15 +21,20 @@ export async function open(options) {
 /** @param {unknown} options @returns {Bound} */
 function bind(options) {
   if (!isObject(options)) throw unwired("open takes one options object", "options");
-  const { home, turn, checks, workspace, limits, human } = options;
+  const { home, turn, checks, before = {}, workspace, limits, human } = options;
   if (typeof home !== "string" || home === "") throw unwired("home is a directory path", "home");
   if (typeof human !== "object" || human === null) {
     throw unwired("human is the object that authorises answers and cancellations", "human");
   }
-  if (!isObject(checks)) throw unwired("checks maps each check name to a function", "checks");
-  /** @type {Record<string, TrustedFunction>} */
-  const bound = {};
-  for (const [name, fn] of Object.entries(checks)) bound[name] = trusted(fn, `checks.${name}`);
+  /** @param {string} option @param {unknown} given @returns {Record<string, TrustedFunction>} */
+  const functions = (option, given) => {
+    if (!isObject(given)) throw unwired(`${option} maps each name to a function`, option);
+    const named = Object.entries(given).map(([name, fn]) => [
+      name,
+      trusted(fn, `${option}.${name}`),
+    ]);
+    return Object.fromEntries(named);
+  };
   // The settings turn says it enforces are copied here, once: none when it names none.
   const taken = trusted(turn, "turn");
   const { enforces = [] } = taken;
@@ -42,7 +47,8 @@ function bind(options) {
     human,
     turn: taken,
     enforces: names,
-    checks: bound,
+    checks: functions("checks", checks),
+    before: functions("before", before),
     workspace: workspace === undefined ? undefined : trusted(workspace, "workspace"),
     limits: bindLimits(limits),
   };

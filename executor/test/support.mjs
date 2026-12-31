@@ -120,6 +120,7 @@ export function wiring(script) {
     calls,
     turn: bind((x) => script?.(x) ?? reply(x)),
     checks: { sound: bind(() => ({ ok: true })) },
+    before: { notes: bind((x) => ({ text: `notes ${x.visit}` })) },
     workspace: bind((x) => ({ dir: join(tmpdir(), `space-${x.task}`) })),
   };
 }

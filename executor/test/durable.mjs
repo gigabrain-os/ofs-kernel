@@ -31,6 +31,7 @@ export function durable(store, observe) {
       return { yes: said.length === 0 || said.some((word) => x.prompt.endsWith(` ${word}.`)) };
     }),
     checks: { sound: once(() => ({ ok: true })) },
+    before: { notes: once((x) => ({ text: `notes ${x.visit}` })) },
     workspace: once(() => ({ dir: join(store, "space") })),
   };
 }

@@ -18,7 +18,7 @@ type FaultData = { code: FaultCode; message: string; next: string };
 
 type Status = "running" | "waiting" | "completed" | "failed" | "cancelled";
 
-type Phase = "workspace" | "work" | "check" | "gate" | "edge";
+type Phase = "workspace" | "before" | "work" | "check" | "gate" | "edge";
 
 type Answer = { text: string; note: string | null };
 
@@ -55,7 +55,7 @@ type TaskState = {
   index: number;
   /** The one outstanding effect, null while waiting or finished. */
   effect: string | null;
-  /** Work text that still awaits its check. */
+  /** What the last call of this visit returned for the next: the turn, or the check of its work. */
   text: string | null;
   /** Stage of the last finished visit. */
   last: string | null;
@@ -107,18 +107,23 @@ type WorkspaceRequest = CallContext & { kind: "workspace" };
 
 type CheckRequest = CallContext & { kind: "check"; check: string; text: string };
 
-type TurnRequest = CallContext & {
+/** What the last finished visit left for a call. */
+type Preceding = { previous: string | null; answers: Record<string, Answer> };
+
+type BeforeRequest = CallContext & Preceding & { kind: "before"; before: string };
+
+type TurnRequest = CallContext & Preceding & {
   kind: "work" | "judge";
   worker: string;
   session: string;
   prompt: string;
-  previous: string | null;
-  answers: Record<string, Answer>;
   inputs?: string;
   outputs?: string;
+  /** The text of the step before the worker, for work of a stage that names one. */
+  prepared?: string;
 };
 
-type WorkRequest = WorkspaceRequest | CheckRequest | TurnRequest;
+type WorkRequest = WorkspaceRequest | CheckRequest | BeforeRequest | TurnRequest;
 
 type Run = { plan: Plan; state: TaskState; records: EngineRecord[] };
 

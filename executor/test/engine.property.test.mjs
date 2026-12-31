@@ -31,17 +31,21 @@ function stageArb(targets, conditional) {
         maxLength: 3,
       })
     : fc.constantFrom(...targets).map((stage) => [{ stage, when: null }]);
-  return fc.record({
-    worker: fc.constantFrom("lead", "hand"),
-    prompt: fc.constantFrom("Do it.", "Look at it."),
-    inputs: guidance,
-    outputs: guidance,
-    check: fc.option(fc.constant("sound"), { nil: null }),
-    gates: fc
-      .array(gate, { maxLength: 3 })
-      .map((gates) => gates.map((entry, index) => ({ name: GATES[index] ?? "", ...entry }))),
-    to,
-  });
+  return fc.record(
+    {
+      worker: fc.constantFrom("lead", "hand"),
+      prompt: fc.constantFrom("Do it.", "Look at it."),
+      inputs: guidance,
+      outputs: guidance,
+      check: fc.option(fc.constant("sound"), { nil: null }),
+      before: fc.constant("notes"),
+      gates: fc
+        .array(gate, { maxLength: 3 })
+        .map((gates) => gates.map((entry, index) => ({ name: GATES[index] ?? "", ...entry }))),
+      to,
+    },
+    { requiredKeys: ["worker", "prompt", "inputs", "outputs", "check", "gates", "to"] },
+  );
 }
 
 /** @param {Plan} plan @returns {boolean} */
@@ -170,7 +174,9 @@ function settling(plan, step, choice, judge) {
   }
   const { effect, kind } = request;
   if (kind === "workspace") return { type: "prepared", data: { effect, dir: `/w/${choice.text}` } };
-  if (kind === "work") return { type: "returned", data: { effect, text: choice.text } };
+  if (kind === "work" || kind === "before") {
+    return { type: "returned", data: { effect, text: choice.text } };
+  }
   if (kind === "check") {
     const reason = choice.yes ? { reason: choice.text } : {};
     return { type: "returned", data: { effect, ok: choice.ok, ...reason } };
@@ -242,7 +248,8 @@ function edgesFrom(plan, stage) {
 
 /** Where the walk stands inside one visit. */
 function freshVisit() {
-  return { gate: 0, opened: false, worked: false, text: "", judged: /** @type {boolean[]} */ ([]) };
+  const [prepared, judged] = [/** @type {unknown} */ (undefined), /** @type {boolean[]} */ ([])];
+  return { gate: 0, opened: false, worked: false, text: "", prepared, judged };
 }
 
 /** Follows the records of a task and holds each one to the plan. */
@@ -306,6 +313,7 @@ class Walk {
     if (type === "failed") this.end = "failed";
     else if (kind === "workspace") assert.equal(type, "prepared");
     else if (kind === "work") this.at.text = String(data.text);
+    else if (kind === "before") this.at.prepared = data.text;
     else if (kind === "check") assert.equal(typeof data.ok, "boolean");
     else if (this.asked.on === "gate") {
       if (data.yes === true) this.at.opened = true;
@@ -357,8 +365,14 @@ class Walk {
     const stage = this.stage === null ? undefined : this.plan.stages[this.stage];
     if (data.kind === "workspace") {
       assert.ok(this.plan.workspace && this.effects === 1, "the workspace comes first, once");
+    } else if (data.kind === "before") {
+      assert.deepEqual(this.at, freshVisit(), "a step before the worker opens the visit");
+      assert.ok(stage?.before !== undefined, "the stage names it");
+      assert.equal(data.before, stage.before);
     } else if (data.kind === "work") {
-      assert.deepEqual(this.at, freshVisit(), "work opens the visit");
+      const { prepared } = this.at;
+      assert.deepEqual(this.at, { ...freshVisit(), prepared }, "else work opens the visit");
+      assert.equal(typeof prepared, stage?.before === undefined ? "undefined" : "string");
     } else if (data.kind === "check") {
       assert.equal(data.check, stage?.check, "the check is the one the stage names");
       assert.ok(stage?.check !== null && !this.at.worked);
@@ -467,13 +481,16 @@ function invariants({ state, request }, walk) {
   assert.deepEqual(state.results, walk.results, "the latest result of each finished stage");
   if (request === null) return;
   assert.equal(request.effect, `${ID}.${walk.effects}`);
-  if (request.kind !== "work" && request.kind !== "judge") return;
+  if (request.kind === "workspace" || request.kind === "check") return;
   const last = state.last === null ? undefined : state.results[state.last];
   assert.deepEqual(
     [request.previous, request.answers],
     [last?.text ?? null, last?.answers ?? {}],
     "a call sees the last finished result and the answers given on it",
   );
+  const given = "prepared" in request ? request.prepared : undefined;
+  assert.equal(given, request.kind === "work" ? walk.at.prepared : undefined);
+  if (request.kind === "before") return;
   const stage = request.kind === "work" ? walk.plan.stages[request.stage] : undefined;
   const worker = stage?.worker ?? walk.plan.worker;
   const session = `${ID}/${worker === walk.plan.worker ? "foreman" : request.stage}`;
@@ -678,10 +695,15 @@ await test("a task that continues another begins from its latest results, at vis
       if (request.kind === "workspace")
         assert.ok(next.workspace, "the workspace is asked for again");
       else
-        assert.ok(!next.workspace && "session" in request && request.session.startsWith(`${ID}/`));
+        assert.ok(
+          !next.workspace &&
+            ("session" in request
+              ? request.session.startsWith(`${ID}/`)
+              : request.kind === "before"),
+        );
       if (request.kind === "judge")
         assert.deepEqual([stage, request.previous, state.visit], [null, null, 0]);
-      if (request.kind !== "work") return;
+      if (request.kind !== "work" && request.kind !== "before") return;
       const last = before.last === null ? undefined : state.results[before.last];
       assert.deepEqual(
         [request.visit, request.previous, request.answers],

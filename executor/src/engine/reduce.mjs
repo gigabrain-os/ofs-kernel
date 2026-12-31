@@ -32,16 +32,19 @@ export function request(plan, state) {
   // A judgment at the root's start has no finished output before it, also in a continued task.
   const prior = state.stage === null || state.last === null ? undefined : state.results[state.last];
   const turn = { ...context, previous: prior?.text ?? null, answers: prior?.answers ?? {} };
-  if (state.phase === "work") return workRequest(plan, state, turn);
+  if (["before", "work"].includes(state.phase)) return workRequest(plan, state, turn);
   const scope = scopeAt(plan, state);
   const worker = leadOf(plan, scope);
   const session = `${state.chain}/${scope ?? SCOPE}`;
   return { ...turn, kind: "judge", worker, session, prompt: conditionAt(plan, state) };
 }
 
-/** @param {Plan} plan @param {TaskState} state @param {CallContext & Pick<TurnRequest, "previous" | "answers">} base */
+// The turn of a visit, or the step before it.
+/** @param {Plan} plan @param {TaskState} state @param {CallContext & Preceding} base @returns {WorkRequest} */
 function workRequest(plan, state, base) {
   const stage = stageOf(plan, state.stage);
+  const { before } = stage;
+  if (state.phase === "before" && before !== undefined) return { ...base, kind: "before", before };
   if (stage.prompt === undefined) throw broken(`no work to do at ${state.stage}`);
   /** @type {TurnRequest} */
   const turn = {
@@ -53,6 +56,7 @@ function workRequest(plan, state, base) {
   };
   if (stage.inputs !== null) turn.inputs = stage.inputs;
   if (stage.outputs !== null) turn.outputs = stage.outputs;
+  if (state.text !== null) turn.prepared = state.text;
   return turn;
 }
 
@@ -259,10 +263,11 @@ function advance(run, call, outcome) {
     if (typeof outcome.dir !== "string") throw broken("a workspace result carries a directory");
     state.dir = outcome.dir;
     depart(run);
-  } else if (call.kind === "work") {
-    if (typeof outcome.text !== "string") throw broken("a work result carries text");
+  } else if (call.kind === "before" || call.kind === "work") {
+    if (typeof outcome.text !== "string") throw broken(`a ${call.kind} result carries text`);
     state.text = outcome.text;
-    if (stageOf(run.plan, state.stage).check === null) complete(run);
+    if (call.kind === "before") ask(run, "work", 0);
+    else if (stageOf(run.plan, state.stage).check === null) complete(run);
     else ask(run, "check", 0);
   } else if (call.kind === "check") {
     if (outcome.ok === true) complete(run);
@@ -352,7 +357,7 @@ function conclude(run) {
 /** @param {Run} run @param {string} stage @param {boolean} [left] */
 function enter(run, stage, left) {
   const { state } = run;
-  const { worker, start } = stageOf(run.plan, stage);
+  const { worker, start, before } = stageOf(run.plan, stage);
   const opening = start !== undefined && !left;
   if (!opening && state.visit >= LAST_VISIT) {
     const next = "Start a new task; a task ends before its next visit beyond the limit.";
@@ -363,7 +368,7 @@ function enter(run, stage, left) {
   if (start === undefined) {
     const session = sessionOf(run.plan, state.chain, stage);
     note(run, "entered", { stage, visit: state.visit, worker, session });
-    return ask(run, "work", 0);
+    return ask(run, before === undefined ? "work" : "before", 0);
   }
   note(run, "exited", { stage, visit: state.visit });
   state.text = state.last === null ? null : (state.results[state.last]?.text ?? null);
@@ -386,7 +391,9 @@ function ask(run, phase, index) {
       ? {}
       : call.kind === "check"
         ? { check: call.check }
-        : { worker: call.worker, session: call.session, on: phase, index };
+        : call.kind === "before"
+          ? { before: call.before }
+          : { worker: call.worker, session: call.session, on: phase, index };
   note(run, "requested", { effect, kind, stage, visit, ...detail });
 }
 

@@ -51,6 +51,7 @@ function stageArb(targets, conditional) {
     inputs: maybe("Some text.", "A list."),
     outputs: maybe("Some text.", "A list."),
     check: maybe("sound"),
+    before: maybe("notes"),
     gates: fc.array(gate, { maxLength: 3 }),
     to,
   });
@@ -126,6 +127,7 @@ const PLAIN = {
       inputs: undefined,
       outputs: undefined,
       check: undefined,
+      before: undefined,
       gates: [],
       to: "end",
     },
@@ -147,14 +149,15 @@ function filesOf(drawn) {
   /** @type {Record<string, string>} */
   const prompts = {};
   for (const [name, stage] of Object.entries(spec.stages)) {
-    const { check, gates, filed, prompt, ...rest } = stage;
+    const { check, before, gates, filed, prompt, ...rest } = stage;
+    const extension = defined({ before, check });
     const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
     const file = `stages/${name}.md`;
     if (filed) prompts[file] = prompt;
     stages[name] = defined({
       ...rest,
       prompt: filed ? { file } : prompt,
-      [EXTENSION]: check === undefined ? undefined : { check },
+      [EXTENSION]: Object.keys(extension).length === 0 ? undefined : extension,
       gates: named.length === 0 ? undefined : Object.fromEntries(named),
     });
   }
@@ -214,6 +217,7 @@ function compiledOf(spec) {
       inputs: stage.inputs ?? null,
       outputs: stage.outputs ?? null,
       check: stage.check ?? null,
+      ...(stage.before === undefined ? {} : { before: stage.before }),
       gates: stage.gates.map((gate, index) => {
         return { name: GATES[index] ?? "", ...gate, when: gate.when ?? null };
       }),
@@ -349,6 +353,11 @@ const CHANGES = [
     },
   ],
   [
+    "a step nobody bound",
+    "unbound",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { before: "ghost" }),
+  ],
+  [
     "a check nobody bound",
     "unbound",
     (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "ghost" }),
@@ -445,8 +454,9 @@ await test("one change that leaves the profile is refused before any function is
         request: "r",
       };
       await assert.rejects(api.send(command), refusal(code), name);
-      if (spec.repositories.length === 0 && spec.stages.alpha?.check === undefined) return;
-      // The same factory unchanged, on a host that binds neither a workspace nor the check.
+      const { check, before } = spec.stages.alpha ?? {};
+      if (spec.repositories.length === 0 && (check ?? before) === undefined) return;
+      // The same factory unchanged, on a host that binds no workspace, no check and no step.
       const unbound = { ...command, dir: await write(root, filesOf(spec)) };
       await assert.rejects(bare.send(unbound), refusal("unbound"), "no binding");
     }),

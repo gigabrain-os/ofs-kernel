@@ -14,12 +14,13 @@ type HostOptions = {
   home: string;
   turn: TrustedFunction;
   checks: Record<string, TrustedFunction>;
+  before?: Record<string, TrustedFunction>;
   workspace?: TrustedFunction;
   limits?: Partial<Limits>;
   human: object;
 };
 
-type Bound = Required<Pick<HostOptions, "home" | "turn" | "checks" | "human">> & {
+type Bound = Required<Pick<HostOptions, "home" | "turn" | "checks" | "before" | "human">> & {
   workspace: TrustedFunction | undefined;
   limits: Limits;
   /** The copy of turn.enforces made at open. */
@@ -96,7 +97,13 @@ type Subscriber = {
   failure: Fault | null;
 };
 
-type PinnedVersions = { turn: string; workspace: string | null; checks: Record<string, string> };
+type PinnedVersions = {
+  turn: string;
+  workspace: string | null;
+  checks: Record<string, string>;
+  /** Absent in the row of a task begun before a leaf could name one. */
+  before?: Record<string, string>;
+};
 
 type Pinned = Compiled & { hash: string; versions: PinnedVersions };
 

@@ -129,22 +129,28 @@ function supportedStage(stage, path) {
     supportedName(name, `${path}.gates.${name}`);
     return supportedGate(name, gate, `${path}.gates.${name}`, typeof stage.to !== "string");
   });
-  const check = supportedCheck(stage[EXTENSION], `${path}.${EXTENSION}`);
+  const added = supportedExtension(stage[EXTENSION], `${path}.${EXTENSION}`);
   const worker = localWorker(stage.worker, `${path}.worker`);
-  const held = { inputs, outputs, check, gates, to };
+  const held = { inputs, outputs, ...added, gates, to };
   if (scope === null) return { worker, prompt, ...held };
   return { worker, ...held, ...supportedScope(scope, path) };
 }
 
-// The extension names a host check and carries nothing else.
-/** @param {unknown} reference @param {string} path @returns {string | null} */
-function supportedCheck(reference, path) {
-  if (reference === undefined) return null;
-  const { check, ...rest } = /** @type {Mapping} */ (Object(reference));
-  if (typeof check !== "string" || check.trim() === "" || Object.keys(rest).length > 0) {
-    throw refuse("unsupported", `${EXTENSION} names one host check as {check: NAME}`, path);
+// The extension names functions of the host and carries nothing else. The plan has a field that
+// came after check only where a leaf has it, so every other factory keeps its hash.
+/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "check" | "before">} */
+function supportedExtension(extension, path) {
+  if (extension === undefined) return { check: null };
+  const given = Object.entries(Object(extension));
+  const fits = given.every(([field, name]) => {
+    return ["check", "before"].includes(field) && typeof name === "string" && name.trim() !== "";
+  });
+  if (!fits || given.length === 0) {
+    const form = `${EXTENSION} names functions of the host as {check: NAME, before: NAME}`;
+    throw refuse("unsupported", form, path);
   }
-  return check;
+  const { check = null, before } = /** @type {Partial<Stage>} */ (extension);
+  return before === undefined ? { check } : { check, before };
 }
 
 /** @param {string} name @param {DeclaredGate} gate @param {string} path @param {boolean} conditional @returns {Gate} */

@@ -53,6 +53,9 @@ export function outcome(request, returned) {
     const data = { effect, text: result.text, usage: usageOf(result.usage) };
     return { type: "returned", data };
   }
+  if (kind === "before" && typeof result.text === "string") {
+    return { type: "returned", data: { effect, text: result.text } };
+  }
   if (kind === "judge" && typeof result.yes === "boolean") {
     return { type: "returned", data: { effect, yes: result.yes } };
   }
@@ -62,6 +65,7 @@ export function outcome(request, returned) {
   }
   const expected = {
     workspace: "{dir} with an absolute path",
+    before: "{text}",
     work: "{text}",
     judge: "{yes}",
     check: "{ok}",

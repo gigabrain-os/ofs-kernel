@@ -9,6 +9,8 @@ type Stage = {
   inputs: string | null;
   outputs: string | null;
   check: string | null;
+  /** The step before the worker, absent when the leaf names none. */
+  before?: string;
   gates: Gate[];
   to: Edge[];
   start?: Edge[];

@@ -150,9 +150,10 @@ await test("a crash at any commit or dispatch boundary loses nothing and repeats
 
 const LIMIT = { timeout: 120_000 };
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
+const EXTENSIONS = [null, "{check: sound}", "{before: notes}", "{before: notes, check: sound}"];
 const runArb = fc.record({
   space: fc.boolean(),
-  stages: fc.array(fc.record({ child: fc.boolean(), check: fc.boolean() }), {
+  stages: fc.array(fc.record({ child: fc.boolean(), extension: fc.constantFrom(...EXTENSIONS) }), {
     minLength: 1,
     maxLength: 3,
   }),
@@ -165,7 +166,7 @@ const runArb = fc.record({
 
 const PLAIN = {
   space: false,
-  stages: [{ child: false, check: false }],
+  stages: [{ child: false, extension: null }],
   back: 0,
   words: [],
   stage: null,
@@ -173,15 +174,15 @@ const PLAIN = {
 };
 
 // A chain of stages that ends at a gate; redo sends the task back to one of them.
-/** @param {{ space: boolean, stages: { child: boolean, check: boolean }[], back: number }} run @returns {string} */
+/** @param {{ space: boolean, stages: { child: boolean, extension: string | null }[], back: number }} run @returns {string} */
 function chain({ space, stages, back }) {
-  const lines = stages.flatMap(({ child, check }, index) => {
+  const lines = stages.flatMap(({ child, extension }, index) => {
     const last = index === stages.length - 1;
     return [
       `    s${index}:`,
       `      worker: ${child ? "maker" : "lead"}`,
       `      prompt: Do step ${index}.`,
-      ...(check ? [`      ${EXTENSION}: {check: sound}`] : []),
+      ...(extension === null ? [] : [`      ${EXTENSION}: ${extension}`]),
       ...(last ? [] : [`      to: s${index + 1}`]),
     ];
   });
@@ -218,7 +219,7 @@ blueprint:
             core:
               worker: maker
               prompt: Do the core.
-              ${EXTENSION}: {check: sound}
+              ${EXTENSION}: {before: notes, check: sound}
               to: end
           to: end
       gates:

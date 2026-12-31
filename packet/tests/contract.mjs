@@ -23,6 +23,8 @@ const workspace=async x=>{
   spaces.push({...x,dir});
   return {dir};
 };
+const briefed=[];
+const notes=async x=>{briefed.push(x);if(x.request==='no notes')throw new Error('no notes');return {text:'notes '+x.visit}};
 const turn=async (x,signal,report)=>{
   calls.push(x);
   a.ok(x.effect && x.session && x.model==='local' && x.system && 'dir' in x && x.results && x.answers);
@@ -47,10 +49,10 @@ const turn=async (x,signal,report)=>{
   if(x.worker==='publisher')return {text:x.results.approve.answers.decision.text+' '+x.results.compose.text};
   return {text:x.stage};
 };
-turn.version=check.version=workspace.version='1';
+turn.version=check.version=notes.version=workspace.version='1';
 async function boot(){
   human={};
-  api=await open({home:join(root,'home'),human,turn,checks:{parses:check},workspace});
+  api=await open({home:join(root,'home'),human,turn,checks:{parses:check},before:{notes},workspace});
   a.deepEqual(Object.keys(api).sort(),['close','read','send','watch']);
 }
 function start(dir,key=dir,request='test'){
@@ -287,6 +289,30 @@ try{
   a.equal((await until(side.id,'completed')).output,'unused');
   a.deepEqual(calls.filter(x=>x.task===side.id).map(x=>[x.visit,x.stage]),[[1,'unused']]);
   console.log('ok: a prompt kept in a file is pinned, other resources are left alone, and a task enters at a named stage');
+  a.ok(briefed.length===0 && calls.every(x=>!('prepared' in x)));
+  const stepped=join(fixtures,'stepped');
+  await cp(join(fixtures,'listing'),stepped,{recursive:true});
+  const bare=await readFile(join(stepped,'factory.yaml'),'utf8');
+  await writeFile(join(stepped,'factory.yaml'),bare.replace('      outputs: Entry text.',`      ${EXT}: {before: notes}\n      outputs: Entry text.`));
+  const st=await api.send(start('stepped')),ask0=await until(st.id,'waiting');
+  await api.send({kind:'answer',key:'stepped-back',id:st.id,gate:ask0.gate.id,text:'revise',note:'Shorter'},human);
+  await until(st.id,'waiting',ask0.seq);
+  a.deepEqual(briefed.map(x=>[x.task,x.stage,x.visit,x.previous]),[[st.id,'compose',1,null],[st.id,'compose',3,'approve']]);
+  a.deepEqual(Object.keys(briefed[1]).sort(),['answers','dir','effect','previous','request','results','stage','task','visit']);
+  a.deepEqual(briefed[1].answers,{decision:{text:'revise',note:'Shorter'}});
+  a.deepEqual(calls.filter(x=>x.task===st.id).map(x=>x.prepared),['notes 1',undefined,undefined,'notes 3',undefined]);
+  const steps=[];
+  for await(const e of api.watch(st.id)){steps.push(e);if(e.type==='gate.opened')break}
+  a.deepEqual(steps.slice(2,6).map(e=>[e.type,e.data.kind]),[['entered',undefined],['requested','before'],['returned','before'],['requested','work']]);
+  a.equal(steps[3].data.before,'notes');a.equal(steps[4].data.text,'notes 1');a.equal(steps[4].data.effect,briefed[0].effect);
+  await api.send({kind:'cancel',key:'stepped-stop',id:st.id},human);
+  await until(st.id,'cancelled');
+  const none=await api.send(start('stepped','stepped-none','no notes'));
+  a.equal((await until(none.id,'failed')).error.code,'worker');
+  a.equal(calls.filter(x=>x.task===none.id).length,0);
+  await mutate('stepped-unbound',s=>s.replace('prompt: Classify',`${EXT}: {before: ghost}\n      prompt: Classify`),'unbound');
+  await mutate('stepped-empty',s=>s.replace('prompt: Classify',`${EXT}: {}\n      prompt: Classify`),'unsupported');
+  console.log('ok: a step before the worker runs on each visit, is recorded and hands its text to that turn');
   const lost=await api.read(b.id),made=spaces.length;
   a.ok(spaces.every(x=>x.from===null));
   const t=await api.send({...start('repair','retry','Make f return 2'),stage:'change',from:b.id});

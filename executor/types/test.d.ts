@@ -42,6 +42,7 @@ type StageSpec = {
   inputs: string | undefined;
   outputs: string | undefined;
   check: string | undefined;
+  before: string | undefined;
   gates: { prompt: string; when: string | undefined; outputs: string }[];
   to: EdgesFile;
 };

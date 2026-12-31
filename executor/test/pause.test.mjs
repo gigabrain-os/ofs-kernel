@@ -26,11 +26,12 @@ blueprint:
   worker: lead
   start: {to: [{stage: make, when: It is new.}]}
   stages:
-    make: {worker: maker, prompt: Make it., ${EXTENSION}: {check: sound}, to: [{stage: end, when: It is done.}]}
+    make: {worker: maker, prompt: Make it., ${EXTENSION}: {before: notes, check: sound}, to: [{stage: end, when: It is done.}]}
 `;
 const PLACES = [
   "a workspace",
   "a judge at the start",
+  "a step before the worker",
   "a work turn",
   "a check",
   "a judge on an edge",
@@ -73,6 +74,7 @@ function holding(holds) {
   const wired = {
     turn: bind((x) => (x.kind === "work" ? { text: `${x.stage} ${x.visit}` } : { yes: true })),
     checks: { sound: bind(() => ({ ok: true })) },
+    before: { notes: bind((x) => ({ text: `notes ${x.visit}` })) },
     workspace: bind((x) => ({ dir: `/space/${x.task}` })),
   };
   return { wired, calls, held };
