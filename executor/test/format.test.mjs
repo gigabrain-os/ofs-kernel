@@ -125,20 +125,43 @@ await test("a home of format 5 with a check in the plan of an ended task alone i
   assert.deepEqual(wired.calls, []);
 });
 
-await test("a home of format 5 whose plans only speak of a check is raised", async (t) => {
-  // The prompt of the leaf reads as a check would, and so does the name of a worker's setting.
+// The rows of a home of format 5 whose one compilation was changed, under the hash it then has.
+/** @param {(compiled: Compiled) => void} change @returns {Rows} */
+function changed(change) {
   const [[hash, text] = []] = TABLES.compilations;
   const compiled = JSON.parse(String(text));
-  compiled.plan.stages.draft.prompt = 'Write "check":"sound".';
-  compiled.workers.lead.settings.mcpServers = { check: { check: "sound" } };
-  const spoken = JSON.stringify(compiled);
-  const now = createHash("sha256").update(spoken).digest("hex");
+  change(compiled);
+  const other = JSON.stringify(compiled);
+  const now = createHash("sha256").update(other).digest("hex");
   const rows = JSON.parse(JSON.stringify(TABLES).replaceAll(String(hash), now));
-  rows.compilations = [[now, spoken]];
+  return { ...rows, compilations: [[now, other]] };
+}
+
+await test("a home of format 5 whose plans only speak of a check is raised", async (t) => {
+  // The prompt of the leaf reads as a check would, and so does the name of a worker's setting.
+  const rows = changed(({ plan, workers }) => {
+    Object.assign(plan.stages.draft ?? {}, { prompt: 'Write "check":"sound".' });
+    Object.assign(workers.lead?.settings ?? {}, { mcpServers: { check: { check: "sound" } } });
+  });
   const { home } = await oldHome(FORMAT_5, rows);
   const api = await open({ ...serving(), home, human: {} });
   t.after(() => api.close());
   assert.equal((await api.read("waiting")).status, "waiting");
+});
+
+await test("a plan of format 5 nested deeper than SQLite reads is refused for its check, and raised without", async () => {
+  for (const check of ["sound", null]) {
+    const rows = changed(({ plan, workers }) => {
+      Object.assign(plan.stages.draft ?? {}, { check });
+      const deep = JSON.parse(`${'{"a":'.repeat(2000)}1${"}".repeat(2000)}`);
+      Object.assign(workers.lead?.settings ?? {}, { mcpServers: { deep } });
+    });
+    const { home } = await oldHome(FORMAT_5, rows);
+    const opened = open({ ...serving(), home, human: {} });
+    if (check === null) await (await opened).close();
+    else await assert.rejects(opened, refusal("unsupported"));
+    assert.equal(contentsOf(home).format, check === null ? 6 : 5);
+  }
 });
 
 await test("a plan of format 5 that nobody can read names no check: its own task is refused, and the home goes on", async (t) => {

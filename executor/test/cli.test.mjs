@@ -8,7 +8,16 @@ import { test } from "node:test";
 import { run as client } from "../src/cli/main.mjs";
 import { open } from "../src/host/index.mjs";
 import { Runtime } from "../src/host/runtime.mjs";
-import { EXTENSION, FACTORIES, factory, scratch, waitFor, wiring } from "./support.mjs";
+import {
+  EXTENSION,
+  FACTORIES,
+  factory,
+  scratch,
+  start,
+  until,
+  waitFor,
+  wiring,
+} from "./support.mjs";
 
 const LAUNCHER = join(import.meta.dirname, "launcher.mjs");
 const BARE = join(import.meta.dirname, "../src/cli/main.mjs");
@@ -94,6 +103,64 @@ await test("a launcher lends the kernel it has opened, uses it beside the comman
   await watching;
   assert.deepEqual([seen[0], seen.at(-1)], ["started", "completed"]);
 });
+
+// What a command that runs beside others writes, kept as one text, or a terminal that `breaks`.
+/** @param {import("node:test").TestContext} t @param {(text: string) => boolean} [breaks] */
+function written(t, breaks = () => false) {
+  const said = { text: "" };
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream);
+    t.mock.method(stream, "write", (/** @type {string | Uint8Array} */ chunk) => {
+      if (typeof chunk !== "string") return write(chunk);
+      if (breaks(chunk)) throw new Error("the terminal is gone");
+      said.text += chunk;
+      return true;
+    });
+  }
+  t.after(() => {
+    process.exitCode = 0;
+  });
+  return said;
+}
+
+await test("two starts at once on a lent kernel are two tasks, also in one moment", async (t) => {
+  const root = await scratch();
+  const dir = await factory(root, FACTORIES.gated);
+  const human = {};
+  const kernel = await open({ ...wiring(), home: join(root, "home"), human });
+  t.after(() => kernel.close());
+  t.mock.method(Date, "now", () => 1);
+  const said = written(t);
+  await Promise.all([1, 2].map(() => client({ kernel, human }, ["start", dir, "make"])));
+  const ids = [...said.text.matchAll(/^task (\S+) is waiting/gm)].map(([, id]) => id);
+  assert.deepEqual([ids.length, new Set(ids).size], [2, 2], said.text);
+});
+
+for (const command of ["feed", "watch"]) {
+  await test(`a ${command} that fails on a lent kernel leaves it open and no watcher behind`, async (t) => {
+    const root = await scratch();
+    const human = {};
+    const kernel = await open({ ...wiring(), home: join(root, "home"), human });
+    t.after(() => kernel.close());
+    const { id } = await kernel.send(start(await factory(root, FACTORIES.gated)));
+    await until(kernel, id);
+    /** @type {Feed[]} */
+    const feeds = [];
+    /** @type {Api["watch"]} */
+    const watch = (...given) => {
+      const feed = kernel.watch(...given);
+      feeds.push(feed);
+      return feed;
+    };
+    const said = written(t, (text) => text.includes(" started "));
+    const lent = { kernel: { ...kernel, watch }, human };
+    await client(lent, command === "feed" ? ["feed", "--follow"] : ["watch", id]);
+    assert.match(said.text, /^uncertain: the terminal is gone/);
+    // A watcher that was left has the next event of the record to give.
+    assert.deepEqual([feeds.length, (await feeds[0]?.next())?.done], [1, true]);
+    assert.equal((await kernel.read(id)).status, "waiting");
+  });
+}
 
 await test("a person continues an ended task at a stage, with the results it had", async (t) => {
   const root = await scratch();

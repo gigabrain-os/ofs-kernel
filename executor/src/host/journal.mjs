@@ -18,9 +18,6 @@ const FORMAT = 6;
 // A home of this format holds no leaf with a folder of its own; it means what it meant, unless a
 // plan in it names a check, which this host does not run.
 const RAISED = 5;
-const CHECKS = `SELECT count(*) AS n FROM compilations,
-  json_each(iif(json_valid(text), text, '{}'), '$.plan.stages')
-  WHERE json_extract(value, '$.check') IS NOT NULL`;
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
@@ -56,8 +53,9 @@ export class Journal {
       const tables = this.#db.prepare("SELECT count(*) AS n FROM sqlite_schema").get()?.n;
       if (format === 0 && tables === 0) this.#db.exec(TABLES);
       else if (format === RAISED) {
-        const checks = this.#db.prepare(CHECKS).get()?.n;
-        if (checks !== 0) throw unsupported(path, `format ${format} and a plan that names a check`);
+        const plans = this.#db.prepare("SELECT text FROM compilations").all();
+        if (plans.some(namesCheck))
+          throw unsupported(path, `format ${format} and a plan that names a check`);
         this.#db.exec(`PRAGMA user_version = ${FORMAT}`);
       } else if (format !== FORMAT) throw unsupported(path, `format ${format}`);
       // The journal is kept in rollback mode, also when another tool switched the file over.
@@ -164,6 +162,15 @@ export class Journal {
 /** @param {string} text @returns {string} The SHA-256 of the text, in lowercase hex. */
 export function hashOf(text) {
   return createHash("sha256").update(text).digest("hex");
+}
+
+/** @param {Record<string, unknown>} row @returns {boolean} A plan nobody can read names none. */
+function namesCheck({ text }) {
+  try {
+    return Object.values(JSON.parse(String(text)).plan.stages).some(({ check }) => check);
+  } catch {
+    return false;
+  }
 }
 
 /** @param {string} which @returns {Fault} */

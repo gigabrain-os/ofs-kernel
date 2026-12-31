@@ -384,16 +384,16 @@ await test("a step nobody bound refuses the start, and one under another version
   const dir = await factory(first.root, flow());
   const { id } = await first.api.send(start(dir));
   await until(first.api, id);
-  const waiting = await first.api.read(id);
   await first.api.close();
   const calls = wired.calls.length;
   const other = stepOf(() => ({ text: "" }), "2");
   /** @type {Wiring["after"][]} */
   const bindings = [{ tests: other }, { others: other }, undefined];
+  // Under the first an answer makes a call due, and under the others that call is open.
   for (const after of bindings) {
-    const { api } = await boot(t, { ...wired, after }, first.home);
-    const { error, ...rest } = await api.read(id);
-    assert.deepEqual([error?.code, rest], ["unbound", waiting]);
+    const { api, human } = await boot(t, { ...wired, after }, first.home);
+    const { gate, error } = await api.read(id);
+    assert.equal(error?.code, "unbound");
     const now = after !== undefined && "tests" in after ? "2" : "none";
     assert.equal(error?.message, `after tests is pinned at version 1, this host binds ${now}`);
     if (now === "none") {
@@ -401,14 +401,61 @@ await test("a step nobody bound refuses the start, and one under another version
         assert.equal(Object(refused).path, `${MAKE}.after`);
         return refusal("unbound")(refused);
       });
-    }
-    await turns(3);
+    } else await api.send({ kind: "answer", key: "redo", id, gate: gate?.id, text: "redo" }, human);
+    await turns(10);
+    const held = await api.read(id);
+    assert.deepEqual([held.status, held.error?.code], ["running", "unbound"]);
+    assert.equal(wired.calls.length, calls, "a held task calls nothing");
     await api.close();
   }
-  assert.equal(wired.calls.length, calls, "nothing was called meanwhile");
   const { api } = await boot(t, wired, first.home);
-  assert.deepEqual(await api.read(id), waiting);
+  const { seq } = await api.read(id);
+  assert.equal((await until(api, id, seq)).at(-1)?.type, "gate.opened");
 });
+
+const DEEP = `${HEAD}  start: {to: group}
+  stages:
+    group:
+      worker: maker
+      start: {to: inner}
+      stages:
+        inner:
+          worker: planner
+          start: {to: make}
+          stages:
+            make: {worker: planner, prompt: Make it., ${EXTENSION}: {STEP}, to: end}
+          to: end
+      to: end
+`;
+const PLANNER = { planner: "---\ndescription: Plans.\n---\nPlan.\n" };
+
+for (const step of ["before", "after"]) {
+  await test(`the path of a step ${step} nobody bound names the scopes around the leaf`, async (t) => {
+    const { api, root } = await boot(t, wire());
+    const dir = await factory(root, DEEP.replace("STEP", `${step}: ghost`), PLANNER);
+    await assert.rejects(api.send(start(dir)), (error) => {
+      const make = "factory.yaml.blueprint.stages.group.stages.inner.stages.make";
+      assert.equal(Object(error).path, `${make}.${EXTENSION}.${step}`);
+      return refusal("unbound")(error);
+    });
+  });
+
+  await test(`a step ${step} named __proto__ is pinned as any other`, async (t) => {
+    const named = (/** @type {string} */ version) => ({
+      ...wire(),
+      [step]: { ["__proto__"]: stepOf(() => ({ text: "" }), version) },
+    });
+    const first = await boot(t, named("1"));
+    const { id } = await first.api.send(
+      start(await factory(first.root, flow(`{${step}: __proto__}`))),
+    );
+    await until(first.api, id);
+    await first.api.close();
+    const { api } = await boot(t, named("2"), first.home);
+    const { error } = await api.read(id);
+    assert.equal(error?.message, `${step} __proto__ is pinned at version 1, this host binds 2`);
+  });
+}
 
 /** @param {AbortSignal[]} held Takes the signal of each call of the step, which never settles. */
 const holding = (held) =>
@@ -516,7 +563,8 @@ await test("a step that is cancelled, stalls or passes the wall limit ends the t
 await test("the plan holds the names of the steps only where a leaf has them, in one order", async () => {
   const root = await scratch();
   const text = async (/** @type {string} */ extension) => {
-    const yaml = extension === "" ? flow().replace(/^ +x-ofs:.*\n/m, "") : flow(extension);
+    const yaml =
+      extension === "" ? flow("").replace(`      ${EXTENSION}: \n`, "") : flow(extension);
     return JSON.stringify((await compile(await factory(root, yaml))).plan.stages.make);
   };
   const head = '{"worker":"maker","prompt":"Make it.","inputs":null,"outputs":null,';

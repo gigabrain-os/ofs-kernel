@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { open } from "../src/host/index.mjs";
 import { compile } from "../src/ofs/index.mjs";
-import { EXTENSION, factory, refusal, scratch, start, until, waitFor, wiring } from "./support.mjs";
+import { EXTENSION, factory, refusal, scratch, start, until, wiring } from "./support.mjs";
 
 // The maker works in the root and leads a part. `make` and `inside` take what a test adds.
 /** @param {string} [make] @param {string} [inside] @returns {string} */
@@ -228,7 +228,7 @@ await test("a chain begun before workers shared a window keeps its sessions, and
   }
   const fresh = await api.send(start(dir, "fresh"));
   await until(api, fresh.id);
-  await waitFor(() => sessionsOf(wired, fresh.id).length === 4);
+  assert.equal(sessionsOf(wired, fresh.id).length, 4);
   assert.deepEqual(
     [...new Set(sessionsOf(wired, fresh.id).map(([, , session]) => session))],
     [`${fresh.id}/worker/maker`, `${fresh.id}/worker/lead`],

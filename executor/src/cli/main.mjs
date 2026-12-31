@@ -160,12 +160,15 @@ async function mark({ api, human, name, flags, args }) {
 /** @param {CliContext} context */
 async function feed({ api, flags }) {
   const events = api.watch(null, Number(flags.after ?? 0));
-  for (;;) {
-    const item = await (flags.follow ? events.next() : Promise.race([events.next(), idle()]));
-    if (item.done) break;
-    process.stdout.write(`${describeItem(item.value, flags, true)}\n`);
+  try {
+    for (;;) {
+      const item = await (flags.follow ? events.next() : Promise.race([events.next(), idle()]));
+      if (item.done) break;
+      process.stdout.write(`${describeItem(item.value, flags, true)}\n`);
+    }
+  } finally {
+    await events.return?.();
   }
-  await events.return?.();
 }
 
 // The record ends where a turn of the event loop passes with nothing more to replay.
@@ -290,7 +293,7 @@ function taskOf(args) {
 // A key that makes this invocation one command; pass --key to make a retry idempotent.
 /** @param {CliFlags} flags @param {string} kind @returns {string} */
 function keyOf(flags, kind) {
-  return flags.key ?? `${kind}-${Date.now()}-${process.pid}`;
+  return flags.key ?? `${kind}-${crypto.randomUUID()}`;
 }
 
 /** @param {string} question @returns {Promise<string>} */

@@ -182,14 +182,16 @@ export class Runtime {
     /** @param {"before" | "after"} field @returns {Record<string, string>} */
     const versions = (field) => {
       const bound = this.#bound[field];
-      /** @type {Record<string, string>} */
-      const pinned = {};
+      const pinned = Object.create(null);
       for (const [name, stage] of Object.entries(plan.stages)) {
         const called = stage[field];
         if (called === undefined) continue;
         const fn = Object.hasOwn(bound, called) ? bound[called] : undefined;
         if (fn === undefined) {
-          const path = `factory.yaml.blueprint.stages.${name}.${EXTENSION}.${field}`;
+          let at = `stages.${name}`;
+          for (let { scope } = stage; scope !== undefined; scope = plan.stages[scope]?.scope)
+            at = `stages.${scope}.${at}`;
+          const path = `factory.yaml.blueprint.${at}.${EXTENSION}.${field}`;
           const next = `Bind ${field}.${called} when opening the host, then start again.`;
           throw fault("unbound", `no ${field} is bound under the name ${called}`, next, path);
         }
@@ -381,7 +383,7 @@ export class Runtime {
       const { kind, name, ...given } = pending;
       return dispatchTo(this.#bound[kind][name], `${kind}:${name}`, { ...shared, ...given });
     }
-    const { worker } = pending;
+    const { kind, worker, session, prompt } = pending;
     const staffed = Object.hasOwn(pinned.workers, worker) ? pinned.workers[worker] : undefined;
     if (staffed === undefined) {
       const message = `the pinned plan of task ${task.id} has no worker ${worker}`;
@@ -389,10 +391,8 @@ export class Runtime {
     }
     // A turn receives the whole request of the engine beside the pinned model and prompt of its
     // worker, with its fields in the order API 1 names them.
-    const { kind, session, prompt, previous, added, answers } = pending;
     const { model, settings, system } = staffed;
-    const left = { previous, ...(added !== undefined && { added }), answers };
-    const named = { kind, worker, model, settings, session, system, prompt, ...left };
+    const named = { kind, worker, model, settings, session, system, prompt };
     return dispatchTo(turn, "turn", { ...shared, ...named, ...pending });
   }
 }

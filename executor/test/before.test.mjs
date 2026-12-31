@@ -12,10 +12,10 @@ import {
   factory,
   refusal,
   scratch,
+  soon,
   start,
   turns,
   until,
-  waitFor,
   wiring,
 } from "./support.mjs";
 
@@ -213,17 +213,25 @@ await test("a step under another version holds the task until the pinned one is 
   const first = await boot(t, wired);
   const { id } = await first.api.send(start(await factory(first.root, PREPARED)));
   await until(first.api, id);
-  const waiting = await first.api.read(id);
   await first.api.close();
+  const calls = wired.calls.length;
+  // Under the first an answer makes a call due, and under the second that call is open.
   for (const before of [{ notes: stepOf(() => ({ text: "" }), "2") }, undefined]) {
-    const { api } = await boot(t, { ...wired, before }, first.home);
-    const { error, ...rest } = await api.read(id);
-    assert.deepEqual([error?.code, rest], ["unbound", waiting]);
+    const { api, human } = await boot(t, { ...wired, before }, first.home);
+    const { gate, error } = await api.read(id);
+    assert.equal(error?.code, "unbound");
     assert.match(error?.message ?? "", /^before notes is pinned at version 1/);
+    if (before)
+      await api.send({ kind: "answer", key: "redo", id, gate: gate?.id, text: "redo" }, human);
+    await turns(10);
+    const held = await api.read(id);
+    assert.deepEqual([held.status, held.error?.code], ["running", "unbound"]);
+    assert.equal(wired.calls.length, calls, "a held task calls nothing");
     await api.close();
   }
   const { api } = await boot(t, wired, first.home);
-  assert.deepEqual(await api.read(id), waiting);
+  const { seq } = await api.read(id);
+  assert.equal((await until(api, id, seq)).at(-1)?.type, "gate.opened");
 });
 
 await test("a step left open by a restart is called again with its effect and input, a recorded one never", async (t) => {
@@ -239,15 +247,15 @@ await test("a step left open by a restart is called again with its effect and in
   });
   const first = await boot(t, { ...wired, before: step(new Promise(() => {})) });
   const { id } = await first.api.send(start(await factory(first.root, PREPARED)));
-  await waitFor(() => called.length === 1);
+  await soon(() => called.length === 1, "the step is called");
   await first.api.close();
   // Left open: made again. Its result is recorded, and then the turn is what is left open.
   const second = await boot(t, { ...wired, before: step({ text: "found" }) }, first.home);
-  await waitFor(() => wired.calls.length === 1);
+  await soon(() => wired.calls.length === 1, "the turn is called");
   assert.deepEqual(called[1], called[0]);
   await second.api.close();
   const third = await boot(t, { ...wired, before: step({ text: "other" }) }, first.home);
-  await waitFor(() => wired.calls.length === 2);
+  await soon(() => wired.calls.length === 2, "the turn is called again");
   assert.deepEqual([called.length, wired.calls[1]], [2, wired.calls[0]]);
   assert.equal(wired.calls[1]?.prepared, "found");
   assert.equal((await third.api.read(id)).status, "running");
@@ -273,7 +281,7 @@ await test("a step that is cancelled, stalls or passes the wall limit ends the t
     const { id } = await api.send(start(await factory(root, PREPARED)));
     const feed = api.watch(id);
     await feed.next();
-    await waitFor(() => held.length === 1);
+    await soon(() => held.length === 1, "the step is called");
     held[0]?.report({ note: "reading" });
     const seen = [];
     if (how === "cancel") await api.send({ kind: "cancel", key: "stop", id }, human);
