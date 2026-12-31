@@ -1,7 +1,10 @@
 import { fault } from "../engine/reduce.mjs";
 
 const FIELDS = {
-  start: { needs: ["dir", "request"], takes: ["stage", "from", "until", "workspace", "by"] },
+  start: {
+    needs: ["dir", "request"],
+    takes: ["stage", "from", "until", "unattended", "workspace", "by"],
+  },
   answer: { needs: ["id", "gate"], takes: ["text", "note", "by"] },
   cancel: { needs: ["id"], takes: ["by"] },
   pause: { needs: ["id"], takes: ["by"] },
@@ -26,7 +29,9 @@ export function normalize(command) {
   if (kind === "start") {
     const { stage = null, from = null, until = null } = given;
     const workspace = given.workspace === undefined ? null : objectOf("workspace", given.workspace);
-    const start = { kind, key, dir, request, stage, from, until, workspace, by };
+    // JSON leaves unattended out when it is not given: a key used before the field keeps its content.
+    const { unattended } = given;
+    const start = { kind, key, dir, request, stage, from, until, workspace, by, unattended };
     return /** @type {StartCommand} */ (start);
   }
   if (kind === "annotate") {
@@ -50,6 +55,9 @@ function requireFields(given, named, known) {
     if (given[field] !== undefined && (typeof given[field] !== "string" || given[field] === "")) {
       throw invalid(`${field} is a nonempty string`, field);
     }
+  }
+  if (given.unattended !== undefined && given.unattended !== true) {
+    throw invalid("unattended is true or left out", "unattended");
   }
   if (given.note !== undefined && typeof given.note !== "string") {
     throw invalid("note is a string", "note");

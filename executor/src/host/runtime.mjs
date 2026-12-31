@@ -60,7 +60,10 @@ export class Runtime {
     /** @type {EngineInput} */
     const input =
       sent.kind === "answer"
-        ? { type: "gate.answered", data: { gate: sent.gate, text: sent.text, note: sent.note, by } }
+        ? {
+            type: task.state.gate === null ? "wait.answered" : "gate.answered",
+            data: { gate: sent.gate, text: sent.text, note: sent.note, by },
+          }
         : sent.kind === "annotate"
           ? { type: "annotated", data: { type: sent.type, data: sent.data, by } }
           : { type: MARKS[sent.kind], data: { by } };
@@ -122,7 +125,16 @@ export class Runtime {
     const text = JSON.stringify(compiled);
     const plan = hashOf(text);
     const pinned = pinnedAs({ ...compiled, hash: plan, versions: this.#pin(compiled.plan) });
-    const { dir: factory, request: asked, by, stage, from, until, workspace } = sent;
+    const {
+      dir: factory,
+      request: asked,
+      by,
+      stage,
+      from,
+      until,
+      unattended = null,
+      workspace,
+    } = sent;
     if (workspace !== null && !compiled.plan.workspace) {
       const next = "Leave workspace out, or start a factory that declares repositories.";
       throw fault("invalid", "workspace needs a factory with repositories", next, "workspace");
@@ -141,11 +153,21 @@ export class Runtime {
     const id = randomUUID();
     // A chain keeps the sessions it has, also one begun before workers shared them.
     const contextWindow = named?.contextWindow ?? "worker";
-    const begun = { factory, request: asked, by, stage, from, until, workspace, inherited };
+    const begun = {
+      factory,
+      request: asked,
+      by,
+      stage,
+      from,
+      until,
+      unattended,
+      workspace,
+      inherited,
+    };
     const data = { ...begun, contextWindow, plan };
     const step = reduce(pinned.plan, null, { type: "started", id, data });
     /** @type {Task} */
-    const task = { id, pinned, state: step.state, seq: 0, held: null, running: null };
+    const task = { id, pinned, state: step.state, seq: 0, held: null, running: null, at: {} };
     this.#record(task, step, { command: { key: sent.key, hash }, pinned: { ...pinned, text } });
     return snapshot(task);
   }
@@ -179,7 +201,7 @@ export class Runtime {
   /** @param {Plan} plan @returns {PinnedVersions} */
   #pin(plan) {
     const { turn, workspace } = this.#bound;
-    /** @param {"before" | "after"} field @returns {Record<string, string>} */
+    /** @param {"before" | "after" | "wait"} field @returns {Record<string, string>} */
     const versions = (field) => {
       const bound = this.#bound[field];
       const pinned = Object.create(null);
@@ -199,7 +221,7 @@ export class Runtime {
       }
       return pinned;
     };
-    const [before, after] = [versions("before"), versions("after")];
+    const steps = { before: versions("before"), after: versions("after"), wait: versions("wait") };
     if (plan.workspace && workspace === undefined) {
       const next = "Bind a workspace function when opening the host, then start again.";
       const message = "the factory declares repositories and no workspace function is bound";
@@ -207,7 +229,7 @@ export class Runtime {
     }
     const asked = plan.workspace || workspace?.bare === true;
     const space = asked && workspace !== undefined ? workspace.version : null;
-    return { turn: turn.version, workspace: space, before, after };
+    return { turn: turn.version, workspace: space, ...steps };
   }
 
   /** @param {string} id @returns {Task} */
@@ -230,6 +252,8 @@ export class Runtime {
     /** @type {EngineRecord[]} */
     let expected = [];
     let seq = 0;
+    /** @type {Task["at"]} */
+    const at = {};
     for (
       let page = this.#journal.page(id, 0);
       page.length > 0;
@@ -237,6 +261,7 @@ export class Runtime {
     ) {
       for (const { type, data, ...event } of page) {
         seq = event.seq;
+        at[type] = String(data.at);
         try {
           if (expected.length === 0) {
             const input = /** @type {EngineInput} */ ({ type, id, data });
@@ -255,16 +280,17 @@ export class Runtime {
       }
     }
     if (state === null) throw fault("unsupported", `task ${id} has no events`, REOPEN);
-    return { id, pinned, state, seq, held: this.#heldBy(pinned, state), running: null };
+    return { id, pinned, state, seq, held: this.#heldBy(pinned, state), running: null, at };
   }
 
   /** @param {Pinned} pinned @param {TaskState} state @returns {FaultData | null} */
   #heldBy({ versions }, state) {
-    const { turn, before, after, workspace } = this.#bound;
+    const { turn, before, after, wait, workspace } = this.#bound;
     const bindings = [
       { name: "turn", version: versions.turn, now: turn.version },
       ...pinnedTo("before", versions.before ?? {}, before),
       ...pinnedTo("after", versions.after ?? {}, after),
+      ...pinnedTo("wait", versions.wait ?? {}, wait),
     ];
     if (versions.workspace !== null && state.dir === null) {
       bindings.push({ name: "workspace", version: versions.workspace, now: workspace?.version });
@@ -284,6 +310,7 @@ export class Runtime {
     const events = this.#append(task, { id: task.id, seq: task.seq, records, ...extra });
     task.state = step.state;
     task.seq += events.length;
+    for (const { type } of events) task.at[type] = at;
     if (FINAL.includes(task.state.status)) this.#unfinished.delete(task.id);
     else this.#unfinished.set(task.id, task);
     // A call the task no longer waits for is aborted, and is in the way until its function settles.
@@ -328,14 +355,16 @@ export class Runtime {
       const { stage, visit, effect, kind } = pending;
       const turn = kind === "work" || kind === "judge";
       const size = turn ? { bytes: Buffer.byteLength(JSON.stringify(input)) } : {};
-      /** @type {Report} */
-      const report = (data) => {
+      /** @type {Reported} */
+      const report = (data, waiting) => {
+        if (waiting !== null) this.#record(task, reduce(task.pinned.plan, task.state, waiting));
         const item = { ...data, effect, stage, visit };
         this.#feeds.publish([{ id: task.id, type: "progress", data: item }]);
       };
       const began = performance.now();
       const { abort } = running;
-      const { type, data } = await call(fn, input, { abort, limits: this.#bound.limits, report })
+      const { limits } = this.#bound;
+      const { type, data } = await call(fn, input, { effect, abort, limits, report })
         .then((returned) => outcome(pending, returned))
         .catch((error) => failure(pending, error));
       if (this.#closed) return;
@@ -380,7 +409,9 @@ export class Runtime {
     const place = { stage, visit, dir: state.dir, ...(folder && { folder }) };
     const shared = { ...common, ...place, results: state.results };
     if ("name" in pending) {
-      const { kind, name, ...given } = pending;
+      const { kind, name, ...own } = pending;
+      // The same in a call made again: a wait may count from when it was first asked for.
+      const given = kind === "wait" ? { ...own, since: task.at.requested } : own;
       return dispatchTo(this.#bound[kind][name], `${kind}:${name}`, { ...shared, ...given });
     }
     const { kind, worker, session, prompt } = pending;
@@ -422,12 +453,14 @@ function dispatchTo(fn, name, input) {
 
 // What a client may see of a task, as a copy: a client that edits it changes nothing in the host.
 /** @param {Task} task @returns {Snapshot} */
-function snapshot({ state, seq, held }) {
+function snapshot({ state, seq, held, at }) {
   /** @type {Snapshot} */
   const view = { id: state.id, status: state.status, seq };
   if (state.stage !== null) view.stage = state.stage;
   if (state.dir !== null) view.dir = state.dir;
   if (state.gate !== null) view.gate = state.gate;
+  const since = at[state.gate === null ? "wait.began" : "gate.opened"] ?? "";
+  if (state.waits !== null) view.waits = { ...state.waits, since };
   if (state.output !== null) view.output = state.output;
   if (state.added !== null) view.added = state.added;
   // A hold stands only while work or a gate lies ahead; a finished task shows its outcome.

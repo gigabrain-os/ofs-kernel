@@ -372,7 +372,7 @@ for (const { name, yaml, leads, until: stop } of GATES) {
       assert.deepEqual(paused, { ...waiting, seq: waiting.seq + 1, paused: true });
       const go = { gate: waiting.gate?.id, text: "go", note: "fine" };
       const answered = await api.send(send("answer", id, "a", go), human);
-      const { gate: _gate, ...rest } = paused;
+      const { gate: _gate, waits: _waits, ...rest } = paused;
       assert.deepEqual(answered, { ...rest, status: "running", seq: paused.seq + 1 });
       await turns(5);
       if (restart) {

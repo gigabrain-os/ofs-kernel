@@ -1,5 +1,5 @@
 /** What an operator's launcher wires: the trusted functions of open(), without home and human. */
-type Wiring = Pick<HostOptions, "turn" | "before" | "after" | "workspace" | "limits">;
+type Wiring = Pick<HostOptions, "turn" | "before" | "after" | "wait" | "workspace" | "limits">;
 
 // A kernel its launcher has opened with this `human`, and closes after the command.
 type Lent = { kernel: Api; human: object };
@@ -14,6 +14,7 @@ type CliFlags = {
   after?: string;
   from?: string;
   stage?: string;
+  unattended?: boolean;
   follow?: boolean;
 };
 

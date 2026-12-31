@@ -6,9 +6,20 @@ const FACTORY = "factory.yaml";
 const SETTINGS = ["model", "harness", "runner", "secrets", "mcpServers", "hooks"];
 const FACTORY_FIELDS = ["schemaVersion", "name", "description", "repositories", "blueprint"];
 const ROOT_SETTINGS = ["secrets", "mcpServers", "hooks", "networkPolicy", "workerDefaults"];
-const STAGE_FIELDS = ["worker", "prompt", "inputs", "outputs", "gates", "to", EXTENSION];
-const SCOPE_FIELDS = ["worker", "start", "stages", "gates", "to", "displayName", "description"];
+const WAIT_FIELDS = ["worker", "prompt", "gates", "to", EXTENSION];
+const STAGE_FIELDS = [...WAIT_FIELDS, "inputs", "outputs"];
+const BLUEPRINT_FIELDS = ["worker", "start", "stages", EXTENSION];
+const SCOPE_FIELDS = [...BLUEPRINT_FIELDS, "gates", "to", "displayName", "description"];
 const WORKER_FIELDS = ["description", "workerRole", ...SETTINGS, "requiredRepos", "networkPolicy"];
+const isText = (/** @type {unknown} */ value) => typeof value === "string" && value.trim() !== "";
+const isOwn = (/** @type {unknown} */ value) => value === "own";
+// What the extension may hold on a scope, on a leaf and on a leaf that waits.
+/** @type {Extension} */
+const ON_SCOPE = { unattended: (value) => typeof value === "boolean" };
+/** @type {Extension} */
+const ON_LEAF = { before: isText, after: isText, contextWindow: isOwn, folder: isOwn, ...ON_SCOPE };
+/** @type {Extension} */
+const ON_WAIT = { wait: isText, who: isText };
 const GATE_WORDS = /^[a-z]+(?: \| [a-z]+)*$/;
 // Text of one line that does not end in white space, so the line of a result can equal it.
 const LINE = /^.*\S$/;
@@ -32,23 +43,25 @@ export function supportedFactory(factory) {
   supportedSettings(factory, FACTORY, repositories);
   supportedSettings(workerDefaults, `${FACTORY}.workerDefaults`, repositories);
   const path = `${FACTORY}.blueprint`;
-  only(blueprint, ["worker", "start", "stages"], path);
-  const scope = supportedScope(blueprint, path);
+  only(blueprint, BLUEPRINT_FIELDS, path);
+  const { unattended } = supportedExtension(blueprint, path, ON_SCOPE);
+  const scope = supportedScope(blueprint, path, unattended);
   const worker = localWorker(blueprint.worker, `${path}.worker`);
   // Each repository is held as owner, then name, however the file orders them.
   const held = repositories.map(({ owner, name }) => ({ owner, name }));
   return { ...factory, repositories: held, blueprint: { worker, ...scope } };
 }
 
-// The start edges and the stages of one scope: the blueprint, or a scope stage at any depth.
-/** @param {DeclaredScope} scope @param {string} path @returns {ScopeFile} */
-function supportedScope(scope, path) {
+// The start edges and the stages of one scope: the blueprint, or a scope stage at any depth. What
+// it says of unattended holds inside it for all that says nothing itself.
+/** @param {DeclaredScope} scope @param {string} path @param {boolean} [unattended] @returns {ScopeFile} */
+function supportedScope(scope, path, unattended) {
   only(scope.start, ["to"], `${path}.start`);
   /** @type {Record<string, StageFile>} */
   const stages = {};
   for (const [name, stage] of Object.entries(scope.stages)) {
     supportedName(name, `${path}.stages.${name}`);
-    stages[name] = supportedStage(stage, `${path}.stages.${name}`);
+    stages[name] = supportedStage(stage, `${path}.stages.${name}`, unattended);
   }
   return { start: supportedEdges(scope.start.to, `${path}.start.to`, true), stages };
 }
@@ -118,8 +131,8 @@ function supportedSettings(level, path, repositories) {
   requiredRepos.forEach((entry, index) => declared(entry, `${path}.requiredRepos.${index}`, true));
 }
 
-/** @param {DeclaredStage} stage @param {string} path @returns {StageFile} */
-function supportedStage(stage, path) {
+/** @param {DeclaredStage} stage @param {string} path @param {boolean} [around] @returns {StageFile} */
+function supportedStage(stage, path, around) {
   // Past the schema a stage with stages is a scope stage, which has a start and no call of its
   // own; every other stage is a leaf, whose prompt is text or names a file.
   const { prompt, start, stages, inputs = null, outputs = null } = stage;
@@ -131,30 +144,32 @@ function supportedStage(stage, path) {
     supportedName(name, `${path}.gates.${name}`);
     return supportedGate(name, gate, `${path}.gates.${name}`, typeof stage.to !== "string");
   });
-  const added = supportedExtension(stage[EXTENSION], `${path}.${EXTENSION}`);
+  const waits = Object.hasOwn(Object(stage[EXTENSION]), "wait");
+  const takes = scope !== null ? ON_SCOPE : waits ? ON_WAIT : ON_LEAF;
+  const { unattended = around, ...added } = supportedExtension(stage, path, takes);
+  // A stage that waits has no turn to hand them to.
+  if (waits) only(stage, WAIT_FIELDS, path);
   const worker = localWorker(stage.worker, `${path}.worker`);
   const held = { inputs, outputs, ...added, gates, to };
-  if (scope === null) return { worker, prompt, ...held };
-  return { worker, ...held, ...supportedScope(scope, path) };
+  if (scope !== null) return { worker, ...held, ...supportedScope(scope, path, unattended) };
+  return { worker, prompt, ...held, ...(unattended && { unattended }) };
 }
 
-// The extension names functions of the host and may ask for a context window or a folder of the
-// leaf's own. A field stands in the plan only where a leaf has it.
-/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "before" | "after" | "contextWindow" | "folder">} */
-function supportedExtension(extension, path) {
+// What the extension of this place holds, in the order the plan has its fields.
+/** @param {DeclaredScope | DeclaredStage} place @param {string} path @param {Extension} takes @returns {Extended} */
+function supportedExtension({ [EXTENSION]: extension }, path, takes) {
   if (extension === undefined) return {};
-  const given = Object.entries(Object(extension));
-  const fits = given.every(([field, name]) => {
-    if (["contextWindow", "folder"].includes(field)) return name === "own";
-    return ["before", "after"].includes(field) && typeof name === "string" && name.trim() !== "";
-  });
-  if (!fits || given.length === 0) {
-    const form = `${EXTENSION} holds before: NAME, after: NAME, contextWindow: own or folder: own`;
-    throw refuse("unsupported", form, path);
+  const given = Object(extension);
+  const names = Object.keys(given);
+  const fits = names.every((name) => Object.hasOwn(takes, name) && takes[name]?.(given[name]));
+  if (!fits || names.length === 0) {
+    const leaf =
+      "before: NAME, after: NAME, contextWindow: own, folder: own and unattended, or wait: NAME and who: WHO alone";
+    const form = `${EXTENSION} holds ${takes === ON_SCOPE ? "" : `${leaf}; on a scope `}unattended: true or false`;
+    throw refuse("unsupported", form, `${path}.${EXTENSION}`);
   }
-  const { before, after, contextWindow, folder } = /** @type {Partial<Stage>} */ (extension);
-  const own = { ...(contextWindow && { contextWindow }), ...(folder && { folder }) };
-  return { ...(before && { before }), ...(after && { after }), ...own };
+  const held = Object.keys(takes).filter((name) => names.includes(name));
+  return Object.fromEntries(held.map((name) => [name, given[name]]));
 }
 
 /** @param {string} name @param {DeclaredGate} gate @param {string} path @param {boolean} conditional @returns {Gate} */
@@ -207,7 +222,7 @@ function only(object, supported, path) {
   const extra = Object.keys(object).find((key) => !supported.includes(key));
   if (extra === undefined) return;
   const what = extra.startsWith("x-")
-    ? `this extension is unknown here; a leaf stage and an edge take ${EXTENSION}`
+    ? `this extension is unknown here; a stage, an edge and the blueprint take ${EXTENSION}`
     : "this field is outside the profile";
   throw refuse("unsupported", what, `${path}.${extra}`);
 }

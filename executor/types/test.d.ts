@@ -11,6 +11,7 @@ type TrustedInput = {
   prompt: string;
   answers: Record<string, { text: string; note: string | null }>;
   results: Record<string, { text: string }>;
+  asked?: Asked[];
   signal: AbortSignal;
   report: Report;
 };
@@ -32,7 +33,7 @@ type PrintedLine = Partial<Snapshot & TaskEvent & FaultData>;
 /** One drawn decision of a generated engine run. */
 type Choice = { move: string; yes: boolean; pick: number; text: string };
 
-type Script = { window: ContextWindow | undefined; judge: string; cancelAt: number | null; failAt: number | null; choices: Choice[] };
+type Script = { window: ContextWindow | undefined; unattended: boolean; judge: string; cancelAt: number | null; failAt: number | null; choices: Choice[] };
 
 /** An entry of to as it is drawn: the line stands beside its condition until it is written. */
 type DrawnEdge = { stage: string; when: string; says?: string };
@@ -48,6 +49,9 @@ type StageSpec = {
   after: string | undefined;
   contextWindow: "own" | undefined;
   folder: "own" | undefined;
+  unattended: boolean | undefined;
+  wait: string | undefined;
+  who: string | undefined;
   gates: { prompt: string; when: string | undefined; outputs: string }[];
   to: string | DrawnEdge[];
 };
@@ -61,6 +65,8 @@ type FactorySpec = {
   model: string;
   /** A resource of the tree that belongs to another program, or none. */
   resource: string | null;
+  /** What the blueprint says for all inside it. */
+  unattended: boolean | undefined;
   workers: Record<string, WorkerSpec>;
   start: EdgesFile;
   stages: Record<string, StageSpec>;
@@ -137,6 +143,10 @@ type ScopeShape = {
   own: boolean;
   /** Whether a leaf works in a folder of its own. */
   folder: boolean;
+  /** Whether a function waits in place of the worker of a leaf; it then has none of the two above. */
+  wait: boolean;
+  /** What a leaf or a scope says of unattended, null when it says nothing. */
+  alone: boolean | null;
   worker: number;
   /** 0 no gate, 1 a gate, 2 a gate with a condition. */
   gate: number;
@@ -148,11 +158,11 @@ type ScopeShape = {
 };
 
 /** What a generated blueprint says of one stage, kept apart from the compiled plan. */
-type Placed = { parent: string | null; worker: string; own: boolean; folder: boolean; nested: boolean; depth: number };
+type Placed = { parent: string | null; worker: string; own: boolean; folder: boolean; wait: boolean; alone: boolean; nested: boolean; depth: number };
 
 /** One drawn run over a generated blueprint: the gate answers, the judge's bias, where to enter and stop, where to reopen. */
 type ScopeRun = {
-  root: Pick<ScopeShape, "start"> & { kids: ScopeShape[] };
+  root: Pick<ScopeShape, "start" | "alone"> & { kids: ScopeShape[] };
   words: string[];
   bias: number;
   entry: number | null;
@@ -176,4 +186,25 @@ type InheritedCase = {
   inherited: (ids: string[]) => unknown;
   previous: string | null;
   answers: unknown;
+};
+
+/** One drawn chain of stages for the crash runs, and where its two tasks enter. */
+type DrawnChain = {
+  space: boolean;
+  stages: { child: boolean; extension: string | null }[];
+  back: number;
+  words: "redo"[];
+  stage: number | null;
+  again: number | null;
+};
+
+/** A call of a function of the host that stays open until the test settles or rejects it. */
+type OpenCall = {
+  /** The function that was called: turn, workspace, or the name of a step or a wait. */
+  name: string;
+  input: TrustedInput & JsonObject;
+  signal: AbortSignal;
+  report: Report;
+  settle: (value: unknown) => void;
+  reject: (error: unknown) => void;
 };

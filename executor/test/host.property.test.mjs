@@ -263,8 +263,8 @@ class Model {
     if (task.status !== "waiting") task.end = task.events.length;
   }
 
-  /** @param {ModelTask} task @param {string} space */
-  snapshot(task, space) {
+  /** @param {ModelTask} task @param {string} space @param {unknown} since When its last gate opened. */
+  snapshot(task, space, since) {
     const { id, status, gate, output, flow } = task;
     return given({
       id,
@@ -273,6 +273,8 @@ class Model {
       stage: task.stage,
       dir: FLOWS[flow].space ? space : undefined,
       gate: gate === null ? undefined : { id: gate, ...GATE },
+      waits:
+        gate === null ? undefined : { for: GATE.name, who: "person", says: GATE.prompt, since },
       output: output ?? undefined,
     });
   }
@@ -355,9 +357,10 @@ class Home {
   async verify(task, cursor) {
     const { api } = this.host();
     const { error, ...snapshot } = await api.read(task.id);
-    assert.deepEqual(snapshot, this.model.snapshot(task, join(this.store, "space")));
-    assert.equal(error?.code, task.status === "failed" ? "limit" : undefined);
     const events = this.live.filter((event) => event.id === task.id);
+    const since = events.findLast(({ type }) => type === "gate.opened")?.data.at;
+    assert.deepEqual(snapshot, this.model.snapshot(task, join(this.store, "space"), since));
+    assert.equal(error?.code, task.status === "failed" ? "limit" : undefined);
     assert.deepEqual(
       events.map((event) => [event.seq, event.type]),
       task.events.map(([type], index) => [index + 1, type]),

@@ -9,9 +9,10 @@ import { open } from "../host/index.mjs";
 const USAGE = `usage: ofs [--home DIR] [--json] COMMAND
   start FACTORY_DIR REQUEST [--key K] [--by WHO]   start a task and follow it to its next pause
     [--from TASK] [--stage NAME]                   continue an ended task, enter at a stage
+    [--unattended]                                 nobody is there: no turn of it may ask
   read TASK                                        show the current snapshot
   watch TASK [--after SEQ]                         show the record, then follow to the next pause
-  answer TASK [WORD] [--gate ID] [--note TEXT] [--key K] [--by WHO]
+  answer TASK [TEXT] [--gate ID] [--note TEXT] [--key K] [--by WHO]
   cancel TASK [--key K] [--by WHO]
   pause TASK [--key K] [--by WHO]                  stop its call and hold it, also over a restart
   resume TASK [--key K] [--by WHO]                 let it go on and follow it to its next pause
@@ -29,11 +30,12 @@ const OPTIONS = /** @type {const} */ ({
   after: { type: "string" },
   from: { type: "string" },
   stage: { type: "string" },
+  unattended: { type: "boolean" },
   follow: { type: "boolean" },
 });
 // The fields of an event that a line of the record shows, in this order.
 const SHOWN =
-  "stage scope visit kind worker name to says text yes prompt outputs output added request note dir by";
+  "stage scope visit kind worker wait name to for who says text question yes prompt outputs output added request unattended note dir by";
 const OBSERVER = "this terminal has no trusted functions";
 const FINAL = new Set(["completed", "failed", "cancelled"]);
 /** @type {Record<string, (context: CliContext) => Promise<void>>} */
@@ -87,9 +89,9 @@ async function start({ api, flags, args, wired }) {
       "Run start through the operator's launcher, which wires turn, workspace and the steps beside it.";
     throw Object.assign(new Error(OBSERVER), { code: "unbound", next });
   }
-  const { by, from, stage } = flags;
+  const { by, from, stage, unattended } = flags;
   const command = { kind: "start", key: keyOf(flags, "start"), dir: resolve(dir), by, from, stage };
-  const { id } = await api.send({ ...command, request: words.join(" ") });
+  const { id } = await api.send({ ...command, unattended, request: words.join(" ") });
   print(flags, await follow(api, id, 0, flags));
 }
 
@@ -109,13 +111,14 @@ async function answer({ api, human, flags, args }) {
   const before = await api.read(id);
   const repeatable = flags.key !== undefined && flags.gate === undefined;
   const answered = repeatable ? await answeredGates(api, id, before.seq) : [];
-  const gates = [flags.gate ?? before.gate?.id, ...answered].filter((gate) => gate !== undefined);
+  const waiting = flags.gate ?? before.gate?.id ?? before.waits?.gate;
+  const gates = [waiting, ...answered].filter((gate) => gate !== undefined);
   if (gates.length === 0) {
     const next = `Follow the task with: ofs watch ${id}`;
-    throw Object.assign(new Error(`task ${id} has no open gate`), { code: "conflict", next });
+    throw Object.assign(new Error(`task ${id} waits for no answer`), { code: "conflict", next });
   }
-  if (args[1] === undefined && before.gate !== undefined) print(flags, before);
-  const question = `${before.gate?.prompt ?? "answer"} [${before.gate?.outputs ?? ""}] `;
+  if (args[1] === undefined && before.waits !== undefined) print(flags, before);
+  const question = `${before.waits?.says ?? "answer"} [${before.gate?.outputs ?? "as shown above"}] `;
   const text = args[1] ?? (await ask(plain(question)));
   const { note, by } = flags;
   const command = { kind: "answer", key: keyOf(flags, "answer"), id, text, note, by };
@@ -143,7 +146,7 @@ async function sendToOne(api, human, gates, command) {
 async function answeredGates(api, id, seq) {
   const gates = [];
   for await (const item of api.watch(id)) {
-    if (item.type === "gate.answered") gates.unshift(item.data.gate);
+    if (["gate.answered", "wait.answered"].includes(item.type)) gates.unshift(item.data.gate);
     if ("seq" in item && item.seq >= seq) break;
   }
   return gates;
@@ -179,14 +182,16 @@ function idle() {
   });
 }
 
-// Print what happens to a task after `after` until it waits at a gate, is paused or held, or ends.
+// Print what happens to a task after `after` until it waits at a gate or for the answer to a
+// question, is paused or held, or ends. While a call waits it goes on: that call runs here.
 /** @param {Api} api @param {string} id @param {number} after @param {CliFlags} flags @returns {Promise<Snapshot>} */
 async function follow(api, id, after, flags) {
   /** @param {number} seen */
   const settled = async (seen) => {
     const snapshot = await api.read(id);
-    const { status, error, paused } = snapshot;
-    const still = status !== "running" || error !== undefined || paused;
+    const { status, error, paused, gate, waits } = snapshot;
+    const calls = status === "running" || (status === "waiting" && !gate && !waits?.question);
+    const still = !calls || error !== undefined || paused;
     return still && snapshot.seq <= seen ? snapshot : null;
   };
   let snapshot = await settled(after);
@@ -205,9 +210,10 @@ function print(flags, snapshot) {
     process.stdout.write(`${JSON.stringify(snapshot)}\n`);
     return;
   }
-  const { id, status, stage, gate, output, added, error, dir, paused } = snapshot;
+  const { id, status, stage, gate, waits, output, added, error, dir, paused } = snapshot;
   const lines = [`task ${id} is ${status}${stage === undefined ? "" : ` at ${stage}`}`];
   if (dir !== undefined) lines.push(`workspace ${dir}`);
+  if (gate === undefined && waits !== undefined) lines.push(...describeWait(id, waits));
   if (gate !== undefined) {
     lines.push(`gate ${gate.name}: ${gate.prompt}`, `answer with one of: ${gate.outputs}`);
     lines.push(`  ofs answer ${id} WORD --gate ${gate.id}`);
@@ -220,6 +226,26 @@ function print(flags, snapshot) {
     lines.push(`${held}${error.code}: ${error.message}`, `next: ${error.next}`);
   }
   process.stdout.write(`${plain(lines.join("\n"))}\n`);
+}
+
+/** @param {unknown} value @returns {string} What a question holds beside its sentence is any JSON. */
+const shown = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+
+// What a task waits for, on whom and since when, and how a person answers where one can.
+/** @param {string} id @param {NonNullable<Snapshot["waits"]>} waits @returns {string[]} */
+function describeWait(id, { for: what, who, since, says, gate, question, ways }) {
+  const lines = [`waits for ${what}${who === null ? "" : ` on ${who}`} since ${since}`];
+  if (says !== "") lines.push(says);
+  if (question?.comment !== undefined) lines.push(shown(question.comment));
+  for (const [index, choice] of [question?.choices ?? []].flat().entries())
+    lines.push(`  - ${shown(choice)}${index === 0 ? " (recommended)" : ""}`);
+  if (question !== undefined) lines.push("answer in your own words or with a choice:");
+  if (ways !== undefined)
+    lines.push("answer in its place, which nothing has confirmed, with one of:");
+  for (const way of ways ?? [])
+    lines.push(`  ${way.answer}: goes to ${way.to}${way.when === null ? "" : `, ${way.when}`}`);
+  if (gate !== undefined) lines.push(`  ofs answer ${id} TEXT --gate ${gate}`);
+  return lines;
 }
 
 /** @param {FeedItem} item @param {CliFlags} flags @param {boolean} home @returns {string} */

@@ -14,6 +14,7 @@ import {
   factory,
   scratch,
   start,
+  turns,
   until,
   waitFor,
   wiring,
@@ -646,4 +647,142 @@ await test("a client that follows a task stops when another client of its host p
   assert.equal(code, 0, err);
   assert.match(out, new RegExp(`paused {8}by="user:ben"\ntask ${id} is running at draft\npaused`));
   assert.ok(out.endsWith(`\n  ofs resume ${id}\n`));
+});
+
+const WAITING = `schemaVersion: "0.2.0"
+name: sample
+workerDefaults: {model: local}
+repositories: []
+blueprint:
+  worker: lead
+  start: {to: merge}
+  stages:
+    merge:
+      worker: lead
+      prompt: Wait for it.
+      ${EXTENSION}: {wait: merged, who: reviewer}
+      to:
+        - {stage: end, when: It is in., ${EXTENSION}: {says: "merged"}}
+        - {stage: end, when: It was closed.}
+`;
+
+await test("a client follows a stage that waits, and another sees for what and answers it", async (t) => {
+  const root = await scratch();
+  const human = {};
+  let calls = 0;
+  /** @param {JsonObject} _input @param {AbortSignal} signal @param {Report} report */
+  const merged = (_input, signal, report) => {
+    calls++;
+    return new Promise((_, no) => {
+      signal.addEventListener("abort", () => no(new Error("stop")));
+      report({ waiting: { for: "checks", says: "Two\u001b run." } });
+    });
+  };
+  const wait = { merged: Object.assign(merged, { version: "1" }) };
+  const kernel = await open({ ...wiring(), wait, home: join(root, "home"), human });
+  t.after(() => kernel.close());
+  const ofsHere = terminal(t, null, { kernel, human });
+  let ended = false;
+  const dir = await factory(root, WAITING);
+  const { id } = await kernel.send(start(dir));
+  await waitFor(() => calls === 1);
+  const following = ofsHere(["watch", id]).finally(() => {
+    ended = true;
+  });
+  await turns(20);
+  assert.equal(ended, false, "it goes on while the call waits");
+  const gate = (await kernel.read(id)).waits?.gate;
+  const command = { kind: "answer", id, key: "k", gate, text: "merged", note: "at 7" };
+  await kernel.send(command, human);
+  const { out } = await following;
+  assert.equal((await kernel.read(id)).output, "merged\nat 7");
+  const again = await ofsHere(["answer", id, "merged", "--note", "at 7", "--key", "k"]);
+  assert.equal(again.code, 0, again.err);
+  assert.match(again.out, /is completed at merge\noutput: merged\nat 7\n$/);
+  const other = await ofsHere(["answer", id, "merged", "--note", "at 7"]);
+  assert.match(other.err, /^conflict: .* waits for no answer\nnext: /);
+  assert.match(out, /entered {7}stage="merge" visit=1 wait="merged"$/m);
+  assert.match(
+    out,
+    /wait\.began {4}stage="merge" visit=1 kind="wait" for="checks" who="reviewer" says="Two\\u001b run\."$/m,
+  );
+  assert.match(out, /wait\.answered .*text="merged" note="at 7"$/m);
+  assert.equal(calls, 1);
+
+  const second = (await kernel.send(start(dir, "second"))).id;
+  await waitFor(() => calls === 2);
+  const read = await ofsHere(["read", second]);
+  const waits = (await kernel.read(second)).waits;
+  const lines = [
+    `task ${second} is waiting at merge`,
+    `waits for checks on reviewer since ${waits?.since}`,
+    "Two\\x1b run.",
+    "answer in its place, which nothing has confirmed, with one of:",
+    "  merged: goes to end, It is in.",
+    "  end: goes to end, It was closed.",
+    `  ofs answer ${second} TEXT --gate ${waits?.gate}`,
+  ];
+  assert.equal(read.out, `${lines.join("\n")}\n`);
+  // Without a word it is asked for, under what the task waits for.
+  const asked = await ofsHere(["answer", second], " end \n");
+  assert.equal(asked.code, 0, asked.err);
+  assert.ok(asked.out.startsWith(read.out), asked.out);
+  assert.match(asked.out, /is completed at merge/);
+});
+
+await test("a client stops at a question, shows it with its choices, and the answer goes on", async (t) => {
+  const root = await scratch();
+  const question = {
+    choices: ["Keep it", { b: 1 }],
+    comment: "It breaks\u001b a rule.",
+    question: "Keep the old one?",
+  };
+  const wired = wiring(({ kind, ...x }) => {
+    const { asked = [] } = /** @type {{ asked?: JsonObject[] }} */ (/** @type {unknown} */ (x));
+    if (kind !== "work" || asked.length > 1) return undefined;
+    return { question: asked.length === 0 ? question : { question: "Sure?" } };
+  });
+  const ofsHere = terminal(t, join(root, "home"), wired);
+  const dir = await factory(root, FACTORIES.gated);
+  const { out, code } = await ofsHere(["start", dir, "write"]);
+  const id = idOf(out);
+  const since = /^waits for question on person since (\S+)$/m.exec(out)?.[1];
+  const gate = /--gate (\S+)$/m.exec(out)?.[1];
+  const lines = [
+    `task ${id} is waiting at draft`,
+    `waits for question on person since ${since}`,
+    "Keep the old one?",
+    "It breaks\\x1b a rule.",
+    "  - Keep it (recommended)",
+    '  - {"b":1}',
+    "answer in your own words or with a choice:",
+    `  ofs answer ${id} TEXT --gate ${gate}`,
+  ];
+  assert.equal(code, 0);
+  assert.ok(out.endsWith(`\n${lines.join("\n")}\n`), out);
+  const next = await ofsHere(["answer", id, "In my own words", "--key", "k"]);
+  assert.match(next.out, /wait\.answered .*text="In my own words"$/m);
+  assert.match(
+    next.out,
+    /\nSure\?\nanswer in your own words or with a choice:\n {2}ofs answer \S+ TEXT --gate \S+\n$/,
+  );
+  const typed = await ofsHere(["answer", id], "Yes, do\n");
+  assert.match(typed.err, /^Sure\? /);
+  assert.match(typed.out, /wait\.answered .*text="Yes, do"$/m);
+  assert.match(typed.out, /is waiting at draft\ngate review: Good\?\n/);
+});
+
+await test("a task started with --unattended may not ask", async (t) => {
+  const root = await scratch();
+  const wired = wiring(({ kind }) =>
+    kind === "work" ? { question: { question: "May I?" } } : undefined,
+  );
+  const ofsHere = terminal(t, join(root, "home"), wired);
+  const dir = await factory(root, FACTORIES.gated);
+  const alone = await ofsHere(["start", dir, "write", "--unattended"]);
+  assert.match(alone.out, /started .*unattended=true/);
+  assert.match(alone.out, /is failed at draft/);
+  assert.equal(wired.calls[0]?.unattended, true);
+  assert.match((await ofsHere(["start", dir, "write"])).out, /waits for question on person/);
+  assert.equal("unattended" in (wired.calls[1] ?? {}), false);
 });

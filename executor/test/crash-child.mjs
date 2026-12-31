@@ -62,6 +62,16 @@ async function approve(id, gate) {
   return send({ kind: "answer", key: `go-${gate}`, id, gate, text }, human);
 }
 
+// Answer what an open task waits for: its gate, or the question its turn ended with. A stage that
+// waits is left to its function.
+/** @param {string} id @param {JsonObject} waits @param {string} [gate] */
+async function reply(id, waits, gate) {
+  if (gate !== undefined) return approve(id, gate);
+  if (waits.for !== "question") return;
+  const yes = { gate: waits.gate, text: "Yes", note: "Once." };
+  await send({ kind: "answer", key: `yes-${waits.gate}`, id, ...yes }, human);
+}
+
 // Once the first task has ended: a remark on it, then the task that continues it.
 /** @param {string} id */
 async function follow(id) {
@@ -75,7 +85,7 @@ async function follow(id) {
     from: id,
     ...more,
   });
-  if (next.gate !== undefined) await approve(next.id, next.gate.id);
+  if (next.waits !== undefined) await reply(next.id, next.waits, next.gate?.id);
 }
 
 const seen = readLog(feedLog);
@@ -83,7 +93,7 @@ const feed = api.watch(null, seen.at(-1)?.pos ?? 0);
 const entry = stage === null ? {} : { stage };
 const task = await send({ kind: "start", key: "crash", dir, request: "survive", ...entry });
 await remark(task.id, "early");
-if (task.gate !== undefined) await approve(task.id, task.gate.id);
+if (task.waits !== undefined) await reply(task.id, task.waits, task.gate?.id);
 if (ENDS.includes(task.status)) await follow(task.id);
 let logged = seen.length;
 let done = seen.some((event) => event.id !== task.id && ENDS.includes(event.type ?? ""));
@@ -94,6 +104,7 @@ while (!done) {
   logged += 1;
   if (logged === crash.event) die();
   if (event.type === "gate.opened") await approve(event.id, String(event.data.gate));
+  if (event.type === "wait.began") await reply(event.id, event.data);
   if (ENDS.includes(event.type) && event.id === task.id) await follow(task.id);
   done = ENDS.includes(event.type) && event.id !== task.id;
 }

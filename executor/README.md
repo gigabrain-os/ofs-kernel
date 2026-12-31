@@ -19,7 +19,7 @@ API 1 and local blueprint profile 1 of the build packet. Requires Node 24.
 import { open } from "ofs-executor";
 
 const human = {}; // the capability: every command but start needs this exact object
-const api = await open({ home, turn, before: { notes }, after: { parses }, workspace, limits: { stall: 600_000 }, human });
+const api = await open({ home, turn, before: { notes }, after: { parses }, wait: { merged }, workspace, limits: { stall: 600_000 }, human });
 const { id } = await api.send({ kind: "start", key: "order-17", dir: "/factories/repair", request: "…" });
 for await (const event of api.watch(id)) if (event.type === "gate.opened") break;
 const { gate } = await api.read(id);
@@ -27,7 +27,7 @@ await api.send({ kind: "answer", key: "order-17-ok", id, gate: gate.id, text: "k
 await api.close();
 ```
 
-`turn`, each step in `before` and `after` and `workspace` are async functions `(input, signal, report)` with a
+`turn`, each function in `before`, `after` and `wait` and `workspace` are async functions `(input, signal, report)` with a
 `.version` string. A task pins the versions it started with. A host that binds another version
 holds the task: its snapshot carries `error.code === "unbound"`, reading, answering and
 cancelling still work, and it continues when a host opens with the pinned version. A function
@@ -61,7 +61,7 @@ A start of such a factory is refused unless `turn.folders` is `true`. With `work
 a task without repositories is given a directory too, with `repositories` `[]`; that is settled at
 its start.
 
-`start` takes four optional fields. `stage` begins the task at that stage, past the root's
+`start` takes five optional fields beside `by`. `stage` begins the task at that stage, past the root's
 `start.to`: a leaf is entered on visit 1, a scope stage begins at its own start. `from` names an
 ended task of the home: the new task has its own ID, pins the factory as it is now, begins from
 the latest results of the named task (each with visit 0) and goes on in its sessions, and
@@ -71,7 +71,7 @@ finished (for a scope stage, when the scope was left) and each gate of that visi
 or skipped; the edges of the stage are left unjudged. `workspace` is a JSON object of at most
 65536 bytes that says what this task needs of its directory: `started` records it and the
 `workspace` function receives it, no other function does, and a factory without repositories
-refuses it.
+refuses it. `unattended`, with `true` as its one value, says that nobody is there (Questions, below).
 `annotate` (`key id type data? by?`) records a remark as one `annotated` event and changes
 nothing else; a consumer reads it from `watch`. The terminal client sends neither yet.
 
@@ -84,6 +84,43 @@ with the same effect ID and input and with new clocks, but not before the aborte
 settled. An open gate can be answered while the task is paused: the answer is recorded, and what
 follows from it waits for resume. A pause of a paused task, a resume of one that is not, and
 either on an ended task fail with `conflict`.
+
+## Waiting
+
+The status `waiting` says that the task waits for something, and `waits` in the snapshot for what:
+`{for, who, says, since}`. It stands there at an open gate (`for` is the gate, `who` is `person`), at a
+question, and while the call that runs says that it waits. A client that wants an open gate looks
+for `gate`, and one that can answer all three for `gate` or `waits.gate`.
+
+Any function says so with `report({waiting: {for, who?, says?}})` and that it goes on with
+`report({waiting: null, by?})`. Both clocks rest meanwhile and begin anew after it. `wait.began` is
+recorded when `for` or `who` is another than before, and `wait.ended` when it goes on; other words in
+`says` are progress. A settled call ends its wait without an event. A call made again after a restart
+or a pause keeps its wait only if its first report says the same; until then the stall clock runs.
+A wrong `waiting` throws `invalid` inside the function and counts for nothing.
+
+A leaf with `x-ofs: {wait: NAME, who: WHO}` does nothing else: `wait[NAME]` is called in place of the
+turn, with `since`, and the text it returns is the text of the visit. `entered` and `requested` name
+it as `wait`. Its worker is not called and its prompt tells people what is waited for. Once it has
+reported that it waits a person may answer in its place, under `waits.gate`, with one of the words
+in `waits.ways`: the line an edge names with `says`, else the stage it leads to. `wait.answered`
+records it, the call is aborted, the note stands on the lines after the line of the way, and that
+way is taken after the gates without asking anybody.
+
+## Questions
+
+A turn may return `{question: {question, …}}` in place of `{text}`. The sentence is checked and the
+rest is handed on as it came; by agreement `comment` is text and `choices` holds up to three texts,
+the first being the one recommended. `returned` has the object, `wait.began` follows, and nothing
+runs until a person answers under `waits.gate` with any text that is not blank. The turn of the same
+visit is then asked for again with `asked`, a list of `{question, text, note}`. The answers of the
+visit hold each question before those of its gates.
+
+Where nobody is there, `x-ofs: {unattended: true}` on a leaf, a scope stage or the blueprint says so;
+the nearest one counts, and `false` turns it off again. `unattended: true` at the start holds for the
+whole task whatever the file says. The input of such a turn has `unattended: true`; a question
+without a text fails the task with `worker`, and beside a text it is not looked at. Gates and
+waits of the factory open all the same.
 
 ## Nested scopes
 
@@ -99,8 +136,8 @@ scope a task is in follows from the stage it is at.
 - An edge to `end` inside a scope leaves it. That is one visit of the scope stage and one
   `exited {stage, visit}` record. The scope's result is the text of the last visit finished
   inside it, with what was added to it; its own gates and edges follow, judged by the worker of the scope around it.
-- `entered`, `requested`, `returned`, `failed`, `gate.opened`, `gate.answered`, `routed`,
-  `exited` and `annotated` carry `scope` when their place lies inside a nested scope. `results`
+- `entered`, `requested`, `returned`, `failed`, `gate.opened`, `gate.answered`, `wait.began`,
+  `wait.ended`, `wait.answered`, `routed`, `exited` and `annotated` carry `scope` when their place lies inside a nested scope. `results`
   is one flat map of leaves and scope stages, and the 32 visits are counted for the task.
 
 ## Use from a terminal
@@ -115,6 +152,7 @@ examples/launch.mjs start examples/snippet 'const a = 1'   # runs to the first g
 ofs read TASK                                               # snapshot; add --json for JSON
 ofs watch TASK [--after SEQ]                                # the record, then live to the next pause
 examples/launch.mjs answer TASK keep --gate GATE --note 'why' --by user:ana
+examples/launch.mjs answer TASK 'In my own words'              # the answer to a question
 ofs cancel TASK
 ofs pause TASK                                              # stop its call and hold it, also over a restart
 examples/launch.mjs resume TASK                             # let it go on, then follow to the next pause
@@ -123,8 +161,11 @@ ofs feed [--after POS] [--follow]                           # every task of the 
 
 Each command is one process that opens the home, acts and closes it, so a task survives between
 commands at any point. `answer` without a word asks at the terminal; `--gate` ties a scripted
-answer to the gate that was shown. A command that follows a task also stops when the task is
-paused, says how to resume it and exits 0. Run bare, `ofs` wires no functions: it inspects,
+answer to the gate that was shown. `start --unattended` says that nobody is there. A command that follows a task also stops when the task is
+paused, says how to resume it and exits 0. It stops at a gate and at a question, and goes on while
+a call waits, since the call runs in it. To answer a stage that waits, end that command, see with
+`ofs read TASK` what it waits for and which words it takes, answer with `ofs answer TASK WORD`, and
+follow the task on with the launcher. Run bare, `ofs` wires no functions: it inspects,
 answers, cancels, pauses and resumes, every task is held while it is open, and `start` is refused
 with `unbound`. Faults print `code`, `message`, `next` and `path`, as JSON on stderr with `--json`,
 and exit 1.
@@ -168,9 +209,9 @@ and exit 1.
 | Factory | `name`, `description`, `repositories` of `{owner, name}`, `secrets`, `mcpServers`, `hooks`, `networkPolicy`, `workerDefaults` (`model` or `harness`, `runner`, `secrets`, `mcpServers`, `hooks`), `blueprint` | `codeForge`, `deferred`, `agentDefaults`, `codeForges`, `cloudProviders`, `integrations`, `scorerDefaults`, a model that starts with `router:`, a missing blueprint, any `x-` key → `unsupported`; unknown plain keys, a hook source in an undeclared repository, a runner without its file `runners/NAME.yaml` → `invalid` |
 | Workers | `description`, `workerRole`, `model`, `harness`, `runner`, `secrets`, `mcpServers`, `requiredRepos`, `hooks`, `networkPolicy`; exactly one foreman, which staffs the root | `extends`, `params`, `spawnableBy`, a worker's harness without `type` or `model`, a worker or runner reference with `/` → `unsupported`; zero or two foremen, no model or harness at any level, a default harness without `type` or `model`, `requiredRepos` that name no declared repository → `invalid` |
 | Worker settings | For every worker the compiler resolves `{harness, runner, secrets, mcpServers, hooks, networkPolicy}` by one rule: a declared value replaces the level above whole, an omitted or null one takes it. The level above is `workerDefaults`, then the root for `secrets` and `mcpServers`; the root for `networkPolicy`; the root's hooks are appended. They are stored in the compilation and handed to `turn` as `settings`. The executor acts on none of them and loads nothing they name; `x-` keys inside a harness, an MCP server, a hook source or a network policy are handed on as written | A start whose blueprint names a worker with a harness, a runner, a network policy, or nonempty secrets, MCP servers or hooks, when `turn.enforces` lacks that name → `unsupported`, before anything is recorded. `turn.enforces` that is not an array of distinct names of the six → `open` fails with `invalid` |
-| Blueprint | A root scope and inline nested scopes to any depth; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; scope stages with `worker`, `start`, `stages`, `gates`, `to`, `displayName`, `description`; `to` as one target or an ordered `{stage, when}` list; disconnected stages at every depth | `extends`, an `x-` key beside `file`, `displayName` or `description` on a leaf, `inputs`, `outputs` or `x-ofs` on a scope stage → `unsupported`; a stage name used twice at any depth, a target outside the scope of its edge, `start` to `end`, an `end` its scope's start cannot reach, unknown workers, the foreman inside a nested scope, a scope stage staffed by the worker of a scope around it, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
+| Blueprint | A root scope and inline nested scopes to any depth; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; scope stages with `worker`, `start`, `stages`, `gates`, `to`, `displayName`, `description`, `x-ofs`; `to` as one target or an ordered `{stage, when}` list; disconnected stages at every depth | `extends`, an `x-` key beside `file`, `displayName` or `description` on a leaf, `inputs` or `outputs` on a scope stage or on a leaf that waits → `unsupported`; a stage name used twice at any depth, a target outside the scope of its edge, `start` to `end`, an `end` its scope's start cannot reach, unknown workers, the foreman inside a nested scope, a scope stage staffed by the worker of a scope around it, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
-| Extension | `x-ofs: {before: NAME, after: NAME, contextWindow: own, folder: own}` on a leaf, any of the four; the names bound in `before` and `after` ahead of start; `x-ofs: {says: LINE}` on an entry of the `to` of a leaf or a scope stage | every other value, including an empty `x-ofs:`, a bare name and extra keys, a line that is empty, broken or ends in white space, and `says` on an entry of `start` → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound`; `folder` while `turn.folders` is not `true` → `unsupported` |
+| Extension | `x-ofs: {before: NAME, after: NAME, contextWindow: own, folder: own, unattended: true}` on a leaf, any of the five, or `x-ofs: {wait: NAME, who: WHO}`, where `who` may be left out; `x-ofs: {unattended: true}` on a scope stage and on the blueprint; `false` there too; the names bound in `before`, `after` and `wait` ahead of start; `x-ofs: {says: LINE}` on an entry of the `to` of a leaf or a scope stage | every other value, including an empty `x-ofs:`, a bare name and extra keys, `wait` beside any but `who`, a line that is empty, broken or ends in white space, and `says` on an entry of `start` → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound`; `folder` while `turn.folders` is not `true` → `unsupported` |
 
 ## Readings of points the packet left open
 
@@ -183,7 +224,7 @@ and exit 1.
   Other files in the tree are ignored.
 - The package exports `./cli` beside the host: `run(wiring, argv)` is the terminal client as a
   function, for a launcher that binds real functions. `wiring` is the `turn`, `before`,
-  `after`, `workspace` and `limits` that `open()` takes; `argv` is the command line, by default the
+  `after`, `wait`, `workspace` and `limits` that `open()` takes; `argv` is the command line, by default the
   process's own. It opens the home named by `--home`, runs the one command through `send`,
   `read` and `watch`, prints, closes and sets the exit code. A launcher that uses the kernel
   beside the command opens it itself and lends it: `run({kernel, human}, argv)`, with the `human`
@@ -213,7 +254,7 @@ and exit 1.
   the operation that needs its state once it has ended. Watching loads no compilation. The same
   holds when `started` names another compilation than the task's row. A start that compiles to
   the hash of a stored row with other text is refused with `unsupported`, and the host goes on.
-- The journal is format 6. A home of format 5 is raised when it is opened, and an older host then
+- The journal is format 7. A home of format 5 or 6 is raised when it is opened, and an older host then
   refuses it: a copy of `journal.db` made before is the only way back. One in which
   the plan of any task names a check, which this host does not run, is refused and stays as it was:
   finish its tasks with the older host. Every other format is refused. A home whose writer died, a commit cut off midway included, opens at its last commit
@@ -255,6 +296,12 @@ and exit 1.
 - A judgment at `start` reports stage `start` and visit 0. So does the workspace call.
 - `bytes` on a `returned` event is the UTF-8 size of the JSON input handed to `turn`.
   `usage` is `null` when the function reported none.
+- What a wait said last is shown over a pause; after a restart it is what `wait.began` recorded,
+  until the call made again reports.
+- `waiting: null` from a call that did not wait restarts the stall clock as any report does, and not
+  the wall clock.
+- A task that a person has answered while a call waits is `running` at once, though its next call is
+  made only when the aborted one has settled.
 - A progress report that is not an object throws `invalid` inside the function that made it.
 
 ## Size and checks
@@ -263,4 +310,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 405 of 600, ofs 479, host 1,017, cli 284, total 2,185 of 3,000.
+lines: engine 481 of 600, ofs 494, host 1,098, cli 308, total 2,381 of 3,000.

@@ -16,6 +16,11 @@ type Stage = {
   contextWindow?: "own";
   /** Set on a leaf that works in a directory of its own, which gives it a session of its own too. */
   folder?: "own";
+  /** Set on a leaf while whose turn nobody is there, as the file says. */
+  unattended?: true;
+  /** The function a leaf that waits is called by in place of its worker, and on whom it waits. */
+  wait?: string;
+  who?: string;
   gates: Gate[];
   to: Edge[];
   start?: Edge[];

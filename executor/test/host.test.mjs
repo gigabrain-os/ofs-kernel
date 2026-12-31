@@ -487,7 +487,7 @@ await test("a journal of format 2, 3 or 4 is refused with its files unchanged, a
     db.close();
     return before;
   };
-  assert.equal(stamp(6), 6, "this host writes format 6");
+  assert.equal(stamp(7), 7, "this host writes format 7");
   for (const format of [2, 3, 4]) {
     stamp(format);
     const files = await readdir(home);
@@ -499,7 +499,7 @@ await test("a journal of format 2, 3 or 4 is refused with its files unchanged, a
     assert.deepEqual(await readdir(home), files);
     assert.ok(bytes.equals(await readFile(journal)));
   }
-  stamp(6);
+  stamp(7);
   const { api, human } = await boot(t, home, wiring());
   assert.deepEqual(await api.read(id), waiting);
   await api.send(answer(id, waiting.gate, "go"), human);

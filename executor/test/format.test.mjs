@@ -1,6 +1,6 @@
-// The journal is format 6, and a home of format 5 is raised when it is opened (API.md,
-// DECISIONS.md 23): what becomes of its tasks, and what a host leaves that dies on the way. One
-// that names a check in any plan is refused (DECISIONS.md 24).
+// The journal is format 7, and a home of format 5 or 6 is raised when it is opened (API.md,
+// DECISIONS.md 23 and 27): what becomes of its tasks, and what a host leaves that dies on the way.
+// One of format 5 that names a check in any plan is refused (DECISIONS.md 24).
 // The other formats that are refused: host.test.mjs, host-faults.test.mjs.
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
@@ -25,6 +25,10 @@ const written = (name) => JSON.parse(readFileSync(join(import.meta.dirname, name
 const { format: FORMAT_5, schema, ...TABLES } = written("journal-before-folders.json");
 // One by the same host, in which a task ended whose leaf had a check, and one without waits.
 const { format: _format, schema: _schema, ...CHECKED } = written("journal-with-check.json");
+// One by the host of commit 065f3a5, before a stage could wait: a task that completed with a note
+// on its answer, one at its gate and one whose first turn was open. IDs and path were renamed, and
+// the hash of each command is the one that host gives to the renamed content.
+const { format: FORMAT_6, schema: _schema6, ...WAITLESS } = written("journal-before-waits.json");
 const CHILD = join(import.meta.dirname, "raise-child.mjs");
 // Windows ends a killed process at once too, with the exit code 1 and no signal.
 const KILLED = process.platform === "win32" ? 1 : "SIGKILL";
@@ -82,17 +86,57 @@ async function reply(api, human, id, text) {
   return until(api, id, seq);
 }
 
-await test("a home of format 5 becomes format 6 when it is opened, and nothing else in it changes", async () => {
-  const { home } = await oldHome();
-  assert.deepEqual(contentsOf(home), { format: 5, tables: TABLES });
-  // A second open finds format 6 and leaves it.
-  for (const _ of [1, 2]) {
-    await (await open({ ...serving(), home, human: {} })).close();
-    assert.deepEqual(contentsOf(home), { format: 6, tables: TABLES });
+/** @type {[number, Rows][]} */
+const HOMES = [
+  [FORMAT_5, TABLES],
+  [FORMAT_6, WAITLESS],
+];
+for (const [format, rows] of HOMES) {
+  await test(`a home of format ${format} becomes format 7 when it is opened, and nothing else in it changes`, async () => {
+    const { home } = await oldHome(format, rows);
+    assert.deepEqual(contentsOf(home), { format, tables: rows });
+    // A second open finds format 7 and leaves it.
+    for (const _ of [1, 2]) {
+      await (await open({ ...serving(), home, human: {} })).close();
+      assert.deepEqual(contentsOf(home), { format: 7, tables: rows });
+    }
+  });
+}
+
+await test("the tasks of a home of format 6 go on as they were, and a key used there keeps its content", async (t) => {
+  const { home } = await oldHome(FORMAT_6, WAITLESS);
+  const wired = wiring();
+  const human = {};
+  const api = await open({ ...wired, home, human });
+  t.after(() => api.close());
+  /** @type {TaskEvent[]} */
+  const events = [];
+  for await (const event of api.watch("ended")) if ("seq" in event) events.push(event);
+  assert.deepEqual(
+    events.map(({ pos, id, seq, type, data }) => [pos, id, seq, type, JSON.stringify(data)]),
+    WAITLESS.events.filter(([, id]) => id === "ended"),
+  );
+  const waiting = await api.read("waiting");
+  const opened = WAITLESS.events.find(
+    ([, id, , type]) => id === "waiting" && type === "gate.opened",
+  );
+  const { at } = JSON.parse(String(opened?.[4]));
+  const waits = { for: "review", who: "person", says: "Good?", since: at };
+  assert.deepEqual(waiting.waits, waits);
+  // A start says nothing of unattended, so its content is what the older host kept the hash of.
+  const again = start("/factories/gated", "waiting");
+  assert.deepEqual(await api.send(again), waiting);
+  await assert.rejects(api.send({ ...again, unattended: true }), refusal("conflict"));
+
+  await until(api, "pending");
+  assert.deepEqual([wired.calls.length, wired.calls[0]?.effect], [1, "pending.1"]);
+  for (const id of ["pending", "waiting"]) {
+    await reply(api, human, id, "go");
+    assert.equal((await api.read(id)).status, "completed");
   }
 });
 
-for (const format of [4, 7]) {
+for (const format of [4, 8]) {
   await test(`a home of format ${format} is refused and stays as it was to the byte`, async () => {
     const { home } = await oldHome(format);
     const before = await readFile(join(home, "journal.db"));
@@ -160,7 +204,7 @@ await test("a plan of format 5 nested deeper than SQLite reads is refused for it
     const opened = open({ ...serving(), home, human: {} });
     if (check === null) await (await opened).close();
     else await assert.rejects(opened, refusal("unsupported"));
-    assert.equal(contentsOf(home).format, check === null ? 6 : 5);
+    assert.equal(contentsOf(home).format, check === null ? 7 : 5);
   }
 });
 
@@ -226,8 +270,8 @@ function dieAt(home, statement, mark) {
 
 /** @type {[string, string, number][]} */
 const DEATHS = [
-  ["before it raises the format", "PRAGMA user_version = 6", 5],
-  ["before the commit", "COMMIT", 6],
+  ["before it raises the format", "PRAGMA user_version = 7", 5],
+  ["before the commit", "COMMIT", 7],
 ];
 for (const [when, statement, format] of DEATHS) {
   await test(`a host that dies with the lock taken, ${when}, leaves format 5, and the next open raises it`, async () => {
@@ -238,6 +282,6 @@ for (const [when, statement, format] of DEATHS) {
     assert.deepEqual(seen, { format, within: true }, "it died in the transaction");
     assert.deepEqual(contentsOf(home), { format: 5, tables: TABLES });
     await (await open({ ...serving(), home, human: {} })).close();
-    assert.deepEqual(contentsOf(home), { format: 6, tables: TABLES });
+    assert.deepEqual(contentsOf(home), { format: 7, tables: TABLES });
   });
 }

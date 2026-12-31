@@ -19,9 +19,12 @@ const STAFF = Object.fromEntries(WORKERS.map((name) => [name, WORKER]));
 const HEAD = { schemaVersion: "0.2.0", name: "sample", workerDefaults: { model: "local" } };
 const PLACELESS = ["started", "prepared", "completed", "cancelled"];
 
+const alone = fc.constantFrom(null, null, true, false);
 const leafArb = fc.record({
   own: fc.boolean(),
   folder: fc.boolean(),
+  wait: fc.constantFrom(false, false, false, true),
+  alone,
   worker: fc.nat(5),
   gate: fc.constantFrom(0, 0, 1, 2),
   back: fc.nat(2),
@@ -33,6 +36,8 @@ const scopeArb = (inner) =>
   fc.record({
     own: fc.constant(false),
     folder: fc.constant(false),
+    wait: fc.constant(false),
+    alone,
     worker: fc.nat(3),
     gate: fc.constantFrom(0, 0, 1, 2),
     back: fc.nat(2),
@@ -45,6 +50,7 @@ const first = scopeArb(fc.oneof(leafArb, second));
 /** @type {fc.Arbitrary<ScopeRun>} */
 const runArb = fc.record({
   root: fc.record({
+    alone,
     start: fc.nat(2),
     kids: fc.array(fc.oneof(leafArb, first), { minLength: 1, maxLength: 3 }),
   }),
@@ -56,7 +62,17 @@ const runArb = fc.record({
 });
 
 /** @type {ScopeShape} */
-const LEAF = { own: false, folder: false, worker: 0, gate: 0, back: 0, start: 0, kids: null };
+const LEAF = {
+  own: false,
+  folder: false,
+  wait: false,
+  alone: null,
+  worker: 0,
+  gate: 0,
+  back: 0,
+  start: 0,
+  kids: null,
+};
 /** @param {number} gate @param {ScopeShape[]} kids @returns {ScopeShape} */
 const part = (gate, kids) => ({ ...LEAF, gate, kids });
 const DRAWN = { bias: 0, entry: null, until: null, cut: 0 };
@@ -67,7 +83,11 @@ const EVERY_CASE = [
   [
     {
       ...DRAWN,
-      root: { start: 0, kids: [part(0, [part(0, [part(0, [{ ...LEAF, gate: 1 }])])])] },
+      root: {
+        alone: null,
+        start: 0,
+        kids: [part(0, [part(0, [part(0, [{ ...LEAF, gate: 1 }])])])],
+      },
       words: [],
       entry: 3,
       until: 0,
@@ -78,8 +98,15 @@ const EVERY_CASE = [
     {
       ...DRAWN,
       root: {
+        alone: true,
         start: 0,
-        kids: [part(1, [LEAF, LEAF, part(0, [LEAF, LEAF, part(0, [LEAF, LEAF, LEAF])])])],
+        kids: [
+          part(1, [
+            LEAF,
+            { ...LEAF, wait: true },
+            part(0, [LEAF, LEAF, part(0, [LEAF, LEAF, LEAF])]),
+          ]),
+        ],
       },
       words: ["redo", "redo", "redo", "redo", "redo"],
     },
@@ -93,8 +120,9 @@ function build(root) {
   /** @type {Record<string, Placed>} */
   const placed = {};
   let count = 0;
-  /** @param {ScopeRun["root"]} scope @param {string[]} staff @param {string | null} parent @returns {Mapping} */
-  const scopeOf = (scope, staff, parent) => {
+  // `left` is what the nearest scope around says of unattended.
+  /** @param {ScopeRun["root"]} scope @param {string[]} staff @param {string | null} parent @param {boolean} left @returns {Mapping} */
+  const scopeOf = (scope, staff, parent, left) => {
     const names = scope.kids.map(() => `s${++count}`);
     const lead = staff.at(-1) ?? "lead";
     /** @type {Mapping} */
@@ -110,8 +138,11 @@ function build(root) {
       placed[name] = {
         parent,
         worker,
-        own: kid.own,
-        folder: kid.folder,
+        own: kid.own && !kid.wait,
+        folder: kid.folder && !kid.wait,
+        wait: kid.wait,
+        // A leaf that waits says nothing of it itself.
+        alone: (kid.wait ? null : kid.alone) ?? left,
         nested,
         depth: staff.length,
       };
@@ -122,23 +153,30 @@ function build(root) {
         { stage: next, when: "The reviewer answered go." },
         ...(kid.gate === 2 ? [{ stage: next, when: "No review was given." }] : []),
       ];
-      const asked = {
-        ...(kid.own && { contextWindow: "own" }),
-        ...(kid.folder && { folder: "own" }),
-      };
+      const told = kid.alone !== null && { unattended: kid.alone };
+      const asked = kid.wait
+        ? { wait: "merged" }
+        : {
+            ...(kid.own && { contextWindow: "own" }),
+            ...(kid.folder && { folder: "own" }),
+            ...told,
+          };
       const body =
         kid.kids === null
-          ? { prompt: `Do ${name}.`, ...((kid.own || kid.folder) && { [EXTENSION]: asked }) }
-          : scopeOf({ start: kid.start, kids: kid.kids }, [...staff, worker], name);
+          ? { prompt: `Do ${name}.` }
+          : scopeOf({ ...kid, kids: kid.kids }, [...staff, worker], name, kid.alone ?? left);
+      const extension = Object.keys(asked).length > 0 && { [EXTENSION]: asked };
       const gated = kid.gate === 0 ? { to: next } : { gates: review, to: judged };
-      stages[name] = { worker, ...body, ...gated };
+      stages[name] = { worker, ...body, ...extension, ...gated };
     }
     const begin = { stage: names[0], when: "Begin." };
     const skip = { stage: names.at(-1), when: "Skip ahead." };
     const to = [names[0], [begin], [skip, begin]][scope.start];
     return { start: { to }, stages };
   };
-  return { blueprint: { worker: "lead", ...scopeOf(root, ["lead"], null) }, placed };
+  const says = root.alone !== null && { [EXTENSION]: { unattended: root.alone } };
+  const body = scopeOf(root, ["lead"], null, root.alone ?? false);
+  return { blueprint: { worker: "lead", ...says, ...body }, placed };
 }
 
 // A turn that depends on its input alone, so a call made again after a restart answers alike. It
@@ -217,8 +255,12 @@ function replay(plan, { id, events, calls, snapshot }) {
       const call = calls.find(({ effect }) => effect === step.request?.effect);
       if (step.request !== null && step.request.kind !== "workspace") {
         assert.ok(call, `the pending call of event ${seq} was made`);
-        const shown = Object.fromEntries(Object.keys(step.request).map((key) => [key, call[key]]));
-        assert.deepEqual(shown, step.request, `replay leaves the call that was pending at ${seq}`);
+        // The function of a wait is not told by which name it was called.
+        const { kind, ...rest } = step.request;
+        const { name: _name, ...wait } = { name: "", ...rest };
+        const asked = kind === "wait" ? wait : step.request;
+        const shown = Object.fromEntries(Object.keys(asked).map((key) => [key, call[key]]));
+        assert.deepEqual(shown, asked, `replay leaves the call that was pending at ${seq}`);
       }
     }
     const record = expected.shift();
@@ -241,26 +283,32 @@ function replay(plan, { id, events, calls, snapshot }) {
 function staffOf(placed, id, { stage, around, kind }) {
   const lead = around === null ? "lead" : placed[around]?.worker;
   if (kind === "judge") return [lead, `${id}/worker/${lead}`];
-  const { worker, own, folder } = placed[stage] ?? {};
+  const { worker, own, folder, wait } = placed[stage] ?? {};
+  if (wait) return [undefined, undefined];
   return [worker, own || folder ? `${id}/${stage}` : `${id}/worker/${worker}`];
 }
 
 // The input of a call has what its requested record names, and no call input names a scope. Work
 // of a leaf in a folder of its own is told so, and no other call.
-/** @param {JsonObject[]} calls @param {JsonObject} requested @param {boolean} apart @param {string} at */
-function sameCall(calls, requested, apart, at) {
+/** @param {JsonObject[]} calls @param {JsonObject} requested @param {boolean} apart @param {boolean} left @param {string} at */
+function sameCall(calls, requested, apart, left, at) {
+  assert.ok(requested.kind !== "wait" || requested.wait === "merged", at);
   const call = calls.find((made) => made.effect === requested.effect);
   assert.ok(call && !("scope" in call), `${at}: the call was made, and without scope`);
-  for (const field of ["kind", "stage", "visit", "worker", "session"]) {
+  // The input of a function of the host names neither its kind nor a worker.
+  const named = requested.kind === "wait" ? [] : ["kind", "worker", "session"];
+  for (const field of ["stage", "visit", ...named]) {
     assert.deepEqual(call[field], requested[field], `${at}: ${field} of the call`);
   }
   assert.deepEqual([call.folder, "folder" in call], [apart ? "own" : undefined, apart], at);
+  const told = [left ? true : undefined, left];
+  assert.deepEqual([call.unattended, "unattended" in call], told, `${at}: the nearest word counts`);
 }
 
 // What one record says of its stage: a leaf is entered and a scope stage is left, and work and
 // judgment are staffed as the blueprint says, in the record and in the input of the call.
-/** @param {Awaited<ReturnType<typeof play>>} played @param {Record<string, Placed>} placed @param {TaskEvent} event @param {string | null} around */
-function staffed({ id, calls }, placed, { type, data, seq }, around) {
+/** @param {Awaited<ReturnType<typeof play>>} played @param {Record<string, Placed>} placed @param {TaskEvent} event @param {string | null} around @param {Set<string>} seen */
+function staffed({ id, calls }, placed, { type, data, seq }, around, seen) {
   const at = `event ${seq} ${type}`;
   const stage = String(data.stage);
   if (type === "entered") assert.equal(placed[stage]?.nested, false, `${at} is at a leaf`);
@@ -270,7 +318,10 @@ function staffed({ id, calls }, placed, { type, data, seq }, around) {
   const expected = staffOf(placed, id, { stage, around, kind });
   assert.deepEqual([data.worker, data.session], expected, `${at} has its worker and session`);
   const apart = kind === "work" && placed[stage]?.folder === true;
-  if (type === "requested") sameCall(calls, data, apart, at);
+  const left = kind === "work" && placed[stage]?.alone === true;
+  if (left) seen.add("a turn that is unattended");
+  if (type === "requested" && kind === "wait") seen.add("a stage that waits");
+  if (type === "requested") sameCall(calls, data, apart, left, at);
 }
 
 // The scope whose start the task is at after a record, null for the root: a start command or
@@ -301,7 +352,7 @@ function follow(played, placed, seen) {
       const stage = String(data.stage ?? data.from);
       const around = stage === "start" ? opening : (placed[stage]?.parent ?? null);
       assert.equal(data.scope ?? null, around, `${at} names the scope directly around its place`);
-      staffed(played, placed, event, around);
+      staffed(played, placed, event, around, seen);
       if (type === "exited") seen.add(`left a scope at depth ${placed[stage]?.depth}`);
       // An edge of a start leads to a stage directly inside the scope that start belongs to.
       if (type === "routed" && stage === "start") {
@@ -362,6 +413,8 @@ await test("generated blueprints with scopes replay, staff and count as the pack
   assert.deepEqual([...seen].toSorted(), [
     "a call made again after reopening",
     "a gate inside a scope",
+    "a stage that waits",
+    "a turn that is unattended",
     "ended completed",
     "ended failed",
     "entered inside",

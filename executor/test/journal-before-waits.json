@@ -1,0 +1,48 @@
+{
+ "format": 6,
+ "schema": [
+  "CREATE TABLE compilations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT",
+  "CREATE TABLE tasks (id TEXT PRIMARY KEY, plan TEXT NOT NULL, versions TEXT NOT NULL) STRICT",
+  "CREATE TABLE commands (key TEXT PRIMARY KEY, id TEXT NOT NULL, hash TEXT NOT NULL) STRICT",
+  "CREATE TABLE events (pos INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE (id, seq)) STRICT"
+ ],
+ "compilations": [
+  ["081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5","{\"plan\":{\"worker\":\"lead\",\"start\":[{\"stage\":\"draft\",\"when\":null}],\"stages\":{\"draft\":{\"worker\":\"lead\",\"prompt\":\"Draft it.\",\"inputs\":null,\"outputs\":null,\"gates\":[{\"name\":\"review\",\"prompt\":\"Good?\",\"when\":null,\"outputs\":\"go | redo\"}],\"to\":[{\"stage\":\"draft\",\"when\":\"The reviewer answered redo.\"},{\"stage\":\"end\",\"when\":\"The reviewer answered go.\"}]}},\"workspace\":false},\"workers\":{\"lead\":{\"system\":\"Lead the task.\\n\",\"model\":\"local\",\"settings\":{\"harness\":null,\"runner\":null,\"secrets\":[],\"mcpServers\":{},\"hooks\":[],\"networkPolicy\":null}},\"maker\":{\"system\":\"Make it well.\\n\",\"model\":\"local\",\"settings\":{\"harness\":null,\"runner\":null,\"secrets\":[],\"mcpServers\":{},\"hooks\":[],\"networkPolicy\":null}}},\"repositories\":[]}"]
+ ],
+ "tasks": [
+  ["ended","081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5","{\"turn\":\"1\",\"workspace\":null,\"before\":{},\"after\":{}}"],
+  ["waiting","081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5","{\"turn\":\"1\",\"workspace\":null,\"before\":{},\"after\":{}}"],
+  ["pending","081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5","{\"turn\":\"1\",\"workspace\":null,\"before\":{},\"after\":{}}"]
+ ],
+ "commands": [
+  ["ended","ended","9254ceb998d5f0ba551da48d7b44ac2a162551a514f729089e482137673230cb"],
+  ["ended-go","ended","d077ff4a88faae74b07227850c138e3f9ddc6b209b931a06c2dac2ab4857bbec"],
+  ["waiting","waiting","74a71ffab81926226b22eca5b4dc40238e3be303545841d84281720a079c155e"],
+  ["pending","pending","55af5e450852bead11a0800ac0618fe0987d98fdebf08466d65269ec7a34a78d"]
+ ],
+ "events": [
+  [1,"ended",1,"started","{\"factory\":\"/factories/gated\",\"request\":\"do it\",\"by\":null,\"stage\":null,\"from\":null,\"until\":null,\"workspace\":null,\"inherited\":null,\"contextWindow\":\"worker\",\"plan\":\"081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5\",\"at\":\"2026-12-31T12:09:43.742Z\"}"],
+  [2,"ended",2,"routed","{\"from\":\"start\",\"to\":\"draft\",\"edge\":0,\"visit\":0,\"at\":\"2026-12-31T12:09:43.742Z\"}"],
+  [3,"ended",3,"entered","{\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"ended/worker/lead\",\"at\":\"2026-12-31T12:09:43.742Z\"}"],
+  [4,"ended",4,"requested","{\"effect\":\"ended.1\",\"kind\":\"work\",\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"ended/worker/lead\",\"on\":\"work\",\"index\":0,\"at\":\"2026-12-31T12:09:43.742Z\"}"],
+  [5,"ended",5,"returned","{\"effect\":\"ended.1\",\"text\":\"draft 1\",\"usage\":null,\"binding\":\"turn@1\",\"elapsed\":0,\"bytes\":453,\"kind\":\"work\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.899Z\"}"],
+  [6,"ended",6,"gate.opened","{\"gate\":\"ended.v1.g0\",\"name\":\"review\",\"prompt\":\"Good?\",\"outputs\":\"go | redo\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.899Z\"}"],
+  [7,"ended",7,"gate.answered","{\"gate\":\"ended.v1.g0\",\"text\":\"go\",\"note\":\"Fine.\",\"by\":null,\"name\":\"review\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.916Z\"}"],
+  [8,"ended",8,"requested","{\"effect\":\"ended.2\",\"kind\":\"judge\",\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"ended/worker/lead\",\"on\":\"edge\",\"index\":0,\"at\":\"2026-12-31T12:09:43.916Z\"}"],
+  [9,"ended",9,"returned","{\"effect\":\"ended.2\",\"yes\":false,\"binding\":\"turn@1\",\"elapsed\":0,\"bytes\":600,\"kind\":\"judge\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.932Z\"}"],
+  [10,"ended",10,"requested","{\"effect\":\"ended.3\",\"kind\":\"judge\",\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"ended/worker/lead\",\"on\":\"edge\",\"index\":1,\"at\":\"2026-12-31T12:09:43.932Z\"}"],
+  [11,"ended",11,"returned","{\"effect\":\"ended.3\",\"yes\":true,\"binding\":\"turn@1\",\"elapsed\":0,\"bytes\":598,\"kind\":\"judge\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.951Z\"}"],
+  [12,"ended",12,"routed","{\"from\":\"draft\",\"to\":\"end\",\"edge\":1,\"visit\":1,\"at\":\"2026-12-31T12:09:43.951Z\"}"],
+  [13,"ended",13,"completed","{\"output\":\"draft 1\",\"at\":\"2026-12-31T12:09:43.951Z\"}"],
+  [14,"waiting",1,"started","{\"factory\":\"/factories/gated\",\"request\":\"do it\",\"by\":null,\"stage\":null,\"from\":null,\"until\":null,\"workspace\":null,\"inherited\":null,\"contextWindow\":\"worker\",\"plan\":\"081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5\",\"at\":\"2026-12-31T12:09:43.974Z\"}"],
+  [15,"waiting",2,"routed","{\"from\":\"start\",\"to\":\"draft\",\"edge\":0,\"visit\":0,\"at\":\"2026-12-31T12:09:43.974Z\"}"],
+  [16,"waiting",3,"entered","{\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"waiting/worker/lead\",\"at\":\"2026-12-31T12:09:43.974Z\"}"],
+  [17,"waiting",4,"requested","{\"effect\":\"waiting.1\",\"kind\":\"work\",\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"waiting/worker/lead\",\"on\":\"work\",\"index\":0,\"at\":\"2026-12-31T12:09:43.974Z\"}"],
+  [18,"waiting",5,"returned","{\"effect\":\"waiting.1\",\"text\":\"draft 1\",\"usage\":null,\"binding\":\"turn@1\",\"elapsed\":0,\"bytes\":453,\"kind\":\"work\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.991Z\"}"],
+  [19,"waiting",6,"gate.opened","{\"gate\":\"waiting.v1.g0\",\"name\":\"review\",\"prompt\":\"Good?\",\"outputs\":\"go | redo\",\"stage\":\"draft\",\"visit\":1,\"at\":\"2026-12-31T12:09:43.991Z\"}"],
+  [20,"pending",1,"started","{\"factory\":\"/factories/gated\",\"request\":\"hang\",\"by\":null,\"stage\":null,\"from\":null,\"until\":null,\"workspace\":null,\"inherited\":null,\"contextWindow\":\"worker\",\"plan\":\"081c471049b0035a836358775a70d4bcbedc6eaf89e98f5762727beeba5fbbe5\",\"at\":\"2026-12-31T12:09:44.012Z\"}"],
+  [21,"pending",2,"routed","{\"from\":\"start\",\"to\":\"draft\",\"edge\":0,\"visit\":0,\"at\":\"2026-12-31T12:09:44.012Z\"}"],
+  [22,"pending",3,"entered","{\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"pending/worker/lead\",\"at\":\"2026-12-31T12:09:44.012Z\"}"],
+  [23,"pending",4,"requested","{\"effect\":\"pending.1\",\"kind\":\"work\",\"stage\":\"draft\",\"visit\":1,\"worker\":\"lead\",\"session\":\"pending/worker/lead\",\"on\":\"work\",\"index\":0,\"at\":\"2026-12-31T12:09:44.012Z\"}"]
+ ]
+}

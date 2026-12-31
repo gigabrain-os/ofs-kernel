@@ -2,6 +2,9 @@ type JsonObject = Record<string, unknown>;
 
 type Report = (data: JsonObject) => void;
 
+/** What the host does with a report: what it says of waiting is null when it says nothing. */
+type Reported = (data: JsonObject, waiting: Waiting | null) => void;
+
 type Versioned = { version: string };
 
 /** A function the operator wires at startup. The host checks what it returns before recording it. */
@@ -22,12 +25,13 @@ type HostOptions = {
   turn: TrustedFunction;
   before?: Record<string, TrustedFunction>;
   after?: Record<string, TrustedFunction>;
+  wait?: Record<string, TrustedFunction>;
   workspace?: TrustedFunction;
   limits?: Partial<Limits>;
   human: object;
 };
 
-type Bound = Required<Pick<HostOptions, "home" | "turn" | "before" | "after" | "human">> & {
+type Bound = Required<Pick<HostOptions, "home" | "turn" | "before" | "after" | "wait" | "human">> & {
   workspace: TrustedFunction | undefined;
   limits: Limits;
   /** The copy of turn.enforces made at open. */
@@ -44,6 +48,8 @@ type StartCommand = {
   stage: string | null;
   until: string | null;
   from: string | null;
+  /** Absent when the command gave none, so its content is what it was before the field. */
+  unattended?: true;
   workspace: JsonObject | null;
   by: string | null;
 };
@@ -78,6 +84,7 @@ type Snapshot = {
   stage?: string;
   dir?: string;
   gate?: OpenGate;
+  waits?: Waits & { since: string };
   output?: string;
   added?: string;
   error?: FaultData;
@@ -113,6 +120,7 @@ type PinnedVersions = {
   /** Each absent in the row of a task begun before a leaf could name one. */
   before?: Record<string, string>;
   after?: Record<string, string>;
+  wait?: Record<string, string>;
 };
 
 type Pinned = Compiled & { hash: string; versions: PinnedVersions };
@@ -128,6 +136,8 @@ type Task = {
   /** Why the open host refuses to dispatch this task, derived when the task is loaded. */
   held: FaultData | null;
   running: RunningCall | null;
+  /** When each type of event was last recorded. */
+  at: Record<string, string>;
 };
 
 type Entry = {
@@ -140,7 +150,7 @@ type Entry = {
   pinned?: Pinned & { text: string };
 };
 
-type CallOptions = { abort: AbortController; limits: Limits; report: Report };
+type CallOptions = { effect: string; abort: AbortController; limits: Limits; report: Reported };
 
 type Dispatch = { fn: TrustedFunction; input: JsonObject; binding: string };
 

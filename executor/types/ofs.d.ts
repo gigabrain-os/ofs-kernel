@@ -37,7 +37,16 @@ type DeclaredSettings = {
   networkPolicy?: JsonObject | null;
 };
 
-type DeclaredScope = { start: { to: EdgesFile }; stages: Record<string, DeclaredStage> };
+type DeclaredScope = {
+  start: { to: EdgesFile };
+  stages: Record<string, DeclaredStage>;
+  [extension: `x-${string}`]: unknown;
+};
+
+/** What an extension may hold: each field with the values it takes. */
+type Extension = Record<string, (value: unknown) => boolean>;
+
+type Extended = Pick<Stage, "before" | "after" | "contextWindow" | "folder" | "wait" | "who"> & { unattended?: boolean };
 
 type EdgesFile = string | { stage: string; when: string; [extension: `x-${string}`]: unknown }[];
 

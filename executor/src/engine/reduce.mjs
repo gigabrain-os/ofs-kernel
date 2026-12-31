@@ -6,6 +6,8 @@ const END = "end";
 const SCOPE = "foreman";
 const WORD_SEPARATOR = " | ";
 const LEFT_OUT = { stage: null, until: null, from: null, inherited: null, workspace: null };
+// Whom an open gate and a question wait for.
+const PERSON = "person";
 
 export const FINAL = ["completed", "failed", "cancelled"];
 
@@ -30,20 +32,22 @@ export function request(plan, state) {
   const prior = state.stage === null ? undefined : lastOf(state);
   const left = { previous: prior?.text ?? null, ...addedOf(prior), answers: prior?.answers ?? {} };
   const turn = { ...context, ...left };
-  if (["before", "work", "after"].includes(state.phase)) return workRequest(plan, state, turn);
+  if (["before", "work", "after", "wait"].includes(state.phase))
+    return workRequest(plan, state, turn);
   const worker = leadOf(plan, scopeAt(plan, state));
   const session = sessionOf(plan, state);
   return { ...turn, kind: "judge", worker, session, prompt: conditionAt(plan, state) };
 }
 
-// The turn of a visit, or a step before or after it: the one after it gets the text of the turn.
+// The turn of a visit, a step before or after it, or the wait in its place: the step after it gets
+// the text of the turn.
 /** @param {Plan} plan @param {TaskState} state @param {CallContext & Preceding} base @returns {WorkRequest} */
 function workRequest(plan, state, base) {
   const stage = stageOf(plan, state.stage);
   const { phase: kind, text } = state;
-  if (kind === "before" || kind === "after") {
+  if (kind === "before" || kind === "after" || kind === "wait") {
     const name = stage[kind];
-    if (name === undefined) throw broken(`no step ${kind} the worker at ${state.stage}`);
+    if (name === undefined) throw broken(`no function for ${kind} at ${state.stage}`);
     return { ...base, kind, name, ...(text !== null && { text }) };
   }
   if (stage.prompt === undefined) throw broken(`no work to do at ${state.stage}`);
@@ -58,6 +62,8 @@ function workRequest(plan, state, base) {
   if (stage.inputs !== null) turn.inputs = stage.inputs;
   if (stage.outputs !== null) turn.outputs = stage.outputs;
   if (state.text !== null) turn.prepared = state.text;
+  if (state.asked.length > 0) turn.asked = state.asked;
+  if (state.unattended || stage.unattended) turn.unattended = true;
   return turn;
 }
 
@@ -158,6 +164,7 @@ function begin(plan, prior, input) {
     from: from === null ? null : { task: from, dir },
     entry,
     until,
+    unattended: given.unattended === true,
     workspace,
     status: "running",
     paused: false,
@@ -174,6 +181,9 @@ function begin(plan, prior, input) {
     last,
     results,
     gate: null,
+    waits: null,
+    asked: [],
+    way: null,
     output: null,
     added: null,
     error: null,
@@ -201,7 +211,7 @@ function resume(plan, prior, input) {
   }
   /** @type {Run} */
   const run = { plan, state: structuredClone(prior), records: [] };
-  if (input.type === "gate.answered") answer(run, input.data);
+  if (input.type === "gate.answered" || input.type === "wait.answered") answer(run, input);
   else if (input.type === "cancelled") {
     run.records.push({ type: "cancelled", data: input.data });
     finish(run, "cancelled");
@@ -210,27 +220,60 @@ function resume(plan, prior, input) {
   return run;
 }
 
-/** @param {Run} run @param {(EngineInput & { type: "gate.answered" })["data"]} data */
-function answer(run, data) {
+// A person answers the open gate, the question of a turn, or in place of the stage that waits.
+/** @param {Run} run @param {Answered} input */
+function answer(run, { type, data }) {
   const { state } = run;
-  const { gate } = state;
-  if (gate === null || gate.id !== data.gate) {
+  const { gate, waits, stage, visit } = state;
+  if (waits === null || (gate?.id ?? waits.gate) !== data.gate) {
     const next = "Read the task and answer the gate it shows now.";
     throw fault("conflict", `gate ${data.gate} is not open`, next);
   }
-  const words = gate.outputs.split(WORD_SEPARATOR);
-  if (typeof data.text !== "string" || !words.includes(data.text)) {
-    const next = `Answer with exactly one of: ${words.join(", ")}.`;
-    throw fault("answer", `gate ${gate.name} does not declare that word`, next);
+  const words = gate?.outputs.split(WORD_SEPARATOR) ?? waits.ways?.map((way) => way.answer);
+  const { text, note: remark } = data;
+  // A question takes any words.
+  if (typeof text !== "string" || !(words?.includes(text) ?? text.trim() !== "")) {
+    const form = words === undefined ? "a text that is not blank" : `one of: ${words.join(", ")}`;
+    throw fault("answer", `${waits.for} does not take that answer`, `Answer with exactly ${form}.`);
   }
-  const result = state.stage === null ? undefined : state.results[state.stage];
-  if (result === undefined) throw broken(`gate ${gate.id} is open on unfinished work`);
-  result.answers[gate.name] = { text: data.text, note: data.note };
-  const context = { name: gate.name, stage: state.stage, visit: state.visit };
-  note(run, "gate.answered", { ...data, ...context });
-  state.gate = null;
-  state.status = "running";
-  if (!state.paused) visitGates(run, state.index + 1);
+  note(run, type, { ...data, ...(gate && { name: gate.name }), stage, visit });
+  Object.assign(state, { gate: null, waits: null, status: "running", effect: null });
+  reply(run, gate, waits.question, { text, note: remark });
+}
+
+// What an answer leads to. After that of a question its turn goes on. A person who has said a way
+// of a stage that waits chose it, so nobody judges it, and the text of the visit is what the
+// function would have returned: the line of the way, and the note after it.
+/** @param {Run} run @param {OpenGate | null} gate @param {Question | undefined} asked @param {Answer} given */
+function reply(run, gate, asked, given) {
+  const { state } = run;
+  if (gate !== null) {
+    const result = lastOf(state);
+    if (result === undefined) throw broken(`gate ${gate.id} is open on unfinished work`);
+    result.answers[gate.name] = given;
+    return goOn(run);
+  }
+  const { prompt = "", to } = stageOf(run.plan, state.stage);
+  state.asked.push({ question: asked?.question ?? prompt, ...given });
+  if (asked !== undefined) return goOn(run);
+  state.way = to.findIndex((edge) => answerOf(edge) === given.text);
+  const left = [to[state.way]?.says, given.note?.trim() ? given.note : undefined];
+  state.text = left.filter((line) => line !== undefined).join("\n");
+  complete(run);
+}
+
+// The word a person says for an edge of a stage that waits.
+/** @param {Edge} edge @returns {string} */
+const answerOf = ({ says, stage }) => says ?? stage;
+
+// What follows an answer or finished work, which waits while the task is paused: the turn that
+// asked is made once more, or the next gate is visited.
+/** @param {Run} run */
+function goOn(run) {
+  const { state } = run;
+  if (state.paused) return;
+  if (state.phase === "work") ask(run, "work", 0);
+  else visitGates(run, state.index + 1);
 }
 
 // A paused task keeps its place and its outstanding effect. What an answer led to meanwhile
@@ -245,7 +288,7 @@ function hold(run, { type, data }) {
   }
   run.records.push({ type, data });
   state.paused = paused;
-  if (state.status === "running" && state.effect === null) visitGates(run, state.index + 1);
+  if (state.status === "running" && state.effect === null) goOn(run);
 }
 
 // Leave start: for the stage the command named, else along the edges of start.
@@ -255,7 +298,7 @@ function depart(run) {
   else enter(run, run.state.entry);
 }
 
-/** @param {Run} run @param {EngineInput & { type: "prepared" | "returned" | "failed" }} input */
+/** @param {Run} run @param {EngineInput & { type: "prepared" | "returned" | "failed" } | Waiting} input */
 function settle(run, input) {
   const { state, plan } = run;
   const call = request(plan, state);
@@ -263,17 +306,50 @@ function settle(run, input) {
     const next = "Drop this result; the task has moved on.";
     throw fault("conflict", `effect ${input.data.effect} is not outstanding`, next);
   }
+  if (input.type === "wait.began" || input.type === "wait.ended") return report(run, call, input);
   const settles = call.kind === "workspace" ? "prepared" : "returned";
   if (input.type !== settles && input.type !== "failed") {
     throw broken(`a ${input.type} result cannot settle a ${call.kind} call`);
   }
   const context = { kind: call.kind, stage: call.stage, visit: call.visit };
   note(run, input.type, { ...input.data, ...context });
-  state.effect = null;
+  Object.assign(state, { effect: null, waits: null, status: "running" });
   if (input.type === "failed") {
     state.error = input.data.error;
     finish(run, "failed");
   } else advance(run, call, input.data);
+}
+
+// The outstanding call says that it waits, or that it goes on. The same wait again leaves no record.
+/** @param {Run} run @param {WorkRequest} call @param {Waiting} input */
+function report(run, call, { type, data }) {
+  const { state, plan } = run;
+  const { waits } = state;
+  const { effect, kind, stage, visit } = call;
+  if (type === "wait.ended") {
+    if (waits === null) return;
+    note(run, type, { effect, kind, stage, visit, by: data.by });
+    return void Object.assign(state, { waits: null, status: "running" });
+  }
+  const leaf = kind === "wait" ? stageOf(plan, stage) : undefined;
+  const { for: what, says } = data;
+  const who = data.who ?? leaf?.who ?? null;
+  if (waits?.for === what && waits.who === who) state.waits = { ...waits, says };
+  else wait(run, call, { for: what, who, says, ...(leaf && { gate: effect, ways: waysOf(leaf) }) });
+}
+
+// The ways a person can say in place of a stage that waits: of two with one word only the first.
+/** @param {Stage} stage @returns {Way[]} */
+function waysOf({ to }) {
+  const ways = to.map((edge) => ({ answer: answerOf(edge), to: edge.stage, when: edge.when }));
+  return ways.filter(({ answer: word }, i) => ways.findIndex((way) => way.answer === word) === i);
+}
+
+/** @param {Run} run @param {WorkRequest} call @param {Waits} waits */
+function wait(run, { effect, kind, stage, visit }, waits) {
+  const { ways: _ways, question: _question, ...said } = waits;
+  note(run, "wait.began", { effect, kind, stage, visit, ...said });
+  Object.assign(run.state, { status: "waiting", waits });
 }
 
 /** @param {Run} run @param {WorkRequest} call @param {CallOutcome} outcome */
@@ -283,6 +359,10 @@ function advance(run, call, outcome) {
     if (typeof outcome.dir !== "string") throw broken("a workspace result carries a directory");
     state.dir = outcome.dir;
     depart(run);
+  } else if (outcome.question !== undefined) {
+    const { question } = outcome;
+    const waits = { for: "question", who: PERSON, says: question.question, gate: call.effect };
+    wait(run, call, { ...waits, question });
   } else if (call.kind !== "judge") {
     if (typeof outcome.text !== "string") throw broken(`a ${call.kind} result carries text`);
     if (call.kind === "after") return complete(run, outcome.text);
@@ -298,16 +378,17 @@ function advance(run, call, outcome) {
   else leave(run, state.index + 1);
 }
 
-// The work of this visit is finished: its turn returned and the step after it, if any, too.
+// The work of this visit is finished: its turn returned and the step after it, if any, too. What
+// a person answered meanwhile stands in its answers, before those of its gates.
 /** @param {Run} run @param {string} [added] */
 function complete(run, added) {
   const { state } = run;
   if (state.stage === null || state.text === null) throw broken("no work to complete");
-  const { visit, text } = state;
-  state.results[state.stage] = { visit, text, ...(added !== undefined && { added }), answers: {} };
-  state.last = state.stage;
-  state.text = null;
-  visitGates(run, 0);
+  const { visit, text, asked } = state;
+  const answers = Object.fromEntries(asked.map(({ question, ...said }) => [question, said]));
+  state.results[state.stage] = { visit, text, ...(added !== undefined && { added }), answers };
+  Object.assign(state, { last: state.stage, text: null, asked: [], phase: "gate", index: -1 });
+  goOn(run);
 }
 
 /** @param {Run} run @param {number} index */
@@ -315,6 +396,7 @@ function visitGates(run, index) {
   const gate = stageOf(run.plan, run.state.stage).gates[index];
   // A stage is done once each of its gates was answered or skipped: there a task may stop.
   if (gate === undefined && run.state.stage === run.state.until) conclude(run);
+  else if (gate === undefined && run.state.way !== null) route(run, run.state.way);
   else if (gate === undefined) leave(run, 0);
   else if (gate.when === null) openGate(run, index);
   else ask(run, "gate", index);
@@ -327,9 +409,8 @@ function openGate(run, index) {
   if (gate === undefined) throw broken(`stage ${state.stage} has no gate ${index}`);
   const { name, prompt, outputs } = gate;
   state.gate = { id: `${state.id}.v${state.visit}.g${index}`, name, prompt, outputs };
-  state.phase = "gate";
-  state.index = index;
-  state.status = "waiting";
+  const waits = { for: name, who: PERSON, says: prompt };
+  Object.assign(state, { phase: "gate", index, status: "waiting", waits });
   const context = { stage: state.stage, visit: state.visit };
   note(run, "gate.opened", { gate: state.gate.id, name, prompt, outputs, ...context });
 }
@@ -359,6 +440,7 @@ function route(run, index) {
   const { state } = run;
   const edge = edgesOf(run.plan, state)[index];
   if (edge === undefined) throw broken(`no edge ${index} to follow`);
+  state.way = null;
   const { stage: to, says } = edge;
   const way = { from: placeOf(state), to, edge: index, visit: state.visit };
   note(run, "routed", says === undefined ? way : { ...way, says });
@@ -385,7 +467,7 @@ function conclude(run) {
 function enter(run, stage, left) {
   const { state } = run;
   const entered = stageOf(run.plan, stage);
-  const { worker, start, before } = entered;
+  const { worker, start, before, wait: name } = entered;
   const opening = start !== undefined && !left;
   if (!opening && state.visit >= LAST_VISIT) {
     const next = "Start a new task; a task ends before its next visit beyond the limit.";
@@ -394,9 +476,9 @@ function enter(run, stage, left) {
   Object.assign(state, { stage, opening, visit: state.visit + (opening ? 0 : 1) });
   if (opening) return leave(run, 0);
   if (start === undefined) {
-    const session = sessionOf(run.plan, state, entered);
-    note(run, "entered", { stage, visit: state.visit, worker, session });
-    return ask(run, before === undefined ? "work" : "before", 0);
+    const staff = name ? { wait: name } : { worker, session: sessionOf(run.plan, state, entered) };
+    note(run, "entered", { stage, visit: state.visit, ...staff });
+    return ask(run, name ? "wait" : before === undefined ? "work" : "before", 0);
   }
   note(run, "exited", { stage, visit: state.visit });
   const inside = lastOf(state);
@@ -434,5 +516,5 @@ function fail(run, code, message, next) {
 
 /** @param {Run} run @param {Status} status */
 function finish(run, status) {
-  Object.assign(run.state, { status, effect: null, gate: null, paused: false });
+  Object.assign(run.state, { status, effect: null, gate: null, waits: null, paused: false });
 }

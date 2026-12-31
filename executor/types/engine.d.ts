@@ -17,12 +17,24 @@ type FaultData = { code: FaultCode; message: string; next: string };
 
 type Status = "running" | "waiting" | "completed" | "failed" | "cancelled";
 
-type Phase = "workspace" | "before" | "work" | "after" | "gate" | "edge";
+type Phase = "workspace" | "before" | "work" | "after" | "wait" | "gate" | "edge";
 
 type Answer = { text: string; note: string | null };
 
 /** added is what the step after the worker returned, absent when the stage has none. */
 type StageResult = { visit: number; text: string; added?: string; answers: Record<string, Answer> };
+
+/** One way out of a stage that waits: the word a person says for it, where it leads and its condition as written. */
+type Way = { answer: string; to: string; when: string | null };
+
+/** A question as the turn returned it: the host knows the sentence and hands on the rest. */
+type Question = JsonObject & { question: string };
+
+/** A question of this visit, or the prompt of a stage that waits, and what a person answered. */
+type Asked = { question: string; text: string; note: string | null };
+
+/** What a call or a gate waits for. gate is the ID a person answers under, absent at a gate, which has its own, and where nobody can. */
+type Waits = { for: string; who: string | null; says: string; gate?: string; ways?: Way[]; question?: Question };
 
 type OpenGate = { id: string; name: string; prompt: string; outputs: string };
 
@@ -40,6 +52,8 @@ type TaskState = {
   entry: string | null;
   /** The stage the start command named to stop at, once it is done. */
   until: string | null;
+  /** Whether the start command said that nobody is there, for the whole task. */
+  unattended: boolean;
   /** What the start command said the workspace needs. */
   workspace: JsonObject | null;
   status: Status;
@@ -65,13 +79,19 @@ type TaskState = {
   last: string | null;
   results: Record<string, StageResult>;
   gate: OpenGate | null;
+  /** What the task waits for, null while it does not. */
+  waits: Waits | null;
+  /** What a person answered in this visit before its work was finished. */
+  asked: Asked[];
+  /** The edge a person chose in place of a stage that waits, until it is taken. */
+  way: number | null;
   output: string | null;
   /** What stands beside the output: null while there is none. */
   added: string | null;
   error: FaultData | null;
 };
 
-type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean };
+type CallOutcome = { effect: string; dir?: string; text?: string; yes?: boolean; question?: Question };
 
 /** What a task that continues another begins with, as its started event records it. */
 type Inherited = Pick<TaskState, "chain" | "last" | "dir" | "results">;
@@ -86,6 +106,7 @@ type Started = {
     stage?: string | null;
     from?: string | null;
     until?: string | null;
+    unattended?: true | null;
     workspace?: JsonObject | null;
     inherited?: Inherited | null;
     contextWindow?: ContextWindow;
@@ -97,12 +118,22 @@ type Hold =
   | { type: "paused"; data: { by: string | null } }
   | { type: "resumed"; data: { by: string | null } };
 
+/** What a running call says of waiting. */
+type Waiting =
+  | { type: "wait.began"; data: { effect: string; for: string; who: string | null; says: string } }
+  | { type: "wait.ended"; data: { effect: string; by: string | null } };
+
+type AnswerData = { gate: string; text: unknown; note: string | null; by: string | null };
+
+type Answered = { type: "gate.answered"; data: AnswerData } | { type: "wait.answered"; data: AnswerData };
+
 type EngineInput =
   | Started
   | { type: "annotated"; data: { type: string; data: JsonObject; by: string | null } }
   | { type: "prepared" | "returned"; data: CallOutcome }
   | { type: "failed"; data: { effect: string; error: FaultData } }
-  | { type: "gate.answered"; data: { gate: string; text: unknown; note: string | null; by: string | null } }
+  | Answered
+  | Waiting
   | { type: "cancelled"; data: { by: string | null } }
   | Hold;
 
@@ -115,8 +146,8 @@ type WorkspaceRequest = CallContext & { kind: "workspace" };
 /** What the last finished visit left for a call. */
 type Preceding = { previous: string | null; added?: string; answers: Record<string, Answer> };
 
-/** A step before or after the worker, by its name. The one after gets the text of the turn. */
-type StepRequest = CallContext & Preceding & { kind: "before" | "after"; name: string; text?: string };
+/** A step before or after the worker, or the wait in its place, by its name. The one after gets the text of the turn. */
+type StepRequest = CallContext & Preceding & { kind: "before" | "after" | "wait"; name: string; text?: string };
 
 type TurnRequest = CallContext & Preceding & {
   kind: "work" | "judge";
@@ -127,6 +158,10 @@ type TurnRequest = CallContext & Preceding & {
   outputs?: string;
   /** The text of the step before the worker, for work of a stage that names one. */
   prepared?: string;
+  /** The questions of this visit and their answers, once there are any. */
+  asked?: Asked[];
+  /** Set on work while nobody is there. */
+  unattended?: true;
 };
 
 type WorkRequest = WorkspaceRequest | StepRequest | TurnRequest;

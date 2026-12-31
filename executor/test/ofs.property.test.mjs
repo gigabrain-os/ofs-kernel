@@ -46,7 +46,7 @@ function stageArb(targets, conditional) {
         maxLength: 3,
       })
     : fc.constantFrom(...targets);
-  return fc.record({
+  const stage = fc.record({
     worker: fc.constantFrom("lead", "hand", "aide"),
     prompt: fc.constantFrom("Do it.", "Look at it:\n  closely."),
     filed: fc.boolean(),
@@ -56,9 +56,19 @@ function stageArb(targets, conditional) {
     after: maybe("sound"),
     contextWindow: fc.constantFrom(undefined, /** @type {const} */ ("own")),
     folder: fc.constantFrom(undefined, /** @type {const} */ ("own")),
+    unattended: fc.constantFrom(undefined, true, false),
+    wait: fc.constantFrom(undefined, undefined, undefined, "merged"),
+    who: maybe("reviewer"),
     gates: fc.array(gate, { maxLength: 3 }),
     to,
   });
+  // A leaf that waits has nothing that goes with a turn, and only such a leaf says on whom.
+  const [before, after, contextWindow, folder] = [undefined, undefined, undefined, undefined];
+  const [inputs, outputs, unattended] = [undefined, undefined, undefined];
+  const none = { before, after, contextWindow, folder, inputs, outputs, unattended };
+  return stage.map((drawn) =>
+    drawn.wait === undefined ? { ...drawn, who: undefined } : { ...drawn, ...none },
+  );
 }
 
 /** @param {StageSpec["to"]} to @returns {string[]} */
@@ -106,6 +116,7 @@ const specArb = fc
       ]),
       model: fc.constantFrom("local", "small"),
       resource: fc.constantFrom(null, null, ...RESOURCES),
+      unattended: fc.constantFrom(undefined, true, false),
       workers: fc.record({ lead: workerArb, hand: workerArb, aide: workerArb }),
       start,
       stages: fc.record(Object.fromEntries(names.map((name) => [name, stage]))),
@@ -121,6 +132,7 @@ const PLAIN = {
   repositories: [],
   model: "local",
   resource: null,
+  unattended: undefined,
   workers: { lead: PLAIN_WORKER, hand: PLAIN_WORKER, aide: PLAIN_WORKER },
   start: "alpha",
   stages: {
@@ -134,6 +146,9 @@ const PLAIN = {
       after: undefined,
       contextWindow: undefined,
       folder: undefined,
+      unattended: undefined,
+      wait: undefined,
+      who: undefined,
       gates: [],
       to: "end",
     },
@@ -160,8 +175,9 @@ function filesOf(drawn) {
   /** @type {Record<string, string>} */
   const prompts = {};
   for (const [name, stage] of Object.entries(spec.stages)) {
-    const { before, after, contextWindow, folder, gates, filed, prompt, to, ...rest } = stage;
-    const extension = defined({ folder, contextWindow, after, before });
+    const { before, after, contextWindow, folder, unattended, wait, who, ...more } = stage;
+    const { gates, filed, prompt, to, ...rest } = more;
+    const extension = defined({ who, wait, unattended, folder, contextWindow, after, before });
     const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
     const file = `stages/${name}.md`;
     if (filed) prompts[file] = prompt;
@@ -179,7 +195,12 @@ function filesOf(drawn) {
     description: spec.description,
     repositories: spec.repositories,
     workerDefaults: { model: spec.model },
-    blueprint: { worker: "lead", start: { to: spec.start }, stages },
+    blueprint: defined({
+      worker: "lead",
+      [EXTENSION]: spec.unattended === undefined ? undefined : { unattended: spec.unattended },
+      start: { to: spec.start },
+      stages,
+    }),
   });
   /** @type {FactoryFiles["workers"]} */
   const workers = {};
@@ -232,10 +253,14 @@ function compiledOf(spec) {
       ...(stage.after === undefined ? {} : { after: stage.after }),
       ...(stage.contextWindow === undefined ? {} : { contextWindow: stage.contextWindow }),
       ...(stage.folder === undefined ? {} : { folder: stage.folder }),
+      ...(stage.wait === undefined ? {} : { wait: stage.wait }),
+      ...(stage.who === undefined ? {} : { who: stage.who }),
       gates: stage.gates.map((gate, index) => {
         return { name: GATES[index] ?? "", ...gate, when: gate.when ?? null };
       }),
       to: edgesOf(stage.to),
+      // The word of the leaf counts, else that of the root.
+      ...((stage.unattended ?? spec.unattended) ? { unattended: true } : {}),
     };
   }
   /** @type {Record<string, WorkerBinding>} */
@@ -257,6 +282,14 @@ function stageAt(files, pick) {
   const stage = stages[pick % stages.length];
   assert.ok(stage);
   return stage;
+}
+
+// Give a leaf this extension and take what goes with a turn alone.
+/** @param {FactoryFiles} files @param {number} pick @param {unknown} extension @returns {StageData} */
+function waitAt(files, pick, extension) {
+  const stage = stageAt(files, pick);
+  for (const field of ["inputs", "outputs"]) delete stage[field];
+  return Object.assign(stage, { [EXTENSION]: extension });
 }
 
 // Put an edge with this extension before those of a stage; it adds no condition a gate needs.
@@ -404,6 +437,56 @@ const CHANGES = [
     "unsupported",
     (f, n) => void (stageAt(f, n)[EXTENSION] = { check: "sound" }),
   ],
+  ["a wait nobody bound", "unbound", (f, n) => void waitAt(f, n, { wait: "ghost" })],
+  [
+    "a wait with outputs",
+    "unsupported",
+    (f, n) => void (waitAt(f, n, { wait: "merged" }).outputs = "x"),
+  ],
+  [
+    "a wait with inputs",
+    "unsupported",
+    (f, n) => void (waitAt(f, n, { wait: "merged" }).inputs = "x"),
+  ],
+  ["a wait without a name", "unsupported", (f, n) => void waitAt(f, n, { wait: " " })],
+  ["a wait on a blank", "unsupported", (f, n) => void waitAt(f, n, { wait: "merged", who: "\n" })],
+  ["a wait on no text", "unsupported", (f, n) => void waitAt(f, n, { wait: "merged", who: null })],
+  [
+    "a wait beside a step",
+    "unsupported",
+    (f, n) => void waitAt(f, n, { wait: "merged", after: "sound" }),
+  ],
+  [
+    "a wait that is unattended",
+    "unsupported",
+    (f, n) => void waitAt(f, n, { wait: "merged", unattended: false }),
+  ],
+  [
+    "somebody without a wait",
+    "unsupported",
+    (f, n) => void waitAt(f, n, { who: "reviewer", after: "sound" }),
+  ],
+  [
+    "a field every object has",
+    "unsupported",
+    (f, n) => void waitAt(f, n, { constructor: "sound" }),
+  ],
+  ["unattended as a text", "unsupported", (f, n) => void waitAt(f, n, { unattended: "true" })],
+  [
+    "a blueprint unattended by a number",
+    "unsupported",
+    (f) => void (blueprintOf(f)[EXTENSION] = { unattended: 1 }),
+  ],
+  [
+    "a blueprint with an empty extension",
+    "unsupported",
+    (f) => void (blueprintOf(f)[EXTENSION] = {}),
+  ],
+  [
+    "a blueprint with a step",
+    "unsupported",
+    (f) => void (blueprintOf(f)[EXTENSION] = { unattended: true, after: "sound" }),
+  ],
   ["a line that ends in a space", "unsupported", (f, n) => sayLine(f, n, { says: "failed " })],
   ["a line that is no text", "unsupported", (f, n) => sayLine(f, n, { says: true })],
   ["two lines", "unsupported", (f, n) => sayLine(f, n, { says: "failed\nagain" })],
@@ -503,8 +586,8 @@ await test("one change that leaves the profile is refused before any function is
         request: "r",
       };
       await assert.rejects(api.send(command), refusal(code), name);
-      const { before, after } = spec.stages.alpha ?? {};
-      if (spec.repositories.length === 0 && (before ?? after) === undefined) return;
+      const { before, after, wait } = spec.stages.alpha ?? {};
+      if (spec.repositories.length === 0 && (before ?? after ?? wait) === undefined) return;
       // The same factory unchanged, on a host that binds no workspace and no step.
       const unbound = { ...command, dir: await write(root, filesOf(spec)) };
       await assert.rejects(bare.send(unbound), refusal("unbound"), "no binding");

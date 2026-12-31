@@ -6,7 +6,7 @@ import process from "node:process";
 import { test } from "node:test";
 import * as fc from "fast-check";
 import { open } from "../src/host/index.mjs";
-import { durable, readLog } from "./durable.mjs";
+import { ASKS, durable, readLog } from "./durable.mjs";
 import { settings } from "./property.mjs";
 import { EXTENSION, FACTORIES, factory, firstInputs, scratch } from "./support.mjs";
 
@@ -46,7 +46,9 @@ async function observe(root) {
   const neutral = (value) => {
     const named = JSON.stringify(value).replaceAll(id, "TASK").replaceAll(next, "NEXT");
     const text = named.replaceAll(JSON.stringify(store).slice(1, -1), "STORE");
-    return JSON.parse(text.replaceAll(/"(at|elapsed)":("[^"]*"|\d+),?/g, "").replaceAll(",}", "}"));
+    return JSON.parse(
+      text.replaceAll(/"(at|since|elapsed)":("[^"]*"|\d+),?/g, "").replaceAll(",}", "}"),
+    );
   };
   const calls = readLog(join(store, "calls.log"));
   return {
@@ -96,7 +98,7 @@ async function crashEverywhere(t, dir, words) {
   assert.deepEqual(firstInputs(whole.calls, whole.events), whole.calls);
   // An uninterrupted run sends each command once, and each leaves one of these records first.
   const commands = types.filter((/** @type {string} */ type) =>
-    /started|annotated|gate\.answered/.test(type),
+    /started|annotated|(gate|wait)\.answered/.test(type),
   );
 
   /** @type {CrashPoint[]} */
@@ -153,6 +155,8 @@ const EXTENSIONS = [
   "{before: notes}",
   "{before: notes, after: sound}",
   "{folder: own, before: notes, after: sound}",
+  "{wait: merged, who: reviewer}",
+  ASKS,
 ];
 const runArb = fc.record({
   space: fc.boolean(),
@@ -167,6 +171,7 @@ const runArb = fc.record({
   again: fc.option(fc.nat(2), { nil: null }),
 });
 
+/** @type {DrawnChain} */
 const PLAIN = {
   space: false,
   stages: [{ child: false, extension: null }],
@@ -174,6 +179,17 @@ const PLAIN = {
   words: [],
   stage: null,
   again: null,
+};
+
+/** @type {DrawnChain} */
+const WAITS = {
+  ...PLAIN,
+  stages: [
+    { child: true, extension: "{wait: merged, who: reviewer}" },
+    { child: false, extension: ASKS },
+  ],
+  back: 1,
+  words: ["redo"],
 };
 
 // A chain of stages that ends at a gate; redo sends the task back to one of them.
@@ -184,8 +200,8 @@ function chain({ space, stages, back }) {
     return [
       `    s${index}:`,
       `      worker: ${child ? "maker" : "lead"}`,
-      `      prompt: Do step ${index}.`,
-      ...(extension === null ? [] : [`      ${EXTENSION}: ${extension}`]),
+      `      prompt: ${extension === ASKS ? ASKS : `Do step ${index}.`}`,
+      ...(extension === null || extension === ASKS ? [] : [`      ${EXTENSION}: ${extension}`]),
       ...(last ? [] : [`      to: s${index + 1}`]),
     ];
   });
@@ -255,8 +271,9 @@ await test("generated runs survive a crash at every commit and dispatch boundary
       t.diagnostic(`first task enters at ${given.stage}, the second at ${given.again}`);
       points += await crashEverywhere(t, await factory(root, chain(run)), given);
     }),
-    // The first run is certain to continue a task with no entry stage; four more are drawn.
-    { ...settings(5), examples: [[PLAIN]] },
+    // The first run is certain to continue a task with no entry stage, the second has a stage that
+    // waits and a turn that asks; four more are drawn.
+    { ...settings(6), examples: [[PLAIN], [WAITS]] },
   );
   t.diagnostic(`${points} crash points`);
 });
