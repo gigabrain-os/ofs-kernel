@@ -17,7 +17,6 @@ export function call(fn, input, { effect, abort, limits, report }) {
       close();
       const message = `the call passed its ${clock} limit of ${limits[clock]} ms`;
       reject(fault("timeout", message, FAILED));
-      abort.abort();
     };
     /** @param {keyof Limits} clock */
     const begin = (clock) =>
@@ -47,7 +46,8 @@ export function call(fn, input, { effect, abort, limits, report }) {
     };
     abort.signal.addEventListener("abort", close);
     // The function is called at once, so nothing can pause or end the task before it runs.
-    new Promise((done) => done(fn(input, abort.signal, progress)))
+    // It is closed at the moment its promise settles, so a later report counts for nothing.
+    new Promise((done) => done(Promise.resolve(fn(input, abort.signal, progress)).finally(close)))
       .finally(close)
       .then(resolve, reject);
   });

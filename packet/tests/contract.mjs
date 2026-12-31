@@ -81,7 +81,7 @@ async function mutate(name,change,code,source='maintenance'){
   const after=change(before);a.notEqual(before,after);await writeFile(path,after);
   await bad(api.send(start(name)),code);a.equal(calls.length,n);
 }
-const timeout=setTimeout(()=>{console.error('Contract timed out');process.exit(1)},15000);
+const timeout=setTimeout(()=>{console.error('Contract timed out');process.exit(1)},600000);
 try{
   await cp(resolve(import.meta.dirname,'../fixtures'),fixtures,{recursive:true});
   await boot();

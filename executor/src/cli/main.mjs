@@ -241,7 +241,9 @@ function describeWait(id, { for: what, who, since, says, gate, question, ways })
     lines.push(`  - ${shown(choice)}${index === 0 ? " (recommended)" : ""}`);
   if (question !== undefined) lines.push("answer in your own words or with a choice:");
   if (ways !== undefined)
-    lines.push("answer in its place, which nothing has confirmed, with one of:");
+    lines.push(
+      "answer in its place, which nothing has confirmed, with one of these; --note TEXT adds lines below it, such as an address:",
+    );
   for (const way of ways ?? [])
     lines.push(`  ${way.answer}: goes to ${way.to}${way.when === null ? "" : `, ${way.when}`}`);
   if (gate !== undefined) lines.push(`  ofs answer ${id} TEXT --gate ${gate}`);
@@ -256,8 +258,8 @@ function describeItem(item, flags, home) {
     .filter((field) => item.data[field] !== undefined && item.data[field] !== null)
     .map((field) => `${field}=${JSON.stringify(item.data[field])}`);
   const error = /** @type {FaultData | undefined} */ (item.data.error);
-  if (error !== undefined) fields.push(`${error.code}: ${error.message}`);
   if (item.type === "progress") fields.push(JSON.stringify(item.data));
+  else if (error !== undefined) fields.push(`${error.code}: ${error.message}`);
   return plain(
     [where, home ? item.id : "", item.type.padEnd(13), ...fields].filter(Boolean).join(" "),
   );

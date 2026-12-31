@@ -70,7 +70,7 @@ A task waits when a gate is open, when an agent has asked a person, or when the 
 **What a call waits for.** Any call, a judge call and that of workspace included, may give report an object with the field waiting:
 
 - {for, who?, says?}: it waits. for is a nonempty string; who is null or a nonempty string, and null and left out mean the same; says is a string, "" when left out. Both clocks, stall and wall, rest from then on.
-- null: it goes on. Both clocks begin anew.
+- null: it goes on. Both clocks begin anew; when it did not wait, stall alone does, as after any report.
 
 Any other value of waiting, or of one of the three, makes report throw an Error with code invalid, and the report counts for nothing. A field by that stands beside waiting is read when waiting is null, and only then (below). All else in the report, and other keys in waiting, are progress and not looked at. Every such report reaches watchers as progress like any other.
 

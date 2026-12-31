@@ -377,6 +377,8 @@ export class Runtime {
       const measured = { binding, elapsed: Math.round(performance.now() - began), ...size };
       const settled = /** @type {EngineInput} */ ({ type, data: { ...data, ...measured } });
       this.#record(task, reduce(task.pinned.plan, task.state, settled));
+      // A call that is out of time still runs. It hears so only now, when no answer can come in between.
+      if (type === "failed") abort.abort();
     } catch (cause) {
       this.#stop(`effect ${pending.effect} of task ${task.id} did not complete`, cause);
     }

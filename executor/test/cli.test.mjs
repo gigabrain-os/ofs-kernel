@@ -717,7 +717,7 @@ await test("a client follows a stage that waits, and another sees for what and a
     `task ${second} is waiting at merge`,
     `waits for checks on reviewer since ${waits?.since}`,
     "Two\\x1b run.",
-    "answer in its place, which nothing has confirmed, with one of:",
+    "answer in its place, which nothing has confirmed, with one of these; --note TEXT adds lines below it, such as an address:",
     "  merged: goes to end, It is in.",
     "  end: goes to end, It was closed.",
     `  ofs answer ${second} TEXT --gate ${waits?.gate}`,

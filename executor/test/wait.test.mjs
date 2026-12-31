@@ -251,6 +251,38 @@ await test("what a call reports after an answer, a cancel or its own end is drop
   }
 });
 
+await test("a call says no more from the moment it has settled", async (t) => {
+  const { start, call, rest, story } = await stage(t, ONE);
+  const id = await start();
+  const { report, settle } = await call(0);
+  settle({ text: "next" });
+  await Promise.resolve();
+  report({ waiting: { for: "late" } });
+  await rest(id);
+  assert.ok(!(await story(id)).some(([type]) => type === "wait.began"));
+});
+
+await test("a call that is out of time has failed before its signal tells it, so no answer comes in between", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { start, call, calls, rest, send, reopen } = await stage(t, ONE, {
+    limits: { stall: 40 },
+  });
+  const id = await start();
+  (await call(0)).report({ waiting: { for: "checks" } });
+  await reopen();
+  // Called again it has said nothing yet, and can be answered since it waited before.
+  const { signal, input } = await call(1);
+  /** @type {Promise<unknown> | undefined} */
+  let answered;
+  signal.addEventListener("abort", () => {
+    answered = send("answer", id, { gate: input.effect, text: "next" }).catch(({ code }) => code);
+  });
+  t.mock.timers.tick(40);
+  const { status, error } = await rest(id);
+  assert.deepEqual([status, error?.code, await answered], ["failed", "timeout", "conflict"]);
+  assert.equal(calls.length, 2);
+});
+
 await test("no call but a stage that waits can be answered while it waits", async (t) => {
   for (const [index, kind] of KINDS.entries()) {
     if (kind === "wait") continue;
