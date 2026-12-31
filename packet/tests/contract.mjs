@@ -4,6 +4,7 @@ import {mkdtemp,rm,cp,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
 const mod=await import(pathToFileURL(resolve(process.argv[2]||'.','src/host/index.mjs')));
 a.deepEqual(Object.keys(mod),['open']);
 const {open}=mod;
@@ -505,7 +506,6 @@ try{
   await scoped('scope-folder',s=>s.replace('      start: {to: compose}',`      ${EXT}: {folder: own}\n      start: {to: compose}`),'unsupported');
   console.log('ok: a leaf with a folder of its own: its turn, step and check are told, and it has a session of its own');
 
- 
   await api.close();api=null;
   delete turn.folders;
   await boot();
@@ -513,6 +513,27 @@ try{
   await a.rejects(api.send(start('folder-unheeded')),e=>e.path==='turn.folders');
   await say('folder-unheeded-both','folder: own, contextWindow: own');
   console.log('ok: a folder of its own is refused when the turn function does not say that it heeds it');
+
+  // A home of format 5 is raised when it is opened, and its tasks go on.
+  const old10=await api.send(start('listing','before-the-step')),ask10=await until(old10.id,'waiting');
+  await api.close();api=null;
+  const file10=join(root,'home','journal.db');
+  const stamp=n=>{const db=new DatabaseSync(file10);try{if(n)db.exec(`PRAGMA user_version = ${n}`);return db.prepare('PRAGMA user_version').get().user_version}finally{db.close()}};
+  a.equal(stamp(),6);
+  for(const other of [4,7]){
+    stamp(other);
+    const was=await readFile(file10);
+    await bad(boot(),'unsupported');
+    a.ok(was.equals(await readFile(file10)),'a home of another format is refused and left as it was');
+  }
+  stamp(5);
+  await boot();
+  a.deepEqual(await api.read(old10.id),ask10);
+  await api.send({kind:'answer',key:'before-the-step-on',id:old10.id,gate:ask10.gate.id,text:'publish'},human);
+  await until(old10.id,'completed');
+  await api.close();api=null;
+  a.equal(stamp(),6);
+  console.log('ok: a home of format 5 is raised to 6 when it is opened, and every other format is refused');
 }finally{
   clearTimeout(timeout);
   await api?.close();
