@@ -35,7 +35,7 @@ function bind(options) {
     ]);
     return Object.fromEntries(named);
   };
-  // The settings turn says it enforces are copied here, once: none when it names none.
+  // What turn says of itself is read here, once: it enforces no settings when it names none.
   const taken = trusted(turn, "turn");
   const { enforces = [] } = taken;
   const names = Array.isArray(enforces) ? [...enforces] : [null];
@@ -47,6 +47,7 @@ function bind(options) {
     human,
     turn: taken,
     enforces: names,
+    folders: taken.folders === true,
     checks: functions("checks", checks),
     before: functions("before", before),
     workspace: workspace === undefined ? undefined : trusted(workspace, "workspace"),

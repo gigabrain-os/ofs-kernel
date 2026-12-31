@@ -40,6 +40,7 @@ function stageArb(targets, conditional) {
       check: fc.option(fc.constant("sound"), { nil: null }),
       before: fc.constant("notes"),
       contextWindow: fc.constant(/** @type {const} */ ("own")),
+      folder: fc.constant(/** @type {const} */ ("own")),
       gates: fc
         .array(gate, { maxLength: 3 })
         .map((gates) => gates.map((entry, index) => ({ name: GATES[index] ?? "", ...entry }))),
@@ -283,8 +284,9 @@ class Walk {
   // Where a worker works at a leaf of this plan, or judges when none is named.
   /** @param {string} [stage] @returns {string} */
   session(stage) {
-    const { worker = this.plan.worker, contextWindow } = this.plan.stages[stage ?? ""] ?? {};
-    if (contextWindow === "own") return `${ID}/${stage}`;
+    const leaf = this.plan.stages[stage ?? ""];
+    const worker = leaf?.worker ?? this.plan.worker;
+    if ([leaf?.contextWindow, leaf?.folder].includes("own")) return `${ID}/${stage}`;
     if (this.window === "worker") return `${ID}/worker/${worker}`;
     return `${ID}/${worker === this.plan.worker ? "foreman" : stage}`;
   }
@@ -493,6 +495,7 @@ function invariants({ state, request }, walk) {
   assert.deepEqual(state.results, walk.results, "the latest result of each finished stage");
   if (request === null) return;
   assert.equal(request.effect, `${ID}.${walk.effects}`);
+  assert.ok(!("folder" in request), "which calls are told of a folder is not the reducer's to say");
   if (request.kind === "workspace" || request.kind === "check") return;
   const last = state.last === null ? undefined : state.results[state.last];
   assert.deepEqual(

@@ -13,6 +13,8 @@ type Stage = {
   before?: string;
   /** Set on a leaf that keeps a session of its own. */
   contextWindow?: "own";
+  /** Set on a leaf that works in a directory of its own, which gives it a session of its own too. */
+  folder?: "own";
   gates: Gate[];
   to: Edge[];
   start?: Edge[];

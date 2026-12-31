@@ -203,3 +203,10 @@ export async function turns(count = 1) {
 export async function waitFor(ready) {
   while (!ready()) await turns();
 }
+
+// As waitFor, for what a wrong host may never do: it fails after more turns than any host needs.
+/** @param {() => boolean} ready @param {string} what */
+export async function soon(ready, what) {
+  for (let turn = 0; turn < 1000 && !ready(); turn++) await turns();
+  assert.ok(ready(), what);
+}

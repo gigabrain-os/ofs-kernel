@@ -21,6 +21,7 @@ const PLACELESS = ["started", "prepared", "completed", "cancelled"];
 
 const leafArb = fc.record({
   own: fc.boolean(),
+  folder: fc.boolean(),
   worker: fc.nat(5),
   gate: fc.constantFrom(0, 0, 1, 2),
   back: fc.nat(2),
@@ -31,6 +32,7 @@ const leafArb = fc.record({
 const scopeArb = (inner) =>
   fc.record({
     own: fc.constant(false),
+    folder: fc.constant(false),
     worker: fc.nat(3),
     gate: fc.constantFrom(0, 0, 1, 2),
     back: fc.nat(2),
@@ -54,7 +56,7 @@ const runArb = fc.record({
 });
 
 /** @type {ScopeShape} */
-const LEAF = { own: false, worker: 0, gate: 0, back: 0, start: 0, kids: null };
+const LEAF = { own: false, folder: false, worker: 0, gate: 0, back: 0, start: 0, kids: null };
 /** @param {number} gate @param {ScopeShape[]} kids @returns {ScopeShape} */
 const part = (gate, kids) => ({ ...LEAF, gate, kids });
 const DRAWN = { bias: 0, entry: null, until: null, cut: 0 };
@@ -105,7 +107,14 @@ function build(root) {
       const pool = kid.kids === null ? inside : free;
       const worker = pool[kid.worker % pool.length] ?? "";
       const nested = kid.kids !== null;
-      placed[name] = { parent, worker, own: kid.own, nested, depth: staff.length };
+      placed[name] = {
+        parent,
+        worker,
+        own: kid.own,
+        folder: kid.folder,
+        nested,
+        depth: staff.length,
+      };
       const when = kid.gate === 2 ? { when: "A review is due." } : {};
       const review = { review: { prompt: "Good?", ...when, outputs: "go | redo" } };
       const judged = [
@@ -113,9 +122,13 @@ function build(root) {
         { stage: next, when: "The reviewer answered go." },
         ...(kid.gate === 2 ? [{ stage: next, when: "No review was given." }] : []),
       ];
+      const asked = {
+        ...(kid.own && { contextWindow: "own" }),
+        ...(kid.folder && { folder: "own" }),
+      };
       const body =
         kid.kids === null
-          ? { prompt: `Do ${name}.`, ...(kid.own && { [EXTENSION]: { contextWindow: "own" } }) }
+          ? { prompt: `Do ${name}.`, ...((kid.own || kid.folder) && { [EXTENSION]: asked }) }
           : scopeOf({ start: kid.start, kids: kid.kids }, [...staff, worker], name);
       const gated = kid.gate === 0 ? { to: next } : { gates: review, to: judged };
       stages[name] = { worker, ...body, ...gated };
@@ -148,6 +161,7 @@ const answering = (bias) => async (x) => {
 /** @param {string} home @param {JsonObject} command @param {ScopeRun} run @param {(seq: number) => boolean} cut */
 async function play(home, command, run, cut) {
   const wired = wiring(answering(run.bias));
+  Object.assign(wired.turn, { folders: true });
   let human = {};
   let api = await open({ ...wired, home, human });
   try {
@@ -222,23 +236,25 @@ function replay(plan, { id, events, calls, snapshot }) {
 
 // Who works or judges at a place and in which session, read from the generated blueprint: the
 // worker of the scope around the place judges, every worker does all it does in one session, and
-// a leaf that asks for a context window of its own has a session of its own.
+// a leaf that asks for a context window or a folder of its own has a session of its own.
 /** @param {Record<string, Placed>} placed @param {string} id @param {{ stage: string, around: string | null, kind: unknown }} at */
 function staffOf(placed, id, { stage, around, kind }) {
   const lead = around === null ? "lead" : placed[around]?.worker;
   if (kind === "judge") return [lead, `${id}/worker/${lead}`];
-  const { worker, own } = placed[stage] ?? {};
-  return [worker, own ? `${id}/${stage}` : `${id}/worker/${worker}`];
+  const { worker, own, folder } = placed[stage] ?? {};
+  return [worker, own || folder ? `${id}/${stage}` : `${id}/worker/${worker}`];
 }
 
-// The input of a call has what its requested record names, and no call input names a scope.
-/** @param {JsonObject[]} calls @param {JsonObject} requested @param {string} at */
-function sameCall(calls, requested, at) {
+// The input of a call has what its requested record names, and no call input names a scope. Work
+// of a leaf in a folder of its own is told so, and no other call.
+/** @param {JsonObject[]} calls @param {JsonObject} requested @param {boolean} apart @param {string} at */
+function sameCall(calls, requested, apart, at) {
   const call = calls.find((made) => made.effect === requested.effect);
   assert.ok(call && !("scope" in call), `${at}: the call was made, and without scope`);
   for (const field of ["kind", "stage", "visit", "worker", "session"]) {
     assert.deepEqual(call[field], requested[field], `${at}: ${field} of the call`);
   }
+  assert.deepEqual([call.folder, "folder" in call], [apart ? "own" : undefined, apart], at);
 }
 
 // What one record says of its stage: a leaf is entered and a scope stage is left, and work and
@@ -253,7 +269,8 @@ function staffed({ id, calls }, placed, { type, data, seq }, around) {
   const kind = type === "entered" ? "work" : data.kind;
   const expected = staffOf(placed, id, { stage, around, kind });
   assert.deepEqual([data.worker, data.session], expected, `${at} has its worker and session`);
-  if (type === "requested") sameCall(calls, data, at);
+  const apart = kind === "work" && placed[stage]?.folder === true;
+  if (type === "requested") sameCall(calls, data, apart, at);
 }
 
 // The scope whose start the task is at after a record, null for the root: a start command or

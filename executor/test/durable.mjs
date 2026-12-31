@@ -24,12 +24,13 @@ export function durable(store, observe) {
     };
     return Object.assign(fn, { version: "1" });
   };
+  const turn = once((x) => {
+    if (x.kind === "work") return { text: `${x.stage} ${x.visit}` };
+    const said = Object.values(x.answers).map((answer) => answer.text);
+    return { yes: said.length === 0 || said.some((word) => x.prompt.endsWith(` ${word}.`)) };
+  });
   return {
-    turn: once((x) => {
-      if (x.kind === "work") return { text: `${x.stage} ${x.visit}` };
-      const said = Object.values(x.answers).map((answer) => answer.text);
-      return { yes: said.length === 0 || said.some((word) => x.prompt.endsWith(` ${word}.`)) };
-    }),
+    turn: Object.assign(turn, { folders: true }),
     checks: { sound: once(() => ({ ok: true })) },
     before: { notes: once((x) => ({ text: `notes ${x.visit}` })) },
     workspace: once(() => ({ dir: join(store, "space") })),

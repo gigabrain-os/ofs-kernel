@@ -14,7 +14,9 @@ import { DatabaseSync } from "node:sqlite";
 import { FINAL, fault } from "../engine/reduce.mjs";
 
 // Raise FORMAT whenever a host would read an existing journal differently, pinned plans included.
-const FORMAT = 5;
+const FORMAT = 6;
+// A home of this format holds no leaf with a folder of its own; it means what it meant.
+const RAISED = 5;
 const SQLITE_BUSY = 5;
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
@@ -49,6 +51,7 @@ export class Journal {
       const format = Number(this.#db.prepare("PRAGMA user_version").get()?.user_version);
       const tables = this.#db.prepare("SELECT count(*) AS n FROM sqlite_schema").get()?.n;
       if (format === 0 && tables === 0) this.#db.exec(TABLES);
+      else if (format === RAISED) this.#db.exec(`PRAGMA user_version = ${FORMAT}`);
       else if (format !== FORMAT) throw unsupported(path, `format ${format}`);
       // The journal is kept in rollback mode, also when another tool switched the file over.
       this.#db.exec("COMMIT; PRAGMA journal_mode = DELETE");
@@ -183,7 +186,7 @@ function untakeable(path, cause) {
 
 /** @param {string} path @param {string} found @returns {Fault} */
 function unsupported(path, found) {
-  const next = `Open this home with a host that reads that format; this one reads format ${FORMAT}.`;
+  const next = `Open this home with a host that reads that format; this one reads ${RAISED} and ${FORMAT}.`;
   return fault("unsupported", `${path} holds ${found}`, next, path);
 }
 

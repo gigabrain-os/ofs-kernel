@@ -121,7 +121,7 @@ export class Runtime {
     this.#requireEnforced(compiled);
     const text = JSON.stringify(compiled);
     const plan = hashOf(text);
-    const pinned = { ...compiled, hash: plan, versions: this.#pin(compiled.plan) };
+    const pinned = pinnedAs({ ...compiled, hash: plan, versions: this.#pin(compiled.plan) });
     const { dir: factory, request: asked, by, stage, from, until, workspace } = sent;
     if (workspace !== null && !compiled.plan.workspace) {
       const next = "Leave workspace out, or start a factory that declares repositories.";
@@ -151,7 +151,8 @@ export class Runtime {
   }
 
   // Refuse a compilation in which a worker the blueprint names has a setting turn does not
-  // enforce: one that is not null and, a network policy apart, not empty.
+  // enforce: one that is not null and, a network policy apart, not empty. Refuse one with a leaf
+  // in a folder of its own while turn does not heed that.
   /** @param {Compiled} compiled */
   #requireEnforced({ plan, workers }) {
     const staff = [plan.worker, ...Object.values(plan.stages).map((stage) => stage.worker)];
@@ -166,6 +167,11 @@ export class Runtime {
         const message = `worker ${worker} needs ${lacking}, which turn does not enforce`;
         throw fault("unsupported", message, next, "turn.enforces");
       }
+    }
+    if (!this.#bound.folders && Object.values(plan.stages).some((stage) => stage.folder)) {
+      const next = "Bind a turn function that heeds folder and says .folders = true.";
+      const message = "a leaf has folder: own, which turn does not say it heeds";
+      throw fault("unsupported", message, next, "turn.folders");
     }
   }
 
@@ -197,7 +203,8 @@ export class Runtime {
       const message = "the factory declares repositories and no workspace function is bound";
       throw fault("unbound", message, next, "factory.yaml.repositories");
     }
-    const space = plan.workspace && workspace !== undefined ? workspace.version : null;
+    const asked = plan.workspace || workspace?.bare === true;
+    const space = asked && workspace !== undefined ? workspace.version : null;
     return { turn: turn.version, workspace: space, checks, before };
   }
 
@@ -211,10 +218,11 @@ export class Runtime {
   // have to be the events that follow, field for field.
   /** @param {string} id @returns {Task} */
   #load(id) {
-    const pinned = this.#journal.pinned(id);
-    if (pinned === null) {
+    const stored = this.#journal.pinned(id);
+    if (stored === null) {
       throw fault("missing", `no task ${id} in this home`, "Check the ID, or start the task.");
     }
+    const pinned = pinnedAs(stored);
     /** @type {TaskState | null} */
     let state = null;
     /** @type {EngineRecord[]} */
@@ -365,7 +373,10 @@ export class Runtime {
       const input = { ...common, repositories, workspace: state.workspace, from: state.from };
       return dispatchTo(workspace, "workspace", input);
     }
-    const shared = { ...common, stage, visit, dir: state.dir, results: state.results };
+    // A judge call has the stage of the leaf and works in no folder.
+    const folder = pending.kind === "judge" ? undefined : pinned.plan.stages[stage]?.folder;
+    const place = { stage, visit, dir: state.dir, ...(folder && { folder }) };
+    const shared = { ...common, ...place, results: state.results };
     if (pending.kind === "check") {
       const input = { ...shared, text: pending.text };
       return dispatchTo(checks[pending.check], `check:${pending.check}`, input);
@@ -388,6 +399,14 @@ export class Runtime {
     const named = { kind, worker, model, settings, session, system, prompt, previous, answers };
     return dispatchTo(turn, "turn", { ...shared, ...named, ...pending });
   }
+}
+
+// A task has a directory when a version of workspace was pinned at its start. The compilation says
+// only whether its factory needs one, and its text and hash stay as they are.
+/** @param {Pinned} pinned @returns {Pinned} */
+function pinnedAs(pinned) {
+  const workspace = pinned.versions.workspace !== null;
+  return { ...pinned, plan: { ...pinned.plan, workspace } };
 }
 
 // The functions of one kind a task is pinned to, each beside the version this host binds.

@@ -53,6 +53,7 @@ function stageArb(targets, conditional) {
     check: maybe("sound"),
     before: maybe("notes"),
     contextWindow: fc.constantFrom(undefined, /** @type {const} */ ("own")),
+    folder: fc.constantFrom(undefined, /** @type {const} */ ("own")),
     gates: fc.array(gate, { maxLength: 3 }),
     to,
   });
@@ -130,6 +131,7 @@ const PLAIN = {
       check: undefined,
       before: undefined,
       contextWindow: undefined,
+      folder: undefined,
       gates: [],
       to: "end",
     },
@@ -151,8 +153,8 @@ function filesOf(drawn) {
   /** @type {Record<string, string>} */
   const prompts = {};
   for (const [name, stage] of Object.entries(spec.stages)) {
-    const { check, before, contextWindow, gates, filed, prompt, ...rest } = stage;
-    const extension = defined({ contextWindow, before, check });
+    const { check, before, contextWindow, folder, gates, filed, prompt, ...rest } = stage;
+    const extension = defined({ folder, contextWindow, before, check });
     const named = gates.map((gate, index) => [GATES[index], defined(gate)]);
     const file = `stages/${name}.md`;
     if (filed) prompts[file] = prompt;
@@ -221,6 +223,7 @@ function compiledOf(spec) {
       check: stage.check ?? null,
       ...(stage.before === undefined ? {} : { before: stage.before }),
       ...(stage.contextWindow === undefined ? {} : { contextWindow: stage.contextWindow }),
+      ...(stage.folder === undefined ? {} : { folder: stage.folder }),
       gates: stage.gates.map((gate, index) => {
         return { name: GATES[index] ?? "", ...gate, when: gate.when ?? null };
       }),
@@ -361,6 +364,11 @@ const CHANGES = [
     (f, n) => void (stageAt(f, n)[EXTENSION] = { contextWindow: "shared" }),
   ],
   [
+    "a folder that is not own",
+    "unsupported",
+    (f, n) => void (stageAt(f, n)[EXTENSION] = { folder: "shared" }),
+  ],
+  [
     "a step nobody bound",
     "unbound",
     (f, n) => void (stageAt(f, n)[EXTENSION] = { before: "ghost" }),
@@ -440,6 +448,7 @@ await test("one change that leaves the profile is refused before any function is
 }, async (t) => {
   const root = await scratch();
   const wired = wiring();
+  Object.assign(wired.turn, { folders: true });
   const api = await open({ ...wired, home: join(root, "home"), human: {} });
   t.after(() => api.close());
   const bare = await open({ turn: wired.turn, checks: {}, home: join(root, "bare"), human: {} });

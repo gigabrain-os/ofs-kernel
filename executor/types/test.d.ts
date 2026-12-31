@@ -44,6 +44,7 @@ type StageSpec = {
   check: string | undefined;
   before: string | undefined;
   contextWindow: "own" | undefined;
+  folder: "own" | undefined;
   gates: { prompt: string; when: string | undefined; outputs: string }[];
   to: EdgesFile;
 };
@@ -131,6 +132,8 @@ type BlueprintData = {
 type ScopeShape = {
   /** Whether a leaf keeps a context window of its own. */
   own: boolean;
+  /** Whether a leaf works in a folder of its own. */
+  folder: boolean;
   worker: number;
   /** 0 no gate, 1 a gate, 2 a gate with a condition. */
   gate: number;
@@ -142,7 +145,7 @@ type ScopeShape = {
 };
 
 /** What a generated blueprint says of one stage, kept apart from the compiled plan. */
-type Placed = { parent: string | null; worker: string; own: boolean; nested: boolean; depth: number };
+type Placed = { parent: string | null; worker: string; own: boolean; folder: boolean; nested: boolean; depth: number };
 
 /** One drawn run over a generated blueprint: the gate answers, the judge's bias, where to enter and stop, where to reopen. */
 type ScopeRun = {

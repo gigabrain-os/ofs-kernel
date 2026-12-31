@@ -150,7 +150,13 @@ await test("a crash at any commit or dispatch boundary loses nothing and repeats
 
 const LIMIT = { timeout: 120_000 };
 const HEAD = `schemaVersion: "0.2.0"\nname: sample\nworkerDefaults: {model: local}\n`;
-const EXTENSIONS = [null, "{check: sound}", "{before: notes}", "{before: notes, check: sound}"];
+const EXTENSIONS = [
+  null,
+  "{check: sound}",
+  "{before: notes}",
+  "{before: notes, check: sound}",
+  "{folder: own, before: notes, check: sound}",
+];
 const runArb = fc.record({
   space: fc.boolean(),
   stages: fc.array(fc.record({ child: fc.boolean(), extension: fc.constantFrom(...EXTENSIONS) }), {
@@ -219,7 +225,7 @@ blueprint:
             core:
               worker: maker
               prompt: Do the core.
-              ${EXTENSION}: {before: notes, check: sound}
+              ${EXTENSION}: {folder: own, before: notes, check: sound}
               to: end
           to: end
       gates:

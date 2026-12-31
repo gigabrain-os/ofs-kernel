@@ -136,22 +136,24 @@ function supportedStage(stage, path) {
   return { worker, ...held, ...supportedScope(scope, path) };
 }
 
-// The extension names functions of the host and may ask for a context window of the leaf's own.
-// A field newer than check stands in the plan only where a leaf has it: others keep their hash.
-/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "check" | "before" | "contextWindow">} */
+// The extension names functions of the host and may ask for a context window or a folder of the
+// leaf's own. A field newer than check stands in the plan only where a leaf has it: others keep
+// their hash.
+/** @param {unknown} extension @param {string} path @returns {Pick<Stage, "check" | "before" | "contextWindow" | "folder">} */
 function supportedExtension(extension, path) {
   if (extension === undefined) return { check: null };
   const given = Object.entries(Object(extension));
   const fits = given.every(([field, name]) => {
-    if (field === "contextWindow") return name === "own";
+    if (["contextWindow", "folder"].includes(field)) return name === "own";
     return ["check", "before"].includes(field) && typeof name === "string" && name.trim() !== "";
   });
   if (!fits || given.length === 0) {
-    const form = `${EXTENSION} holds check: NAME, before: NAME or contextWindow: own`;
+    const form = `${EXTENSION} holds check: NAME, before: NAME, contextWindow: own or folder: own`;
     throw refuse("unsupported", form, path);
   }
-  const { check = null, before, contextWindow } = /** @type {Partial<Stage>} */ (extension);
-  return { check, ...(before && { before }), ...(contextWindow && { contextWindow }) };
+  const { check = null, before, contextWindow, folder } = /** @type {Partial<Stage>} */ (extension);
+  const own = { ...(contextWindow && { contextWindow }), ...(folder && { folder }) };
+  return { check, ...(before && { before }), ...own };
 }
 
 /** @param {string} name @param {DeclaredGate} gate @param {string} path @param {boolean} conditional @returns {Gate} */

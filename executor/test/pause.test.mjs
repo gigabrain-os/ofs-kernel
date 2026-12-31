@@ -12,10 +12,10 @@ import {
   factory,
   refusal,
   scratch,
+  soon,
   start,
   turns,
   until,
-  waitFor,
   wiring,
 } from "./support.mjs";
 
@@ -151,7 +151,7 @@ for (const [index, place] of PLACES.entries()) {
       const first = await boot(t, wired);
       let { api, human } = first;
       const { id } = await api.send(start(first.dir));
-      await waitFor(() => held.length === 1);
+      await soon(() => held.length === 1, "the call was made");
       const running = await api.read(id);
       assert.equal(at(held).signal.aborted, false);
       const live = api.watch(id, running.seq);
@@ -192,11 +192,42 @@ for (const [index, place] of PLACES.entries()) {
   }
 }
 
+for (const bare of [true, false]) {
+  for (const restart of [false, true]) {
+    const what = bare ? "is asked for a directory again" : "never asks for one";
+    const when = restart ? ", with a restart while paused" : "";
+    await test(`a task without repositories paused in its first call ${what} on resume${when}`, async (t) => {
+      const { wired, calls, held } = holding((_, nth) => nth === 1);
+      Object.assign(wired.workspace, { bare });
+      const first = await boot(t, wired, FACTORIES.gated);
+      let { api, human } = first;
+      const { id } = await api.send(start(first.dir));
+      await soon(() => held.length === 1, "the first call hangs");
+      const paused = await api.send(send("pause", id, "p"), human);
+      assert.equal(at(held).signal.aborted, true);
+      at(held).settle();
+      if (restart) {
+        await api.close();
+        ({ api, human } = await first.host());
+      }
+      await turns(5);
+      assert.deepEqual([await api.read(id), calls.length], [paused, 1]);
+      await api.send(send("resume", id, "r"), human);
+      await until(api, id);
+      const spaces = calls.filter((call) => "repositories" in call);
+      assert.equal(spaces.length, bare ? 2 : 0);
+      assert.equal(calls.length, bare ? 3 : 2);
+      assert.deepEqual(calls[1], calls[0], "the same effect ID and an equal input");
+      assert.equal(calls.at(-1)?.dir, bare ? `/space/${id}` : null);
+    });
+  }
+}
+
 await test("a resumed task waits for the aborted call to settle, then makes one call", async (t) => {
   const { wired, calls, held } = holding((x) => x.kind === "work");
   const { api, human, dir } = await boot(t, wired, FACTORIES.gated);
   const { id } = await api.send(start(dir));
-  await waitFor(() => held.length === 1);
+  await soon(() => held.length === 1, "the call was made");
   for (const round of [1, 2, 3]) {
     await api.send(send("pause", id, `p${round}`), human);
     await api.send(send("resume", id, `r${round}`), human);
@@ -228,7 +259,7 @@ await test("a result the pause overtook is dropped, and the call is made again",
   const { wired, calls, held } = holding((_, nth) => nth === 1);
   const { api, human, dir } = await boot(t, wired, FACTORIES.gated);
   const { id } = await api.send(start(dir));
-  await waitFor(() => held.length === 1);
+  await soon(() => held.length === 1, "the call was made");
   at(held).settle();
   const paused = await api.send(send("pause", id, "p"), human);
   await turns(5);
@@ -243,7 +274,7 @@ await test("a task cancelled while its aborted call still runs makes no other ca
   const { api, human, dir } = await boot(t, wired, FACTORIES.gated);
   for (const [index, resumed] of [true, false].entries()) {
     const { id } = await api.send(start(dir, `start${index}`));
-    await waitFor(() => held.length === index + 1);
+    await soon(() => held.length === index + 1, "the call was made");
     await api.send(send("pause", id, `p${index}`), human);
     if (resumed) await api.send(send("resume", id, `r${index}`), human);
     const cancelled = await api.send(send("cancel", id, `c${index}`), human);
@@ -260,7 +291,7 @@ await test("another task completes while the first is paused", async (t) => {
   const { wired, calls, held } = holding((_, nth) => nth === 1);
   const { api, human, dir } = await boot(t, wired);
   const { id } = await api.send(start(dir));
-  await waitFor(() => held.length === 1);
+  await soon(() => held.length === 1, "the call was made");
   const paused = await api.send(send("pause", id, "p"), human);
   at(held).settle();
   const other = await api.send(start(dir, "other"));
@@ -273,7 +304,7 @@ await test("a task paused in the moment its call is due is not called", async (t
   const { wired, calls } = holding(() => true);
   const first = await boot(t, wired, FACTORIES.gated);
   const ids = [await first.api.send(start(first.dir)), await first.api.send(start(first.dir, "b"))];
-  await waitFor(() => calls.length === 2);
+  await soon(() => calls.length === 2, "the call was made");
   await first.api.close();
   // Open dispatches both in one go, and the function called for one of them pauses the other.
   /** @type {string[]} */
@@ -291,7 +322,7 @@ await test("a task paused in the moment its call is due is not called", async (t
     { version: "1" },
   );
   const host = await first.host({ ...wired, turn });
-  await waitFor(() => sent.length > 0);
+  await soon(() => sent.length > 0, "the call was made");
   assert.equal((await sent[0])?.paused, true);
   await turns(5);
   assert.equal(called.length, 1);
@@ -401,7 +432,7 @@ await test("a task that is paused and held goes on when both are lifted, in eith
     const { wired, calls, held } = holding((_, nth) => nth === 1);
     const first = await boot(t, wired, FACTORIES.gated);
     const { id } = await first.api.send(start(first.dir));
-    await waitFor(() => held.length === 1);
+    await soon(() => held.length === 1, "the call was made");
     const paused = await first.api.send(send("pause", id, "p"), first.human);
     await first.api.close();
 
@@ -525,7 +556,7 @@ for (const [clock, limits] of CLOCKS) {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const { api, human, dir } = await boot(t, { ...wired, limits }, FACTORIES.gated);
     const { id } = await api.send(start(dir));
-    await waitFor(() => held.length === 1);
+    await soon(() => held.length === 1, "the call was made");
     t.mock.timers.tick(39);
     await api.send(send("pause", id, "p"), human);
     t.mock.timers.tick(50_000);
@@ -535,7 +566,7 @@ for (const [clock, limits] of CLOCKS) {
     await turns(5);
     assert.deepEqual(await api.read(id), resumed, "no clock while the function still works");
     at(held).settle();
-    await waitFor(() => held.length === 2);
+    await soon(() => held.length === 2, "the call was made");
     t.mock.timers.tick(39);
     await turns(5);
     assert.deepEqual(await api.read(id), resumed, "the new call has its whole time");
@@ -554,7 +585,7 @@ await test("a home whose only task is paused has no timer", async (t) => {
   const { api, human, dir } = await boot(t, wired, FACTORIES.gated);
   const before = timers();
   const { id } = await api.send(start(dir));
-  await waitFor(() => held.length === 1);
+  await soon(() => held.length === 1, "the call was made");
   assert.equal(timers(), before + 1, "the stall clock of the call");
   await api.send(send("pause", id, "p"), human);
   at(held).settle();

@@ -73,15 +73,17 @@ function conditionAt(plan, state) {
 
 // The session of a leaf at work, or of a judgment when none is given. It is named after the first
 // task of the chain, so a task that continues another goes on in it. A worker has one, for all it
-// does; no stage name holds a slash, so a leaf with a window of its own never meets it. A chain
-// begun before workers shared one has a session for each scope and for each leaf of another worker.
+// does; no stage name holds a slash, so a leaf with a window or a folder of its own, and so with a
+// session of its own, never meets it. A chain begun before workers shared one has a session for
+// each scope and for each leaf of another worker.
 /** @param {Plan} plan @param {TaskState} state @param {Stage} [leaf] @returns {string} */
 function sessionOf(plan, state, leaf) {
   const scope = scopeAt(plan, state);
   const lead = leadOf(plan, scope);
   const worker = leaf?.worker ?? lead;
   const shared = state.contextWindow === "worker";
-  const own = leaf?.contextWindow === "own" || (!shared && worker !== lead);
+  const asked = leaf?.contextWindow === "own" || leaf?.folder === "own";
+  const own = asked || (!shared && worker !== lead);
   const name = shared ? `worker/${worker}` : (scope ?? SCOPE);
   return `${state.chain}/${own ? state.stage : name}`;
 }

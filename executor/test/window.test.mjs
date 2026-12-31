@@ -37,6 +37,7 @@ blueprint:
 `;
 const CHECKED = `${EXTENSION}: {check: sound}, `;
 const OWN = `${EXTENSION}: {contextWindow: own}, `;
+const FOLDER = `${EXTENSION}: {folder: own}, `;
 
 /** @type {TurnScript} */
 const always = (x) => (x.prompt === "Always." ? { yes: true } : undefined);
@@ -202,6 +203,7 @@ await test("tasks begun before workers shared a window go on in the sessions the
 await test("a chain begun before workers shared a window keeps its sessions, and a new task of the home shares", async (t) => {
   const { root, home } = await oldHome();
   const wired = wiring(always);
+  Object.assign(wired.turn, { folders: true });
   let { api, human } = await boot(t, wired, home);
   const dir = await factory(root, flow(CHECKED));
   let from = "ended";
@@ -216,11 +218,13 @@ await test("a chain begun before workers shared a window keeps its sessions, and
     assert.deepEqual(sessionsOf(wired, id).at(-1), ["judge", "show", "ended/foreman"]);
     from = id;
   }
-  // A leaf that asks for its own window has it there too, named as every leaf was.
-  const own = await factory(root, flow(OWN, OWN));
-  const asked = await api.send({ ...start(own, "own"), from });
-  await until(api, asked.id);
-  assert.deepEqual(sessionsOf(wired, asked.id)[2], ["work", "inside", "ended/inside"]);
+  // A leaf that asks for its own window or folder has it there too, named as every leaf was.
+  for (const extension of [OWN, FOLDER]) {
+    const own = await factory(root, flow(extension, extension));
+    const asked = await api.send({ ...start(own, extension), from });
+    await until(api, asked.id);
+    assert.deepEqual(sessionsOf(wired, asked.id)[2], ["work", "inside", "ended/inside"]);
+  }
   const fresh = await api.send(start(dir, "fresh"));
   await until(api, fresh.id);
   await waitFor(() => sessionsOf(wired, fresh.id).length === 4);

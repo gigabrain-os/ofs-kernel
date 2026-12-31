@@ -46,6 +46,12 @@ its own, `CHAIN/LEAF`, kept over its visits. A task begun before workers shared 
 task that continues it, keeps the names it had; `started` says which with `contextWindow`, `worker`
 or `stage`.
 
+A leaf with `x-ofs: {folder: own}` asks for a directory of its own: its turn, step and check receive
+`folder: "own"` beside the task's `dir` and decide where it works, and it has a session of its own.
+A start of such a factory is refused unless `turn.folders` is `true`. With `workspace.bare` `true`
+a task without repositories is given a directory too, with `repositories` `[]`; that is settled at
+its start.
+
 `start` takes four optional fields. `stage` begins the task at that stage, past the root's
 `start.to`: a leaf is entered on visit 1, a scope stage begins at its own start. `from` names an
 ended task of the home: the new task has its own ID, pins the factory as it is now, begins from
@@ -155,7 +161,7 @@ and exit 1.
 | Worker settings | For every worker the compiler resolves `{harness, runner, secrets, mcpServers, hooks, networkPolicy}` by one rule: a declared value replaces the level above whole, an omitted or null one takes it. The level above is `workerDefaults`, then the root for `secrets` and `mcpServers`; the root for `networkPolicy`; the root's hooks are appended. They are stored in the compilation and handed to `turn` as `settings`. The executor acts on none of them and loads nothing they name; `x-` keys inside a harness, an MCP server, a hook source or a network policy are handed on as written | A start whose blueprint names a worker with a harness, a runner, a network policy, or nonempty secrets, MCP servers or hooks, when `turn.enforces` lacks that name → `unsupported`, before anything is recorded. `turn.enforces` that is not an array of distinct names of the six → `open` fails with `invalid` |
 | Blueprint | A root scope and inline nested scopes to any depth; leaf stages with `worker`, `prompt` as inline text or `{file: PATH}`, `inputs`, `outputs`, `gates`, `to`; scope stages with `worker`, `start`, `stages`, `gates`, `to`, `displayName`, `description`; `to` as one target or an ordered `{stage, when}` list; disconnected stages at every depth | `extends`, an `x-` key beside `file`, `displayName` or `description` on a leaf, `inputs`, `outputs` or `x-ofs` on a scope stage → `unsupported`; a stage name used twice at any depth, a target outside the scope of its edge, `start` to `end`, an `end` its scope's start cannot reach, unknown workers, the foreman inside a nested scope, a scope stage staffed by the worker of a scope around it, a prompt file that is missing, empty, a directory, a link or under a link, or whose path as written is absolute or has a `..` segment → `invalid` |
 | Gates | `prompt`, optional `when`, `outputs` as lowercase words joined by ` \| `; several words need a condition list | prose, other separators, repeated words, several words beside a single target, names that are whole numbers or `__proto__` → `unsupported` |
-| Extension | `x-ofs: {check: NAME, before: NAME, contextWindow: own}` on a leaf, any of the three; the names bound in `checks` and `before` ahead of start | every other value, including an empty `x-ofs:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound` |
+| Extension | `x-ofs: {check: NAME, before: NAME, contextWindow: own, folder: own}` on a leaf, any of the four; the names bound in `checks` and `before` ahead of start | every other value, including an empty `x-ofs:`, a bare name and extra keys → `unsupported`; a name without a binding, or repositories without `workspace` → `unbound`; `folder` while `turn.folders` is not `true` → `unsupported` |
 
 ## Readings of points the packet left open
 
@@ -196,10 +202,11 @@ and exit 1.
   the operation that needs its state once it has ended. Watching loads no compilation. The same
   holds when `started` names another compilation than the task's row. A start that compiles to
   the hash of a stored row with other text is refused with `unsupported`, and the host goes on.
-- The journal is format 5; a home of format 2, 3 or 4 is refused like any other format. A home of
-  this format whose writer died, a commit cut off midway included, opens at its last commit and its
-  pending call is made again. A journal of this format that another tool switched to
-  write-ahead mode is returned to rollback mode.
+- The journal is format 6. A home of format 5 is raised when it is opened, and an older host then
+  refuses it: a copy of `journal.db` made before is the only way back. Every other format is
+  refused. A home whose writer died, a commit cut off midway included, opens at its last commit
+  and its pending call is made again. A journal that another tool switched to write-ahead mode is
+  returned to rollback mode.
 - A scope stage is held in the plan as a leaf is, with `inputs`, `outputs` and `check` null,
   its start edges as `start` in place of `prompt`, and `scope` last. Its `displayName` and
   `description` are accepted and stay out of the plan. The map lists a scope stage before the
@@ -243,4 +250,4 @@ and exit 1.
 test. `npm test` runs the fault tests in `test/`. `npm run lock` runs both and then checks
 `lock.json`, the hashes of the tests, the packet and the tool configurations; `docs/LOCKDOWN.md`
 says what the lock holds. Measured by `tests/boundary.mjs`, nonblank
-lines: engine 391 of 600, ofs 466, host 990, cli 280, total 2,127 of 3,000.
+lines: engine 393 of 600, ofs 468, host 1,012, cli 280, total 2,153 of 3,000.
